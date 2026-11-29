@@ -333,33 +333,6 @@ def record_filled_trade(db, client, data):
         instrument_key=instrument, changes=changes, post_trade_state=post))
 
 
-def record_menu11(db, client, data):
-    if not isinstance(data, dict):
-        raise ValueError("MENU11_RECORD_REQUIRED")
-    kind = data.get("event_kind")
-    if kind == "HOLDINGS_SCREENSHOT":
-        return record_holdings_screenshot(db, client, data)
-    if kind == "FILLED_TRADE":
-        return record_filled_trade(db, client, data)
-    # Keep the original structured trade input usable for existing callers.
-    if kind not in ("BUY", "SELL", "TRADE", "TRADE_EXECUTION"):
-        raise ValueError("MENU11_HOLDINGS_OR_FILLED_TRADE_REQUIRED")
-    changes = data.get("changes")
-    if not isinstance(changes, list) or any(
-            not isinstance(row, dict) or row.get("entity_kind") not in ("POSITION", "INSTRUMENT")
-            for row in changes):
-        raise ValueError("MENU11_TRADE_CHANGES_INVALID")
-    post = data.get("post_trade_state")
-    if post is not None and (not isinstance(post, dict) or set(post) - {
-            "owner_confirmed", "evidence_reference", "as_of_utc", "positions"}):
-        raise ValueError("MENU11_RESULTING_POSITION_ONLY")
-    positions = post.get("positions", []) if post else []
-    if not isinstance(positions, list) or any(not isinstance(row, dict) or row.get("account_key") != data.get("account_key")
-                    for row in positions):
-        raise ValueError("MENU11_TRADE_ACCOUNT_MISMATCH")
-    return record_event(db, client, data)
-
-
 def event_payload_hash(kind, when, changes):
     canonical = json.dumps({"kind": kind, "at": when, "changes": changes},
                            sort_keys=True, ensure_ascii=False, allow_nan=False)
@@ -369,6 +342,8 @@ def event_payload_hash(kind, when, changes):
 def record_event(db,client,data):
     if data.get("event_kind") == "HOLDINGS_SCREENSHOT":
         return record_holdings_screenshot(db, client, data)
+    if data.get("event_kind") == "FILLED_TRADE":
+        return record_filled_trade(db, client, data)
     event_id=require_text(data.get("event_id"),"EVENT_ID",120)
     event_kind=require_text(data.get("event_kind"),"EVENT_KIND",70)
     source_ref=require_text(data.get("source_reference"),"SOURCE_REFERENCE",240)
@@ -419,7 +394,7 @@ def record_event(db,client,data):
 
 
 WRITERS={"adjust_target":target,"new_funding":funding,"update_profile":profile,
-         "record_event":record_menu11}
+         "record_event":record_event}
 
 
 def make_writer(operation, client_id):

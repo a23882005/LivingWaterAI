@@ -6,7 +6,7 @@ unbound operation preserves it for the same conversation. No investment rules.
 VERSION = '1.14'
 LOGIN_PROMPT = '請輸入您的密碼，登入您個人的活水 AI 系統。'
 MACRO_URL = 'https://happihelp.com/'
-RECORD_EVENT_PROMPT = '若您已變更持倉，請提供最新持倉內容，或給我已成交的交易明細，截圖給我或打文字都行呦！❤️'
+RECORD_EVENT_PROMPT = '若您已變更持倉，請提供最新持倉內容，或給我已成交的交易明細，證券持倉截圖或打成文字給我都行呦！❤️'
 ITEMS = (
     ('🌱', '已有持倉登記', 'first_allocation', '01_第一次建倉.md', True),
     ('📋', '查看我的資料與持倉', 'read_portfolio', None, True),

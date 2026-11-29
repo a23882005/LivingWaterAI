@@ -7,7 +7,7 @@ VERSION = '1.14'
 LOGIN_PROMPT = '請輸入您的密碼，登入您個人的活水 AI 系統。'
 MACRO_URL = 'https://happihelp.com/'
 ITEMS = (
-    ('🌱', '第一次建倉', 'first_allocation', '01_第一次建倉.md', True),
+    ('🌱', '已有持倉登記', 'first_allocation', '01_第一次建倉.md', True),
     ('📋', '查看我的資料與持倉', 'read_portfolio', None, True),
     ('🧭', '檢視與調整目標配置', 'adjust_target', '03_目標配置調整.md', True),
     ('⚖️', '評估現在各標的物投入速度', 'deployment_pace', '04_買賣與持倉調整.md', True),

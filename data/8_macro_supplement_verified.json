@@ -1,7 +1,7 @@
 {
   "schema": "V70.3/10h-eight-supplement-v3",
-  "generated_at": "2026-11-29T20:22:49+08:00",
-  "as_of_taipei": "2026-11-29T20:22:49+08:00",
+  "generated_at": "2026-11-29T22:00:46+08:00",
+  "as_of_taipei": "2026-11-29T22:00:46+08:00",
   "items": {
     "m06_rate": {
       "label": "Fed目前目標利率區間中點",
@@ -11,8 +11,8 @@
       "source_url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
       "method": "Federal Reserve官方政策頁現行目標區間3.75%–4.00%之算術中點；並以FRED/ALFRED 2026-11-06每日序列交叉核對；未使用有效聯邦基金利率",
       "status": "OK",
-      "detail": "Fed官方當期目標3.75–4.00%，真實HTTP原文SHA256=e937d4a462a7529340397fe0747ba63b14d450cfea69cf4fad04abfe8eb2b028，稽核檔data/audit/fed_target_evidence_20261129T122249Z.html.gz",
-      "retrieval_time": "2026-11-29T20:22:49+08:00",
+      "detail": "Fed官方當期目標3.75–4.00%，真實HTTP原文SHA256=3182405956439a6d5dde04e2f106b4accf722f3b4eae0feb0dd4c08001b456eb，稽核檔data/audit/fed_target_evidence_20261129T135841Z.html.gz",
+      "retrieval_time": "2026-11-29T21:58:41+08:00",
       "publication_date": "2026-09-16",
       "vintage": "current target range effective 2026-09-17; maintained by FOMC 2026-10-28; FRED/ALFRED corroboration through 2026-11-10",
       "policy_schema": "fed-target-evidence-v1",
@@ -27,56 +27,56 @@
       },
       "candidate_checks": [
         {
-          "site": "Federal Reserve",
+          "site": "federalreserve.gov",
           "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-11-29T20:22:49+08:00",
-          "value": "3.75-4.00",
+          "checked_at": "2026-11-29T13:58:31+00:00",
+          "value": 3.875,
           "unit": "%",
           "observation_date": "2026-09-17",
-          "notes": "原始官方HTTP已保存並實算SHA256"
+          "notes": "HTTP 200; SHA256 e8491698e12b6983766d6f26ae89ac3cb0b54195ea4d395a9195f78d4e2c05c6；官方上下限與生效日期；原始證據另存；中點 3.875%"
         },
         {
-          "site": "FRED DFEDTARL",
+          "site": "stlouisfed.org",
           "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARL",
           "metric_or_horizon": "Fed目前目標利率區間中點",
-          "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
-          "value": null,
+          "status": "FOUND",
+          "checked_at": "2026-11-29T13:58:31+00:00",
+          "value": 3.75,
           "unit": "%",
-          "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=b62529dea3c3a0ae7ffa48793e881d26f35126927af8419e483014de4af6feaf；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "observation_date": "2026-09-17",
+          "notes": "HTTP 200; SHA256 b8fb2eb83d2a8717d23a5c10091f9a1fe0b6eadd686f34502f6795c8bc32770d；核對目標下限，非完整上下限"
         },
         {
-          "site": "Trading Economics",
+          "site": "tradingeconomics.com",
           "url": "https://tradingeconomics.com/united-states/interest-rate",
           "metric_or_horizon": "Fed目前目標利率區間中點",
-          "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
-          "value": null,
+          "status": "FOUND",
+          "checked_at": "2026-11-29T13:58:31+00:00",
+          "value": 3.875,
           "unit": "%",
-          "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=0dd7aa461e7a94469604d4ddb198da6cc639cb64fb6c55fbae922ae87059c8fd；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "observation_date": "2026-09-17",
+          "notes": "HTTP 200; SHA256 f0516dbece8ede9276c23677bdb76868fe70e9a9d8494bb291f92ea35bf7e3b2；政策區間 3.75–4.00% 交叉核對，生效日以官方為準"
         },
         {
-          "site": "Investing.com",
+          "site": "investing.com",
           "url": "https://www.investing.com/economic-calendar/interest-rate-decision-168",
           "metric_or_horizon": "Fed目前目標利率區間中點",
-          "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "status": "METRIC_MISMATCH",
+          "checked_at": "2026-11-29T13:58:31+00:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=e5f9963bccefed723cee454f775d80722e5e48fdfa41180cdb2a0c6fa320d0ab；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 79fd5e9c53cd22dbd808ccb228bd15b2f23abde2c37fc9e337e9f6c93cc912eb；顯示 4.00%，無相應已核實的目標區間下限"
         }
       ],
       "source_evidence": {
         "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
-        "checked_at": "2026-11-29T20:22:49+08:00",
+        "checked_at": "2026-11-29T21:58:41+08:00",
         "result": "CURRENT_CONFIRMED",
         "excerpt": "2026 official current target: September 17 3.75-4.00; original response archived",
-        "response_sha256": "e937d4a462a7529340397fe0747ba63b14d450cfea69cf4fad04abfe8eb2b028",
+        "response_sha256": "3182405956439a6d5dde04e2f106b4accf722f3b4eae0feb0dd4c08001b456eb",
         "effective_date": "2026-09-17",
         "publication_date": "2026-09-16",
         "lower_bound": {
@@ -89,7 +89,7 @@
         },
         "value": 3.875
       },
-      "last_verified_at": "2026-11-29T20:22:49+08:00"
+      "last_verified_at": "2026-11-29T21:58:41+08:00"
     },
     "m06_inf": {
       "label": "未來12個月通膨預期",
@@ -99,54 +99,54 @@
       "source_url": "https://www.newyorkfed.org/newsevents/news/research/2026/20261109",
       "method": "原Task一年期通膨預期：NY Fed SCE本輪官方原件，保留實際月份",
       "status": "OK",
-      "detail": "本輪真實來源SHA256=5aeebecac0befc257457319644df65b26d2b6d172ad57e046f7d6c928c979dcc",
-      "retrieval_time": "2026-11-18T13:41:40.608289+00:00",
+      "detail": "NY Fed SCE 10月調查滾動一年期；原始稿 SHA256=3529b6f8b94858eee6385cf0fbb85ff92415945d75b7c31711cb287cdc7da05c",
+      "retrieval_time": "2026-11-29T13:58:31+00:00",
       "publication_date": "2026-11-09",
       "vintage": "October 2026 NY Fed SCE release; all four candidates freshly rechecked",
       "candidate_checks": [
         {
-          "site": "NY Fed SCE",
+          "site": "newyorkfed.org",
           "url": "https://www.newyorkfed.org/newsevents/news/research/2026/20261109",
           "metric_or_horizon": "未來12個月通膨預期",
           "status": "FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:31+00:00",
           "value": 3.9,
           "unit": "%",
           "observation_date": "2026-10-31",
-          "notes": "本輪HTTP 200；SHA256=61d65e0e6806e68499a4ce330e77dfaade5a3e13b8ddb26f7a763fe9df274274；已核對定義、單位、觀測期與vintage，沿正式證據採用"
+          "notes": "HTTP 200; SHA256 3529b6f8b94858eee6385cf0fbb85ff92415945d75b7c31711cb287cdc7da05c；NY Fed SCE 十月一年期 3.9%"
         },
         {
-          "site": "Cleveland Fed",
+          "site": "clevelandfed.org",
           "url": "https://www.clevelandfed.org/indicators-and-data/inflation-expectations",
           "metric_or_horizon": "未來12個月通膨預期",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:31+00:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=82efaad0d3084172117ed564477f29fc95e555873b3ee52951e57a9f8418dde3；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 7eb450d2eae031447b856d68b00da2cf117149e97b0828a11f4cc41a28860cc6；模型、調查母體或期限不同，不能替代 NY Fed SCE"
         },
         {
-          "site": "University of Michigan",
+          "site": "umich.edu",
           "url": "https://www.sca.isr.umich.edu/",
           "metric_or_horizon": "未來12個月通膨預期",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:31+00:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=cdaad8839a3e05daa4a084981a805891421877b399a8d14e4e79eb171d6c8a0f；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 76be101af488b5efd9734cec4bb4381123bfe65e715a2cb0af67817479593cae；模型、調查母體或期限不同，不能替代 NY Fed SCE"
         },
         {
-          "site": "Philadelphia Fed SPF",
+          "site": "philadelphiafed.org",
           "url": "https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/inflation-forecasts",
           "metric_or_horizon": "未來12個月通膨預期",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:31+00:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=68ceda9be72d9145fe7ceded5fc67ca6d2a160a502e65eaca67c4c6611441a28；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 fae6307a167f34039d3ca7cbf936ca384062b40ee889f203e38a96e4865d28fa；模型、調查母體或期限不同，不能替代 NY Fed SCE"
         }
       ],
       "last_verified_at": "2026-11-18T13:41:46.391838+00:00"
@@ -173,99 +173,99 @@
           "value": 1.00864835850403,
           "unit": "%",
           "observation_date": "2026-06-30",
-          "notes": "Verified directly against the official workbook SHA256 189dd5b5198047754cd6766ef59cb6f190b210d0e7008efeb1ee566fad1cb4b9 sheet 2026Q2, K268."
+          "notes": "Verified directly against the official workbook SHA256 189dd5b5198047754cd6766ef59cb6f190b210d0e7008efeb1ee566fad1cb4b9 sheet 2026Q2, K268.；本輪 2026-11-29T13:58:35+00:00 重讀官方原件，SHA256 與原期次一致；沿用原核實時間。"
         },
         {
-          "site": "jsDelivr econdata HLW mirror",
+          "site": "jsdelivr.net",
           "url": "https://cdn.jsdelivr.net/gh/kvasilopoulos/econdata@master/docs/data/hlw2017.csv",
           "metric_or_horizon": "NY Fed HLW 即時版本實質自然利率 r*",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:36+00:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=cb3c88ed1ae92417d8614655bc0ebb1e6ae4f8de1370222fde2b1d343b215bcf；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值；共同上游為NY Fed/HLW，僅作鏡像候選；歷史hlw2017未通過real-time vintage替代條件"
+          "notes": "HTTP 200; SHA256 cb3c88ed1ae92417d8614655bc0ebb1e6ae4f8de1370222fde2b1d343b215bcf；三站共用 econdata/HLW 上游，未核實 2026Q2 同版美國即時 vintage"
         },
         {
-          "site": "GitHub econdata HLW mirror",
+          "site": "github.com",
           "url": "https://raw.githubusercontent.com/kvasilopoulos/econdata/master/docs/data/hlw2017.csv",
           "metric_or_horizon": "NY Fed HLW 即時版本實質自然利率 r*",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:36+00:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=cb3c88ed1ae92417d8614655bc0ebb1e6ae4f8de1370222fde2b1d343b215bcf；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值；共同上游為NY Fed/HLW，僅作鏡像候選；歷史hlw2017未通過real-time vintage替代條件"
+          "notes": "HTTP 200; SHA256 cb3c88ed1ae92417d8614655bc0ebb1e6ae4f8de1370222fde2b1d343b215bcf；三站共用 econdata/HLW 上游，未核實 2026Q2 同版美國即時 vintage"
         },
         {
-          "site": "econdata GitHub Pages mirror",
+          "site": "github.io",
           "url": "https://kvasilopoulos.github.io/econdata/data/hlw2017.csv",
           "metric_or_horizon": "NY Fed HLW 即時版本實質自然利率 r*",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:36+00:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=cb3c88ed1ae92417d8614655bc0ebb1e6ae4f8de1370222fde2b1d343b215bcf；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值；共同上游為NY Fed/HLW，僅作鏡像候選；歷史hlw2017未通過real-time vintage替代條件"
+          "notes": "HTTP 200; SHA256 cb3c88ed1ae92417d8614655bc0ebb1e6ae4f8de1370222fde2b1d343b215bcf；三站共用 econdata/HLW 上游，未核實 2026Q2 同版美國即時 vintage"
         }
       ]
     },
     "m06_output_gap": {
       "label": "實際GDP相對CBO潛在GDP產出缺口",
-      "value": 1.6967965324562608,
+      "value": 1.9206335432472077,
       "unit": "%",
       "observation_date": "2026-09-30",
       "source_url": "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx",
       "method": "原Task公式：(BEA同季實質GDP÷CBO2026-02同季潛在GDP−1)×100",
       "status": "OK",
-      "detail": "本輪真實來源SHA256=a920921a004910f973021dc89236f11fca5120fadefcaba4a8e1ff55f7625e2d",
-      "retrieval_time": "2026-11-18T13:41:57.673046+00:00",
-      "publication_date": "2026-10-29",
+      "detail": "2026Q3；BEA 11/25 第二估實質GDP 24665.201；CBO 2026-02 潛在GDP 24200.4；皆2017連鎖十億美元、年率。",
+      "retrieval_time": "2026-11-29T13:58:38+00:00",
+      "publication_date": "2026-11-25",
       "vintage": "BEA 2026-10-29 / CBO 2026-02",
       "candidate_checks": [
         {
-          "site": "BEA NIPA",
+          "site": "bea.gov",
           "url": "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx",
-          "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口之原始成分／計算候選",
+          "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口",
           "status": "FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
-          "value": null,
-          "unit": "%",
+          "checked_at": "2026-11-29T13:58:37+00:00",
+          "value": 24665.201,
+          "unit": "十億連鎖2017美元",
           "observation_date": "2026-09-30",
-          "notes": "本輪HTTP 200；SHA256=a920921a004910f973021dc89236f11fca5120fadefcaba4a8e1ff55f7625e2d；已核對定義、單位、觀測期與vintage，沿正式證據採用；本網站提供原公式所需成分，正式值仍依同季BEA實質GDP與CBO潛在GDP計算"
+          "notes": "HTTP 200; SHA256 008f9eddb59cba97aea260db0faeeb22eaacc54cc09f842c075b0e593d18b1d4；同季度原始成分，單位為連鎖 2017 十億美元"
         },
         {
-          "site": "CBO Economic Projections",
+          "site": "cbo.gov",
           "url": "https://www.cbo.gov/system/files/2026-02/51135-2026-02-Economic-Projections.xlsx",
-          "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口之原始成分／計算候選",
+          "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口",
           "status": "FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
-          "value": null,
-          "unit": "%",
+          "checked_at": "2026-11-29T13:58:37+00:00",
+          "value": 24200.4,
+          "unit": "十億連鎖2017美元",
           "observation_date": "2026-09-30",
-          "notes": "本輪HTTP 200；SHA256=ae8f4920702fabf8fb3136bc94a42c53466cff5e890dec22396d8dc49dc2f776；已核對定義、單位、觀測期與vintage，沿正式證據採用；本網站提供原公式所需成分，正式值仍依同季BEA實質GDP與CBO潛在GDP計算"
+          "notes": "HTTP 200; SHA256 ae8f4920702fabf8fb3136bc94a42c53466cff5e890dec22396d8dc49dc2f776；同季度原始成分，單位為連鎖 2017 十億美元"
         },
         {
-          "site": "FRED GDPC1",
+          "site": "stlouisfed.org",
           "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPC1",
-          "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口之原始成分／計算候選",
-          "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
-          "value": null,
-          "unit": "%",
-          "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=1c6c6e9f59e383e20c849dd299175c7a307526c09abdc18f18da9754fc5b3343；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口",
+          "status": "FOUND",
+          "checked_at": "2026-11-29T13:58:38+00:00",
+          "value": 24665.201,
+          "unit": "十億連鎖2017美元",
+          "observation_date": "2026-09-30",
+          "notes": "HTTP 200; SHA256 594247814923b76d0e9bc868d8e4f8c7fe67c7353cb6f98230c031690c23f6aa；同季度原始成分，單位為連鎖 2017 十億美元"
         },
         {
-          "site": "US-CBO GitHub mirror",
+          "site": "github.com",
           "url": "https://raw.githubusercontent.com/US-CBO/cbo-data/main/data/economic/historical_economic/quarterly_2026-02.csv",
-          "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口之原始成分／計算候選",
-          "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
-          "value": null,
-          "unit": "%",
-          "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=e51170462dab40316574a38f691f302794aaa7500f7f89b97d79d4dfa4193934；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口",
+          "status": "FOUND",
+          "checked_at": "2026-11-29T13:58:38+00:00",
+          "value": 24200.4446936,
+          "unit": "十億連鎖2017美元",
+          "observation_date": "2026-09-30",
+          "notes": "HTTP 200; SHA256 e51170462dab40316574a38f691f302794aaa7500f7f89b97d79d4dfa4193934；CBO 同上游鏡像，與工作簿可能有四捨五入差異"
         }
       ],
       "source_evidence": {
@@ -305,54 +305,54 @@
       "source_url": "https://www.eoddata.com/stockquote/INDEX/MMFI.htm",
       "method": "EODData INDEX/MMFI：NYSE 50日廣度之最近完整交易日收盤",
       "status": "USABLE",
-      "detail": "INDEX/MMFI 日期2026-11-27收盤42.52%，採EOD收盤非盤中LAST；來源SHA256=014855e1ea6ec51cb0bac094f0f08f634387a860ec09d5575c2bc1aeb24d5963",
-      "retrieval_time": "2026-11-29T20:22:49+08:00",
+      "detail": "INDEX/MMFI 日期2026-11-27收盤42.52%，採EOD收盤非盤中LAST；來源SHA256=f64082e841854b8ff1ea1c374907802a4ada9ae01c8cbd11ed40bef29e720d6c",
+      "retrieval_time": "2026-11-29T21:58:41+08:00",
       "publication_date": "2026-11-27",
       "vintage": "EODData INDEX/MMFI retrieved 2026-11-11; observation 2026-11-10",
       "candidate_checks": [
         {
-          "site": "EODData",
+          "site": "eoddata.com",
           "url": "https://www.eoddata.com/stockquote/INDEX/MMFI.htm",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
           "status": "FOUND",
-          "checked_at": "2026-11-29T20:22:49+08:00",
+          "checked_at": "2026-11-29T13:58:38+00:00",
           "value": 42.52,
           "unit": "%",
           "observation_date": "2026-11-27",
-          "notes": "INDEX/MMFI End-of-Day OHLC 的 Close，非盤中Last；SHA256=014855e1ea6ec51cb0bac094f0f08f634387a860ec09d5575c2bc1aeb24d5963"
+          "notes": "HTTP 200; SHA256 d24dc817713774b82576cbf39f3a8aa9943053144b01a73976513d2257fc3456；NYSE MMFI 已完成交易日收盤，非盤中數字"
         },
         {
-          "site": "Macroaxis",
+          "site": "macroaxis.com",
           "url": "https://www.macroaxis.com/index/MMFI.INDX/Percent-Of-Stocks",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
-          "status": "FOUND",
-          "checked_at": "2026-11-29T20:20:39+08:00",
-          "value": 42.53,
+          "status": "BLOCKED",
+          "checked_at": "2026-11-29T13:58:40+00:00",
+          "value": null,
           "unit": "%",
-          "observation_date": "2026-11-27",
-          "notes": "頁面明示NYSE市場50日廣度"
+          "observation_date": null,
+          "notes": "HTTP 403; SHA256 NA；未取得有效資料回應"
         },
         {
-          "site": "Barchart",
+          "site": "barchart.com",
           "url": "https://www.barchart.com/stocks/quotes/$MMFI/technical-analysis",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
           "status": "BLOCKED",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:40+00:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "本輪HTTP 202或內容不足；未採值"
+          "notes": "HTTP 202; SHA256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855；未取得有效資料回應"
         },
         {
-          "site": "TradingView",
+          "site": "tradingview.com",
           "url": "https://www.tradingview.com/symbols/INDEX-MMFI/",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:40+00:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=941837da48d69f05a49bfdbbf46a9e0c7cbd3d6e99ee19518482775d0251ae9c；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 51d8d7e43dd3e093e5247db88923dc0038dc33bdf204fcc3ddd66a69ac01f49b；頁面未核實同期間、同口徑數值"
         }
       ],
       "last_verified_at": "2026-11-18T13:42:13.485930+00:00"
@@ -366,53 +366,53 @@
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
       "detail": "QQQ Forward PE 18.86，頁面資料日2026-11-27",
-      "retrieval_time": "2026-11-29T20:22:49+08:00",
+      "retrieval_time": "2026-11-29T21:58:41+08:00",
       "publication_date": "2026-11-27",
       "vintage": "Forward PE page observation 2026-11-17",
       "candidate_checks": [
         {
-          "site": "StockAnalysis",
+          "site": "stockanalysis.com",
           "url": "https://stockanalysis.com/etf/qqq/",
-          "metric_or_horizon": "QQQ未來12個月Forward P/E",
+          "metric_or_horizon": "Forward P/E",
           "status": "FOUND",
-          "checked_at": "2026-11-29T20:22:49+08:00",
+          "checked_at": "2026-11-29T13:58:40+00:00",
           "value": 18.86,
           "unit": "倍 Forward",
           "observation_date": "2026-11-27",
-          "notes": "真實網頁明示Forward PE；TTM未採用"
+          "notes": "HTTP 200; SHA256 a28bd695ba32835bae7797df12cec04b6b933993a8735f8404cdcdc18d9e13af；StockAnalysis 明示 Forward P/E，排除 TTM"
         },
         {
-          "site": "Yahoo Finance",
+          "site": "yahoo.com",
           "url": "https://finance.yahoo.com/quote/QQQ/key-statistics/",
           "metric_or_horizon": "QQQ未來12個月Forward P/E",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:41+00:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=d818e3dfeab4fe422e8a7ef248aeaf25301c798c820066baf19fbfb9dd4034c7；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 a67bf4b32633af1cbd1bbf5f96b3e797eb77b1c6b45f9aa4b291e589b5abb30c；頁面未核實同期間、同口徑數值"
         },
         {
-          "site": "Invesco",
+          "site": "invesco.com",
           "url": "https://www.invesco.com/qqq-etf/en/about.html",
           "metric_or_horizon": "QQQ未來12個月Forward P/E",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:41+00:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=cd498f5e5ddb89d43a80fd68e7edd014987f86e904ad42466980e9de73d0016b；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 2b2aca147c2a60d7d4a0f389c2e134f449a1063b32ae2a56121012836925d903；頁面未核實同期間、同口徑數值"
         },
         {
-          "site": "Portfolio Visualizer",
+          "site": "portfoliovisualizer.com",
           "url": "https://www.portfoliovisualizer.com/fund-performance?symbol=QQQ",
           "metric_or_horizon": "QQQ未來12個月Forward P/E",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:41+00:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=6ed4dba4af744f2bc279f129fad22a32e8ed3786e27a6bb2201e264c04cebef7；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 6ed4dba4af744f2bc279f129fad22a32e8ed3786e27a6bb2201e264c04cebef7；頁面未核實同期間、同口徑數值"
         }
       ],
       "source_evidence": {
@@ -433,53 +433,53 @@
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
       "detail": "SPY Forward PE 18.05，頁面資料日2026-11-27",
-      "retrieval_time": "2026-11-29T20:22:49+08:00",
+      "retrieval_time": "2026-11-29T21:58:41+08:00",
       "publication_date": "2026-11-27",
       "vintage": "Forward PE page observation 2026-11-17",
       "candidate_checks": [
         {
-          "site": "StockAnalysis",
+          "site": "stockanalysis.com",
           "url": "https://stockanalysis.com/etf/spy/",
-          "metric_or_horizon": "SPY未來12個月Forward P/E",
+          "metric_or_horizon": "Forward P/E",
           "status": "FOUND",
-          "checked_at": "2026-11-29T20:22:49+08:00",
+          "checked_at": "2026-11-29T13:58:43+00:00",
           "value": 18.05,
           "unit": "倍 Forward",
           "observation_date": "2026-11-27",
-          "notes": "真實網頁明示Forward PE；TTM未採用"
+          "notes": "HTTP 200; SHA256 165961206ec1d0987ba7b3dff02653c36b07e74c5c60e1fe6c5c273937c0de17；StockAnalysis 明示 Forward P/E，排除 TTM"
         },
         {
-          "site": "Yahoo Finance",
+          "site": "yahoo.com",
           "url": "https://finance.yahoo.com/quote/SPY/key-statistics/",
           "metric_or_horizon": "SPY未來12個月Forward P/E",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:43+00:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=102fcf2a9078b61144d43f9d4eee757906612cb4812c08beb63e4e04704be789；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 9cbebbd38b508629ad4ba84d649da49708ebd296a758c5f87ae50463cd9d2754；頁面未核實同期間、同口徑數值"
         },
         {
-          "site": "State Street",
+          "site": "ssga.com",
           "url": "https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-sp-500-etf-trust-spy",
           "metric_or_horizon": "SPY未來12個月Forward P/E",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:43+00:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=6a5c3b8a4af0aa7f68f56d66f6c16543ac41174f28b101b0736aa5abff861545；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 eddebf45e9efc46fd3a9744f6e48313178ce3bee5b14319c90f0e3453a43f5d9；頁面未核實同期間、同口徑數值"
         },
         {
-          "site": "Portfolio Visualizer",
+          "site": "portfoliovisualizer.com",
           "url": "https://www.portfoliovisualizer.com/fund-performance?symbol=SPY",
           "metric_or_horizon": "SPY未來12個月Forward P/E",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:44+00:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=39047e78d02ee7204e275a5294d71eecc48b20d590d4efbeec50c410376a3e59；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 39047e78d02ee7204e275a5294d71eecc48b20d590d4efbeec50c410376a3e59；頁面未核實同期間、同口徑數值"
         }
       ],
       "source_evidence": {
@@ -500,53 +500,53 @@
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
       "detail": "VT Forward PE 14.5，頁面資料日2026-11-27",
-      "retrieval_time": "2026-11-29T20:22:49+08:00",
+      "retrieval_time": "2026-11-29T21:58:41+08:00",
       "publication_date": "2026-11-27",
       "vintage": "Forward PE page observation 2026-11-17",
       "candidate_checks": [
         {
-          "site": "StockAnalysis",
+          "site": "stockanalysis.com",
           "url": "https://stockanalysis.com/etf/vt/",
-          "metric_or_horizon": "VT未來12個月Forward P/E",
+          "metric_or_horizon": "Forward P/E",
           "status": "FOUND",
-          "checked_at": "2026-11-29T20:22:49+08:00",
+          "checked_at": "2026-11-29T13:58:44+00:00",
           "value": 14.5,
           "unit": "倍 Forward",
           "observation_date": "2026-11-27",
-          "notes": "真實網頁明示Forward PE；TTM未採用"
+          "notes": "HTTP 200; SHA256 dfe84780d70d41e041f27c399722792721f3732604689043d214116f6bc534ab；StockAnalysis 明示 Forward P/E，排除 TTM"
         },
         {
-          "site": "Yahoo Finance",
+          "site": "yahoo.com",
           "url": "https://finance.yahoo.com/quote/VT/key-statistics/",
           "metric_or_horizon": "VT未來12個月Forward P/E",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:45+00:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=9d58c2d11eba6eb5db3a668957d0cdfc5169b18e9ceb6fb0ba7cf717c372c43b；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 e8654cfd04486390230498adacf701ace624d145021ece2e591bdeacb9c44f52；頁面未核實同期間、同口徑數值"
         },
         {
-          "site": "Vanguard",
+          "site": "vanguard.com",
           "url": "https://investor.vanguard.com/investment-products/etfs/profile/vt",
           "metric_or_horizon": "VT未來12個月Forward P/E",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:45+00:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=f5ae968a3a5bb076ef72ed1a77f1863cbec64a1134733af2b983153105e2843f；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 0abe165c70f3c71220fc6f9af3a0d00ae1996e490cd398da8076c5140e2098bd；頁面未核實同期間、同口徑數值"
         },
         {
-          "site": "Portfolio Visualizer",
+          "site": "portfoliovisualizer.com",
           "url": "https://www.portfoliovisualizer.com/fund-performance?symbol=VT",
           "metric_or_horizon": "VT未來12個月Forward P/E",
           "status": "NOT_FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T13:58:46+00:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "本輪HTTP 200；SHA256=a4876b2881ef75d3a3bf1057fb5dfe7e0f3782162abf7779712342e27928916a；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值"
+          "notes": "HTTP 200; SHA256 a4876b2881ef75d3a3bf1057fb5dfe7e0f3782162abf7779712342e27928916a；頁面未核實同期間、同口徑數值"
         }
       ],
       "source_evidence": {
@@ -560,5 +560,5 @@
     }
   },
   "notes": [],
-  "refresh_method": "Official Fed full raw HTTP reverified; other values retain dated observations unless independently refreshed"
+  "refresh_method": "Manual 10h Task: four source checks per eight inputs; current official policy and original observation dates"
 }

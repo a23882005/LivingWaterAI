@@ -241,8 +241,7 @@ def record_current_holdings(db, client, data):
     event_id = "HOLDINGS-SCREEN-" + fingerprint[:40]
     if db.execute("SELECT 1 FROM portfolio_event WHERE client_id=? AND event_id=?",
                   (client, event_id)).fetchone():
-        return {"status": "STORED", "operation": "record_event", "event_id": event_id,
-                "already_recorded": True, "position_updated": False, "trade_authorization": "NONE"}
+        return menu11_saved_receipt(db, client, event_id, position_updated=True)
 
     summary = {"entity_kind": "POSITION", "entity_key": account, "field_name": "snapshot_position_count",
                "after_value": str(len(positions)), "value_type": "DECIMAL_TEXT"}
@@ -325,12 +324,33 @@ def record_filled_trade(db, client, data):
         fingerprint = event_payload_hash(side, when, changes)
         if tuple(old) != (fingerprint, account, instrument):
             raise ValueError("MENU11_EVENT_ID_CONFLICT")
-        return {"status": "STORED", "operation": "record_event", "event_id": event_id,
-                "already_recorded": True, "position_updated": False, "trade_authorization": "NONE"}
+        return menu11_saved_receipt(db, client, event_id, position_updated=has_position)
 
     return record_event(db, client, dict(event_id=event_id, event_kind=side,
         source_reference=ref, event_occurred_at_utc=when, account_key=account,
         instrument_key=instrument, changes=changes, post_trade_state=post))
+
+
+def menu11_saved_receipt(db, client, event_id, *, position_updated):
+    """Reconstruct the original position result when a saved request is retried."""
+    sync = None
+    if position_updated:
+        run = "W8-POST11-" + sha256((client + ":" + event_id).encode()).hexdigest()[:32]
+        rows = db.execute("""SELECT i.value_text FROM portfolio_snapshot_item i
+            JOIN portfolio_snapshot_run r ON r.client_id=i.client_id AND r.run_id=i.run_id
+            WHERE i.client_id=? AND i.run_id=? AND r.run_state='SEALED'
+              AND i.domain_code=? AND i.field_key='quantity_decimal' AND i.value_state='KNOWN'""",
+                          (client, run, _MODULE.DOMAIN)).fetchall()
+        if not rows:
+            raise RuntimeError("MENU11_SAVED_POSITION_RECEIPT_MISSING")
+        sync = {"status": "POST_TRADE_SYNC_SAVED", "positions": len(rows),
+                "closed_positions": sum(Decimal(quantity) == 0 for (quantity,) in rows),
+                "cash_accounts": 0, "trade_authorization": "NONE"}
+    changes = db.execute("SELECT count(*) FROM portfolio_event_change WHERE client_id=? AND event_id=?",
+                         (client, event_id)).fetchone()[0]
+    return {"status": "STORED", "operation": "record_event", "event_id": event_id,
+            "already_recorded": True, "changes": changes, "position_updated": position_updated,
+            "post_trade_sync": sync, "trade_authorization": "NONE"}
 
 
 def event_payload_hash(kind, when, changes):

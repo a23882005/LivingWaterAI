@@ -1,4 +1,4 @@
-"""Connect a saved 06 contribution to the member's existing 03 menu."""
+"""Open Menu 03 after a saved contribution and offer Menu 04 when 03 completes."""
 from decimal import Decimal
 from pathlib import Path
 
@@ -39,24 +39,29 @@ def start_target_after_funding(writer, staged, remote_db, file_id, *, account_ke
             "target_menu": menu.select(3)}
 
 
-def remind_deployment_after_target(writer, staged, remote_db, file_id, *, target_key, funding):
-    """Offer 04 only after the new whole-account target is verified on Drive."""
+def remind_deployment_after_target(writer, staged, remote_db, file_id, *, target_key, funding=None):
+    """Offer 04 after direct Menu 03 or Menu 03 reached through Menu 06."""
     result, plan = _business_result(staged, "adjust_target")
     if result.get("weight_units") != 1_000_000:
         raise ValueError("FAMILY_HANDOFF_COMPLETE_TARGET_REQUIRED")
     version = result["version"]
-    amount = funding["amount_minor"]
-    writer.verify_readback(plan, remote_db, file_id, [
-        ("""SELECT amount_minor FROM funding_source WHERE client_id=? AND source_id=?
-            AND account_key=? AND currency_code=? AND source_kind='PLANNED_CONTRIBUTION'""",
-         (plan["client_id"], funding["source_id"], funding["account_key"], funding["currency"]),
-         [(amount,)]),
+    checks = [
         ("""SELECT lifecycle_state,completeness_state FROM final_target_version
             WHERE client_id=? AND target_key=? AND version_no=?""",
          (plan["client_id"], target_key, version), [("CONFIRMED", "COMPLETE")]),
         ("""SELECT COALESCE(sum(weight_units),0) FROM final_target_allocation
             WHERE client_id=? AND target_key=? AND version_no=? AND allocation_state='ACCEPTED'""",
          (plan["client_id"], target_key, version), [(1_000_000,)]),
-    ])
-    return {"status": "TARGET_CONFIRMED", "funding": funding, "target_version": version,
-            "text": MENU04_REMINDER, "next_menu": "04", "action_label": "前往 04"}
+    ]
+    response = {"status": "TARGET_CONFIRMED", "target_version": version,
+                "text": MENU04_REMINDER, "next_menu": "04", "action_label": "前往 04"}
+    if funding is not None:
+        checks.append(
+            ("""SELECT amount_minor FROM funding_source WHERE client_id=? AND source_id=?
+                AND account_key=? AND currency_code=? AND source_kind='PLANNED_CONTRIBUTION'""",
+             (plan["client_id"], funding["source_id"], funding["account_key"], funding["currency"]),
+             [(funding["amount_minor"],)]),
+        )
+        response["funding"] = funding
+    writer.verify_readback(plan, remote_db, file_id, checks)
+    return response

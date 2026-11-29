@@ -17,7 +17,7 @@ ITEMS = (
     ('📰', '查看今日重大財經新聞', 'market_news', None, False),
     ('🔎', '查看我的投資標的相關新聞', 'holding_news', None, True),
     ('🌿', '更新生活狀況與投資需求', 'update_profile', None, True),
-    ('📝', '記錄交易與資金變動', 'record_event', None, True),
+    ('📝', '倉位變更或記錄交易', 'record_event', None, True),
     ('📑', '查看上次我的配置報告', 'previous_report', '12_查看配置報告.md', True),
     ('📑', '產生我的最新配置報告', 'generate_report', '11_產生配置報告.md', True),
     ('🔐', '帳號：登出／修改密碼', 'account', '14_帳號管理.md', True),

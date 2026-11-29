@@ -3,7 +3,7 @@ import argparse
 import datetime as dt
 import json
 from pathlib import Path
-from build_daily_v703_site import SUPPLEMENT_IDS, VALUATION_REFERENCE, _normalize, _validate, _validate_candidate_checks
+from build_daily_v703_site import SUPPLEMENT_IDS, VALUATION_REFERENCE, _normalize, _validate, _validate_candidate_checks, mark_hlw_carry
 
 
 def validate(payload, now):
@@ -32,6 +32,8 @@ def validate(payload, now):
     today=now.astimezone(dt.timezone(dt.timedelta(hours=8))).date()
     for key in SUPPLEMENT_IDS:
         row=payload['items'].get(key)
+        if key=='m06_rstar' and isinstance(row,dict) and 'carryForward' not in row:
+            row=mark_hlw_carry(row,now)
         errors.extend(_validate(key,row,today,{},now))
         errors.extend(_validate_candidate_checks(key,row))
         if key in VALUATION_REFERENCE and isinstance(row,dict):

@@ -100,6 +100,8 @@ def apply_verified_value(data, verified, now):
     if not isinstance(row.get("candidate_checks"), list) or len(row["candidate_checks"]) != 4:
         raise ValueError("Expected four original candidate-source checks")
     previous_observation = row.get("observation_date")
+    row.pop("carryForward", None)
+    row.pop("last_verified_at", None)
     row.update(
         value=verified["value"],
         unit="%",
@@ -123,7 +125,8 @@ def apply_verified_value(data, verified, now):
     if previous_observation != verified["observation_date"]:
         # A new vintage must not inherit the previous publication date.
         row["publication_date"] = None
-    check = row["candidate_checks"][1]
+    check = next((candidate for candidate in row["candidate_checks"]
+                  if candidate.get("url") == OFFICIAL_URL), row["candidate_checks"][1])
     check.update(
         site="NY Fed HLW real-time estimates",
         url=verified["url"],

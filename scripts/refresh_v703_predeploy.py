@@ -434,6 +434,33 @@ def refresh_manufacturing_headline(session):
     return value,distributed
 
 
+def refresh_hlw_for_publication(supplement, now):
+    try:
+        from v703_hlw_carry import mark_hlw_carry
+        from update_hlw_rstar import apply_verified_value, download_official, get_real_time_us_rstar
+    except ModuleNotFoundError:
+        from scripts.v703_hlw_carry import mark_hlw_carry
+        from scripts.update_hlw_rstar import apply_verified_value, download_official, get_real_time_us_rstar
+    row = supplement["items"]["m06_rstar"]
+    observed = dt.date.fromisoformat(row["observation_date"])
+    if (now.astimezone(TPE).date() - observed).days <= 150:
+        return
+    try:
+        verified = get_real_time_us_rstar(download_official())
+    except OSError as exc:
+        print("HLW_OFFICIAL_WORKBOOK_UNAVAILABLE", type(exc).__name__, flush=True)
+    else:
+        if verified["observation_date"] > row["observation_date"]:
+            apply_verified_value(supplement, verified, now)
+            print("HLW_OFFICIAL_NEW_OBSERVATION", verified["observation_date"], flush=True)
+            return
+        if verified["observation_date"] == row["observation_date"] and verified["value"] != row["value"]:
+            raise ValueError("HLW official observation was revised; require a newly verified record")
+    carried = mark_hlw_carry(row, now)
+    if carried.get("carryForward"):
+        print("HLW_PREVIOUS_VERIFIED_OBSERVATION", observed, carried["carryForward"]["nextReleaseAtUtc"], flush=True)
+
+
 def main(calendar_only=False):
     import requests
 
@@ -449,7 +476,9 @@ def main(calendar_only=False):
         if any(row['status']!='VERIFIED' for row in refreshed['target_refresh_results'].values()):
             raise ValueError('MONTHLY_CALENDAR_INCOMPLETE: original dates retained for failed targets')
         return
-    stamp=dt.datetime.now(TPE).isoformat(timespec='seconds')
+    now_local=dt.datetime.now(TPE)
+    refresh_hlw_for_publication(a, now_local)
+    stamp=now_local.isoformat(timespec='seconds')
     fed=fetch(session,FED)
     content=clean(fed)
     m=re.search(r'\b2026\s+Date\s+Increase\s+Decrease\s+Level\s*\(?%\)?\s+'

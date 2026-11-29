@@ -29,6 +29,8 @@ def validate_current_contract(feed, now=None):
     derived=rows.get('m06',{}).get('value')
     if isinstance(derived,bool) or not isinstance(derived,(int,float)) or not __import__('math').isfinite(derived) or abs(derived-expected)>.001:
         raise ValueError('m06 derived value disagrees with validated components')
+    if rows['m06'].get('dataDate') != min(raw[k]['observation_date'] for k in ('m06_rstar','m06_output_gap')):
+        raise ValueError('m06 observation date disagrees with its quarterly components')
     return True
 
 def verify_live_payload(expected,live,expected_html,live_html):
@@ -75,8 +77,11 @@ def validate_publication_gate(feed, now=None):
             raise ValueError('data-only publication requires exact verified CPI-only exception')
     carry = rows.get('m05', {}).get('carryForward')
     if carry is not None and (not formal or publication.get('calculationPolicy') != builder.CARRY_POLICY
-            or publication.get('carriedIndicators') != ['m05'] or publication.get('excludedIndicators') != []):
+            or publication.get('excludedIndicators') != []):
         raise ValueError('approved CPI carry publication policy disagrees')
+    carried = [key for key in ('m05','m06_rstar') if 'carryForward' in rows.get(key,{})]
+    if publication.get('carriedIndicators',[]) != carried:
+        raise ValueError('publication carry list disagrees with the indicators')
     # Recheck the actual non-CPI fields, not merely the producer's ready/count flags.
     mapping={'dataDate':'observation_date','source':'source_url','policySchema':'policy_schema','effectiveDate':'effective_date','publicationDate':'publication_date','retrievalTime':'retrieval_time','lastVerifiedAt':'last_verified_at','sourceEvidence':'source_evidence','lowerBound':'lower_bound','upperBound':'upper_bound','candidateChecks':'candidate_checks'}
     today = now.astimezone(dt.timezone(dt.timedelta(hours=8))).date()

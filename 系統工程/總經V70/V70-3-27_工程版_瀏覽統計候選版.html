@@ -685,6 +685,21 @@
               Number.isFinite(c.currentIndex) && c.currentIndex>0 && Number.isFinite(c.baseIndex) && c.baseIndex>0 &&
               Number.isFinite(r.value) && r.value===c.value && Math.abs(r.value-(c.currentIndex/c.baseIndex-1)*100)<0.00000051;
         }
+        function v703HlwCarryValid(row, now=Date.now()) {
+            const carry=row?.carryForward;
+            const official='https://www.newyorkfed.org/medialibrary/media/research/economists/williams/data/Holston_Laubach_Williams_real_time_estimates.xlsx';
+            const sha='189dd5b5198047754cd6766ef59cb6f190b210d0e7008efeb1ee566fad1cb4b9';
+            return carry?.policy==='HLW_PREVIOUS_VERIFIED_OWNER_20261129' && row.status==='USABLE' &&
+              row.dataDate==='2026-06-30' && carry.observationDate===row.dataDate &&
+              row.value===1.00864835850403 && carry.value===row.value && row.unit==='%' && row.source===official &&
+              row.publicationDate==='2026-08-28' && /2026Q2.*real.time/i.test(row.vintage||'') && row.method?.includes(sha) &&
+              carry.officialCalendarUrl==='https://www.newyorkfed.org/research/policy/rstar' &&
+              carry.nextReleaseAtUtc==='2026-12-11T19:00:00Z' && carry.sourceSha256===sha &&
+              now>=Date.parse('2026-11-27T16:00:00Z') && now<Date.parse(carry.nextReleaseAtUtc) &&
+              row.lastVerifiedAt===carry.lastVerifiedAt && Date.parse(carry.lastVerifiedAt)<=now &&
+              row.candidateChecks?.some(c=>c.status==='FOUND' && c.url===official && c.value===row.value &&
+                c.unit==='%' && c.observation_date===row.dataDate && c.notes?.includes(sha) && c.checked_at===carry.lastVerifiedAt);
+        }
         function v703ObservationStale(id, date, today) {
             const days=Math.floor((today-date)/86400000);
             if(days<0)return true;
@@ -692,7 +707,12 @@
             if(id==='m05' && carry?.carryForward)return !(date.toISOString().slice(0,10)===carry.dataDate && v703CpiCarryValid(carry));
             if(['m03_qqq','m03_spy','m03_vt'].includes(id))return false; // PE reference age is checked against last verification time in the feed loader, not the observation month.
             if(id==='m06_rate')return false; // Policy evidence has its own bounded current check.
-            if(['m06','m06_rstar','m06_output_gap'].includes(id))return days>150 || ![2,5,8,11].includes(date.getUTCMonth()) || new Date(date.getTime()+86400000).getUTCDate()!==1; // quarterly HLW/output-gap, quarter-end date
+            if(['m06','m06_rstar','m06_output_gap'].includes(id)) {
+                if(![2,5,8,11].includes(date.getUTCMonth()) || new Date(date.getTime()+86400000).getUTCDate()!==1)return true;
+                if(days<=150)return false;
+                const rstar=window.v703FeedDocument?.indicators?.m06_rstar;
+                return !(id!=='m06_output_gap' && date.toISOString().slice(0,10)===rstar?.dataDate && v703HlwCarryValid(rstar));
+            }
             if(id==='m16')return days>90;
             if(id==='m14')return days>14;
             if(['m04','m05','m15','m18','m19','m20','m06_inf'].includes(id)){
@@ -4423,6 +4443,7 @@ if (recBlack) {
      '｜必要計分 '+v.requiredScoringIndicatorsValidated+'/'+(v.requiredScoringIndicators??22):'';
    banner.textContent=stamp?'📅 最後資料更新（台灣時間）：'+stamp+'｜'+mode+verifiedCount:
      '⚠ 最後資料更新時間：無法驗證'+verifiedCount;
+   if(v703HlwCarryValid(doc?.indicators?.m06_rstar))banner.textContent+='｜實質自然利率沿用上一期';
    banner.className='w-full border-b px-4 py-3 text-center text-sm font-semibold '+(mode==='已驗證'?'bg-slate-950 border-emerald-700 text-emerald-200':'bg-amber-950 border-amber-700 text-amber-100');
  }
  async function showLastSuccessfulDeployment(doc){
@@ -4655,6 +4676,7 @@ if (recBlack) {
        if(dataOnly&&cfg.id==='m05')continue;
        if(!r||!['OK','USABLE'].includes(r.status))throw new Error(cfg.id+' 狀態為 '+String(r?.status||'缺少狀態')+'，不接受為有效數值');
        if(cfg.id==='m05'&&r.carryForward&&!v703CpiCarryValid(r))throw new Error('CPI沿用證據不合格');
+       if(cfg.id==='m06_rstar'&&r.carryForward&&!v703HlwCarryValid(r))throw new Error('實質自然利率沿用證據不合格');
        const peVerified=verifiedPE(cfg.id,r,doc);
        if(peIds.has(cfg.id))window.v703PEReferenceVerified[cfg.id]=peVerified;
        const dateOK=/^(19|20)\d{2}-\d{2}-\d{2}$/.test(String(r?.dataDate||''));

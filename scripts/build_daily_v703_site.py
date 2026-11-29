@@ -21,6 +21,10 @@ try:
     from v703_cpi_availability import previous_valid_cpi, valid_cpi_carry, CARRY_POLICY, valid_official_gap, REASON as CPI_REASON, NOTICE as CPI_NOTICE, CALCULATION_POLICY as CPI_CALCULATION_POLICY
 except ModuleNotFoundError:
     from scripts.v703_cpi_availability import previous_valid_cpi, valid_cpi_carry, CARRY_POLICY, valid_official_gap, REASON as CPI_REASON, NOTICE as CPI_NOTICE, CALCULATION_POLICY as CPI_CALCULATION_POLICY
+try:
+    from v703_hlw_carry import mark_hlw_carry, valid_hlw_carry, NOTICE as HLW_NOTICE
+except ModuleNotFoundError:
+    from scripts.v703_hlw_carry import mark_hlw_carry, valid_hlw_carry, NOTICE as HLW_NOTICE
 
 SUPPLEMENT_IDS = frozenset((
     "s05", "m06_rate", "m06_inf", "m06_rstar",
@@ -329,6 +333,9 @@ def _validate(key, item, today, releases=None, now_utc=None):
         problems.append(f"{key}: status {item.get('status')}")
     if key == "m05" and "carryForward" in item and not valid_cpi_carry(item, now_utc):
         problems.append("m05: invalid approved carry-forward evidence")
+    hlw_carry = key == "m06_rstar" and valid_hlw_carry(item, now_utc)
+    if key == "m06_rstar" and "carryForward" in item and not hlw_carry:
+        problems.append("m06_rstar: invalid approved carry-forward evidence")
     value = item.get("value")
     if isinstance(value, bool) or value is None:
         problems.append(f"{key}: no numeric value")
@@ -351,7 +358,9 @@ def _validate(key, item, today, releases=None, now_utc=None):
             elif key in QUARTERLY:
                 if obs.month not in (3, 6, 9, 12) or obs != dt.date(obs.year, obs.month, (dt.date(obs.year + (obs.month == 12), obs.month % 12 + 1, 1) - dt.timedelta(days=1)).day):
                     problems.append(f"{key}: quarterly observation must use quarter-end date")
-                if age > 150:
+                # The derived row keeps the older component date for display.
+                # The four constituent rows are validated independently.
+                if age > 150 and key != "m06" and not hlw_carry:
                     problems.append(f"{key}: quarterly data over 150 days")
             elif key in MONTHLY:
                 # Observation dates denote the reference month, not the report date.
@@ -550,6 +559,8 @@ def build(macro_path, supplement_path, html_path, dest, batch_time=None):
     official_releases = _official_release_calendar(OFFICIAL_RELEASE_CALENDAR_PATH, today)
     inputs = dict(base)
     inputs.update(records)
+    if isinstance(inputs["m06_rstar"], dict) and "carryForward" not in inputs["m06_rstar"]:
+        inputs["m06_rstar"] = mark_hlw_carry(inputs["m06_rstar"], now)
     # The raw October YoY remains unavailable; the scoring row explicitly carries September.
     evidence = inputs['m05'].get('official_unavailable')
     if valid_official_gap(evidence, now):
@@ -626,6 +637,14 @@ def build(macro_path, supplement_path, html_path, dest, batch_time=None):
             'source':cpi_evidence['sourceUrl'], 'method':'BLS/FRED 官方同比基期缺失驗證',
             'status':'OFFICIAL_UNAVAILABLE', 'detail':CPI_NOTICE,
             'lastVerifiedAt':cpi_evidence['verifiedAtUtc'], 'officialUnavailable':cpi_evidence}
+    carried = [key for key in ("m05", "m06_rstar") if "carryForward" in indicators[key]]
+    notices = []
+    if data_only:
+        notices.append(CPI_NOTICE)
+    elif scoring_ready and "m05" in carried:
+        notices.append(inputs["m05"]["detail"])
+    if (scoring_ready or data_only) and "m06_rstar" in carried:
+        notices.append(HLW_NOTICE)
     feed = {
         "schema": "V70.3/family-macro-feed-v3",
         "asOf": now.isoformat().replace("+00:00", "Z"),
@@ -645,10 +664,10 @@ def build(macro_path, supplement_path, html_path, dest, batch_time=None):
             "scoringAllowed":scoring_ready,
             "provisionalScoringAllowed":data_only,
             "calculationPolicy":CPI_CALCULATION_POLICY if data_only else (CARRY_POLICY if "carryForward" in inputs["m05"] else None),
-            "carriedIndicators":["m05"] if "carryForward" in inputs["m05"] else [],
+            "carriedIndicators":carried,
             "excludedIndicators":["m05"] if data_only else [],
             "reason":CPI_REASON if data_only else (None if scoring_ready else "QUALITY_GATE_FAILED"),
-            "notice":CPI_NOTICE if data_only else (inputs["m05"].get("detail") if scoring_ready and "carryForward" in inputs["m05"] else "資料完整，可正式計分。" if scoring_ready else "資料未通過品質檢查。")},
+            "notice":" ".join(notices) or ("資料完整，可正式計分。" if scoring_ready else "資料未通過品質檢查。")},
         "indicators": indicators, "news": [], "leiHistory": lei_history,
         "monthlyReleaseCalendar": {
             "schema": "V70.3/monthly-official-release-calendar-v1",

@@ -12,7 +12,15 @@ with sync_playwright() as p:
  result=page.evaluate('''() => ({formal:window.v703CanPublishFormalAllocation(),issues:window.v703DateIssues,status:document.querySelector('#family-data-status').textContent,score:window.v703MacroSnapshot?.mSafe_final,result:document.querySelector('#v703-result').textContent,cash:document.querySelector('#total-cash').textContent,bond:document.querySelector('#total-bond').textContent,stock:document.querySelector('#total-stock').textContent})''');result['errors']=errors;print(json.dumps(result,ensure_ascii=False));Path('build/site/cpi-browser.json').write_text(json.dumps(result,ensure_ascii=False))
  assert result['formal'] is True and result['score'] is not None and not errors, result
  assert all(result[k].strip() != 'NA' for k in ('cash','bond','stock')), result
- if feed['publication'].get('carriedIndicators')==['m05']:assert '沿用2026年9月' in result['result'], result
+ if 'm05' in feed['publication'].get('carriedIndicators',[]):assert '沿用2026年9月' in result['result'], result
+ if 'm06_rstar' in feed['publication'].get('carriedIndicators',[]):
+  assert '實質自然利率沿用上一期' in page.locator('#v703-update-banner').text_content(), result
+  valid,expired,forged=page.evaluate("""() => {
+   const row=window.v703FeedDocument.indicators.m06_rstar;
+   return [v703HlwCarryValid(row),v703HlwCarryValid(row,Date.parse(row.carryForward.nextReleaseAtUtc)),
+           v703HlwCarryValid({...row,value:0})];
+  }""")
+  assert valid and not expired and not forged, result
  page.screenshot(path='build/site/cpi-carry-page.png',full_page=True)
  # A forged carried value and an expired exception must both fail.
  for field,value in ([('value',0),('dataDate','2026-10-01')] if feed['indicators']['m05'].get('carryForward') else []):

@@ -39,7 +39,10 @@ jobs:
           assert r['status']=='OK' and r['value'] is not None
           assert r['observation_date'][-5:]=='06-30' or r['observation_date'][-5:] in ('03-31','09-30','12-31')
           assert 'REAL-TIME' in r['method']
-          assert len(r['candidate_checks'])==4 and r['candidate_checks'][1]['status']=='FOUND'
+          assert len(r['candidate_checks'])==4 and any(
+              c['status']=='FOUND' and c['url']==r['source_url']
+              and c.get('observation_date')==r['observation_date'] and c.get('value')==r['value']
+              for c in r['candidate_checks'])
           assert feed['schema']=='V70.3/family-macro-feed-v3'
           assert v['ready'] is True, v
           assert v['valid']==26 and v['requiredScoringIndicatorsValidated']==22, v

@@ -182,8 +182,8 @@ def profile(db,client,data):
             "trade_authorization":"NONE"}
 
 
-def record_holdings_screenshot(db, client, data):
-    """Save the owner-confirmed rows that ChatGPT extracted from a holdings image."""
+def record_current_holdings(db, client, data):
+    """Save current holdings supplied as text or transcribed by ChatGPT from an image."""
     if set(data) != {"event_kind", "source_reference", "as_of_utc",
                      "account_key", "positions"}:
         raise ValueError("HOLDINGS_SCREENSHOT_FIELDS_INVALID")
@@ -340,8 +340,8 @@ def event_payload_hash(kind, when, changes):
 
 
 def record_event(db,client,data):
-    if data.get("event_kind") == "HOLDINGS_SCREENSHOT":
-        return record_holdings_screenshot(db, client, data)
+    if data.get("event_kind") in ("CURRENT_HOLDINGS", "HOLDINGS_SCREENSHOT"):
+        return record_current_holdings(db, client, data)
     if data.get("event_kind") == "FILLED_TRADE":
         return record_filled_trade(db, client, data)
     event_id=require_text(data.get("event_id"),"EVENT_ID",120)

@@ -255,6 +255,117 @@ def record_holdings_screenshot(db, client, data):
     })
 
 
+def menu11_decimal(value, field, *, allow_zero=False):
+    raw = str(value)
+    if not re.fullmatch(r"[0-9]{1,38}(?:\.[0-9]{1,18})?", raw):
+        raise ValueError("MENU11_INVALID_" + field)
+    amount = positive(raw, field, allow_zero=allow_zero)
+    text = format(amount, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def record_filled_trade(db, client, data):
+    """Record a confirmed execution and, when supplied, its resulting position."""
+    required = {"event_kind", "event_id", "source_reference", "event_occurred_at_utc",
+                "account_key", "ticker", "side", "quantity", "price", "currency"}
+    optional = {"instrument_key", "position_after", "position_as_of_utc"}
+    if required - data.keys() or data.keys() - (required | optional):
+        raise ValueError("MENU11_FILLED_TRADE_FIELDS_INVALID")
+    event_id = require_text(data["event_id"], "EVENT_ID", 120)
+    ref = require_text(data["source_reference"], "SOURCE_REFERENCE", 240)
+    when = timestamp(data["event_occurred_at_utc"])
+    account = require_text(data["account_key"], "ACCOUNT_KEY", 80)
+    if not existing(db, "portfolio_account", client, "account_key", account):
+        raise ValueError("EVENT_ACCOUNT_UNKNOWN")
+    ticker = require_text(data["ticker"], "TICKER", 40).upper()
+    side = data["side"]
+    currency = data["currency"]
+    if side not in ("BUY", "SELL"):
+        raise ValueError("MENU11_INVALID_SIDE")
+    if not isinstance(currency, str) or not re.fullmatch("[A-Z]{3}", currency):
+        raise ValueError("INVALID_CURRENCY")
+    quantity = menu11_decimal(data["quantity"], "QUANTITY")
+    price = menu11_decimal(data["price"], "PRICE")
+    has_position = "position_after" in data
+    if "position_as_of_utc" in data and not has_position:
+        raise ValueError("MENU11_RESULTING_POSITION_REQUIRED")
+    instrument = data.get("instrument_key")
+    if instrument is not None:
+        instrument = require_text(instrument, "INSTRUMENT_KEY", 100)
+    if instrument is not None or has_position:
+        keys = [key for (key,) in db.execute("""SELECT instrument_key
+            FROM portfolio_instrument WHERE client_id=? AND upper(ticker)=?
+              AND (quote_currency=? OR quote_currency IS NULL)""", (client, ticker, currency))]
+        if instrument is None and len(keys) == 1:
+            instrument = keys[0]
+        if instrument is None or instrument not in keys:
+            raise ValueError("MENU11_TRADE_INSTRUMENT_UNRESOLVED")
+
+    def field(name, value, value_type="TEXT", currency_code=None):
+        return {"entity_kind": "POSITION", "entity_key": instrument,
+                "field_name": name, "after_value": value, "value_type": value_type,
+                "currency_code": currency_code}
+
+    changes = [field("account_key", account), field("ticker", ticker),
+               field("side", side), field("filled_quantity", quantity, "DECIMAL_TEXT"),
+               field("filled_price", price, "DECIMAL_TEXT", currency)]
+    post = None
+    if has_position:
+        after = menu11_decimal(data["position_after"], "RESULTING_QUANTITY", allow_zero=True)
+        observed = timestamp(data.get("position_as_of_utc", when))
+        if observed < when:
+            raise ValueError("MENU11_RESULTING_POSITION_BEFORE_TRADE")
+        changes += [field("position_after", after, "DECIMAL_TEXT"), field("position_as_of_utc", observed)]
+        post = {"owner_confirmed": True, "evidence_reference": ref, "as_of_utc": observed,
+                "positions": [{"account_key": account, "instrument_key": instrument, "quantity": after}]}
+
+    old = db.execute("""SELECT payload_hash,account_key,instrument_key
+        FROM portfolio_event WHERE client_id=? AND event_id=?""", (client, event_id)).fetchone()
+    if old:
+        fingerprint = event_payload_hash(side, when, changes)
+        if tuple(old) != (fingerprint, account, instrument):
+            raise ValueError("MENU11_EVENT_ID_CONFLICT")
+        return {"status": "STORED", "operation": "record_event", "event_id": event_id,
+                "already_recorded": True, "position_updated": False, "trade_authorization": "NONE"}
+
+    return record_event(db, client, dict(event_id=event_id, event_kind=side,
+        source_reference=ref, event_occurred_at_utc=when, account_key=account,
+        instrument_key=instrument, changes=changes, post_trade_state=post))
+
+
+def record_menu11(db, client, data):
+    if not isinstance(data, dict):
+        raise ValueError("MENU11_RECORD_REQUIRED")
+    kind = data.get("event_kind")
+    if kind == "HOLDINGS_SCREENSHOT":
+        return record_holdings_screenshot(db, client, data)
+    if kind == "FILLED_TRADE":
+        return record_filled_trade(db, client, data)
+    # Keep the original structured trade input usable for existing callers.
+    if kind not in ("BUY", "SELL", "TRADE", "TRADE_EXECUTION"):
+        raise ValueError("MENU11_HOLDINGS_OR_FILLED_TRADE_REQUIRED")
+    changes = data.get("changes")
+    if not isinstance(changes, list) or any(
+            not isinstance(row, dict) or row.get("entity_kind") not in ("POSITION", "INSTRUMENT")
+            for row in changes):
+        raise ValueError("MENU11_TRADE_CHANGES_INVALID")
+    post = data.get("post_trade_state")
+    if post is not None and (not isinstance(post, dict) or set(post) - {
+            "owner_confirmed", "evidence_reference", "as_of_utc", "positions"}):
+        raise ValueError("MENU11_RESULTING_POSITION_ONLY")
+    positions = post.get("positions", []) if post else []
+    if not isinstance(positions, list) or any(not isinstance(row, dict) or row.get("account_key") != data.get("account_key")
+                    for row in positions):
+        raise ValueError("MENU11_TRADE_ACCOUNT_MISMATCH")
+    return record_event(db, client, data)
+
+
+def event_payload_hash(kind, when, changes):
+    canonical = json.dumps({"kind": kind, "at": when, "changes": changes},
+                           sort_keys=True, ensure_ascii=False, allow_nan=False)
+    return sha256(canonical.encode()).hexdigest()
+
+
 def record_event(db,client,data):
     if data.get("event_kind") == "HOLDINGS_SCREENSHOT":
         return record_holdings_screenshot(db, client, data)
@@ -271,15 +382,13 @@ def record_event(db,client,data):
         raise ValueError("EVENT_ACCOUNT_UNKNOWN")
     if instrument is not None and not existing(db,"portfolio_instrument",client,"instrument_key",instrument):
         raise ValueError("EVENT_INSTRUMENT_UNKNOWN")
-    canonical=json.dumps({"kind":event_kind,"at":when,"changes":changes},sort_keys=True,
-                         ensure_ascii=False,allow_nan=False)
     stamp=now()
     db.execute("""INSERT INTO portfolio_event
       (client_id,event_id,event_kind,event_occurred_at_utc,received_at_utc,
        source_kind,source_namespace,source_reference,evidence_state,event_state,
        payload_hash,account_key,instrument_key,created_at_utc)
       VALUES(?,?,?,?,?,'OWNER_VERIFIED','FAMILY','?','NEEDS_REVIEW','DRAFT',?,?,?,?)""".replace("'?'","?"),
-      (client,event_id,event_kind,when,stamp,source_ref,sha256(canonical.encode()).hexdigest(),
+      (client,event_id,event_kind,when,stamp,source_ref,event_payload_hash(event_kind, when, changes),
        account,instrument,stamp))
     kinds={"POSITION","CASH","ACCOUNT","INSTRUMENT","FUNDING","TARGET","SGOV_ROLE","OTHER"}
     for i,row in enumerate(changes,1):
@@ -310,7 +419,7 @@ def record_event(db,client,data):
 
 
 WRITERS={"adjust_target":target,"new_funding":funding,"update_profile":profile,
-         "record_event":record_event}
+         "record_event":record_menu11}
 
 
 def make_writer(operation, client_id):

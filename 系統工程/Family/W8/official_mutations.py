@@ -182,7 +182,82 @@ def profile(db,client,data):
             "trade_authorization":"NONE"}
 
 
+def record_holdings_screenshot(db, client, data):
+    """Save the owner-confirmed rows that ChatGPT extracted from a holdings image."""
+    if set(data) != {"event_kind", "source_reference", "as_of_utc",
+                     "account_key", "positions"}:
+        raise ValueError("HOLDINGS_SCREENSHOT_FIELDS_INVALID")
+    account = require_text(data["account_key"], "ACCOUNT_KEY", 80)
+    if not existing(db, "portfolio_account", client, "account_key", account):
+        raise ValueError("EVENT_ACCOUNT_UNKNOWN")
+    ref = require_text(data["source_reference"], "SOURCE_REFERENCE", 240)
+    as_of = timestamp(data["as_of_utc"])
+    rows = data["positions"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 200:
+        raise ValueError("HOLDINGS_SCREENSHOT_POSITIONS_REQUIRED")
+
+    positions = []
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) - {"ticker", "quantity", "exchange_code", "currency"}:
+            raise ValueError("HOLDINGS_SCREENSHOT_ROW_INVALID")
+        ticker = require_text(row.get("ticker"), "TICKER", 40).upper()
+        exchange = row.get("exchange_code")
+        if exchange is not None:
+            exchange = require_text(exchange, "EXCHANGE", 30).upper()
+        currency = row.get("currency")
+        if currency is not None and (not isinstance(currency, str) or not re.fullmatch("[A-Z]{3}", currency)):
+            raise ValueError("INVALID_CURRENCY")
+        raw_quantity = str(row.get("quantity"))
+        if not re.fullmatch(r"[0-9]{1,38}(?:\.[0-9]{1,18})?", raw_quantity):
+            raise ValueError("HOLDINGS_SCREENSHOT_QUANTITY_INVALID:" + ticker)
+        quantity = format(Decimal(raw_quantity), "f")
+        if "." in quantity:
+            quantity = quantity.rstrip("0").rstrip(".")
+        matches = db.execute("""SELECT instrument_key, exchange_code, quote_currency
+            FROM portfolio_instrument WHERE client_id=? AND upper(ticker)=?""", (client, ticker)).fetchall()
+        matching = [key for key, venue, quote in matches
+                    if (not exchange or not venue or venue.upper() == exchange)
+                    and (not currency or not quote or quote == currency)]
+        if len(matching) > 1 or (matches and not matching):
+            raise ValueError("HOLDINGS_SCREENSHOT_INSTRUMENT_AMBIGUOUS:" + ticker)
+        if matching:
+            key = matching[0]
+        else:
+            if not exchange or not currency or Decimal(quantity) == 0:
+                raise ValueError("HOLDINGS_SCREENSHOT_INSTRUMENT_DETAILS_REQUIRED:" + ticker)
+            key = "POST11-" + sha256((ticker + "|" + exchange + "|" + currency).encode()).hexdigest()[:32]
+            db.execute("""INSERT INTO portfolio_instrument
+                (client_id,instrument_key,instrument_type,ticker,exchange_code,quote_currency,
+                 identity_state,source_kind,source_reference,as_of_utc,created_at_utc)
+                VALUES (?,?,'UNKNOWN',?,?,?,'KNOWN','OWNER_VERIFIED',?,?,?)""",
+                       (client, key, ticker, exchange, currency, ref, as_of, now()))
+        if key in seen:
+            raise ValueError("HOLDINGS_SCREENSHOT_DUPLICATE_INSTRUMENT:" + ticker)
+        seen.add(key)
+        positions.append({"account_key": account, "instrument_key": key, "quantity": quantity})
+    positions.sort(key=lambda position: position["instrument_key"])
+    fingerprint = sha256(json.dumps([account, ref, as_of, positions], sort_keys=True).encode()).hexdigest()
+    event_id = "HOLDINGS-SCREEN-" + fingerprint[:40]
+    if db.execute("SELECT 1 FROM portfolio_event WHERE client_id=? AND event_id=?",
+                  (client, event_id)).fetchone():
+        return {"status": "STORED", "operation": "record_event", "event_id": event_id,
+                "already_recorded": True, "position_updated": False, "trade_authorization": "NONE"}
+
+    summary = {"entity_kind": "POSITION", "entity_key": account, "field_name": "snapshot_position_count",
+               "after_value": str(len(positions)), "value_type": "DECIMAL_TEXT"}
+    return record_event(db, client, {
+        "event_id": event_id, "event_kind": "POSITION_CORRECTION",
+        "event_occurred_at_utc": as_of, "source_reference": ref, "account_key": account,
+        "changes": [summary],
+        "post_trade_state": {"owner_confirmed": True, "evidence_reference": ref,
+                             "as_of_utc": as_of, "positions": positions},
+    })
+
+
 def record_event(db,client,data):
+    if data.get("event_kind") == "HOLDINGS_SCREENSHOT":
+        return record_holdings_screenshot(db, client, data)
     event_id=require_text(data.get("event_id"),"EVENT_ID",120)
     event_kind=require_text(data.get("event_kind"),"EVENT_KIND",70)
     source_ref=require_text(data.get("source_reference"),"SOURCE_REFERENCE",240)

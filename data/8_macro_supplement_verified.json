@@ -1,7 +1,7 @@
 {
   "schema": "V70.3/10h-eight-supplement-v3",
-  "generated_at": "2026-11-27T19:46:50+08:00",
-  "as_of_taipei": "2026-11-27T19:46:50+08:00",
+  "generated_at": "2026-11-29T20:20:39+08:00",
+  "as_of_taipei": "2026-11-29T20:20:39+08:00",
   "items": {
     "m06_rate": {
       "label": "Fed目前目標利率區間中點",
@@ -11,8 +11,8 @@
       "source_url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
       "method": "Federal Reserve官方政策頁現行目標區間3.75%–4.00%之算術中點；並以FRED/ALFRED 2026-11-06每日序列交叉核對；未使用有效聯邦基金利率",
       "status": "OK",
-      "detail": "Fed官方當期目標3.75–4.00%，真實HTTP原文SHA256=3e90516344793dbf99c1eb371bd32021f9c2b6c64ee715739a7d6e41f03d11f3，稽核檔data/audit/fed_target_evidence_20261127T114650Z.html.gz",
-      "retrieval_time": "2026-11-27T19:46:50+08:00",
+      "detail": "Fed官方當期目標3.75–4.00%，真實HTTP原文SHA256=aabaab6a0b958d224d69d263b5fdf136730d7eec2315ad2f9663286360ccf4e7，稽核檔data/audit/fed_target_evidence_20261129T122039Z.html.gz",
+      "retrieval_time": "2026-11-29T20:20:39+08:00",
       "publication_date": "2026-09-16",
       "vintage": "current target range effective 2026-09-17; maintained by FOMC 2026-10-28; FRED/ALFRED corroboration through 2026-11-10",
       "policy_schema": "fed-target-evidence-v1",
@@ -31,7 +31,7 @@
           "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-11-27T19:46:50+08:00",
+          "checked_at": "2026-11-29T20:20:39+08:00",
           "value": "3.75-4.00",
           "unit": "%",
           "observation_date": "2026-09-17",
@@ -73,10 +73,10 @@
       ],
       "source_evidence": {
         "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
-        "checked_at": "2026-11-27T19:46:50+08:00",
+        "checked_at": "2026-11-29T20:20:39+08:00",
         "result": "CURRENT_CONFIRMED",
         "excerpt": "2026 official current target: September 17 3.75-4.00; original response archived",
-        "response_sha256": "3e90516344793dbf99c1eb371bd32021f9c2b6c64ee715739a7d6e41f03d11f3",
+        "response_sha256": "aabaab6a0b958d224d69d263b5fdf136730d7eec2315ad2f9663286360ccf4e7",
         "effective_date": "2026-09-17",
         "publication_date": "2026-09-16",
         "lower_bound": {
@@ -89,7 +89,7 @@
         },
         "value": 3.875
       },
-      "last_verified_at": "2026-11-27T19:46:50+08:00"
+      "last_verified_at": "2026-11-29T20:20:39+08:00"
     },
     "m06_inf": {
       "label": "未來12個月通膨預期",
@@ -157,23 +157,23 @@
       "unit": "%",
       "observation_date": "2026-06-30",
       "source_url": "https://www.newyorkfed.org/medialibrary/media/research/economists/williams/data/Holston_Laubach_Williams_real_time_estimates.xlsx",
-      "method": "NY Fed官方HLW REAL-TIME vintage workbook；2026Q2 US Natural Rate (r*)；本輪下載SHA256=189dd5b5198047754cd6766ef59cb6f190b210d0e7008efeb1ee566fad1cb4b9",
+      "method": "NY Fed official Holston-Laubach-Williams REAL-TIME vintage workbook; sheet 2026Q2; US Natural Rate (r*) K268; official xlsx SHA256 189dd5b5198047754cd6766ef59cb6f190b210d0e7008efeb1ee566fad1cb4b9",
       "status": "OK",
-      "detail": "本輪真實來源SHA256=189dd5b5198047754cd6766ef59cb6f190b210d0e7008efeb1ee566fad1cb4b9",
-      "retrieval_time": "2026-11-18T13:41:50.871343+00:00",
+      "detail": "Official NY Fed Real-time estimates, not retrospective Current model estimates. Latest vintage 2026Q2, final US r-star K268, verified direct download, sha256 189dd5b5198047754cd6766ef59cb6f190b210d0e7008efeb1ee566fad1cb4b9. Quarter-end normalized for YYYY-MM-DD contract.",
+      "retrieval_time": "2026-11-29T20:20:38+08:00",
       "publication_date": "2026-08-28",
-      "vintage": "2026Q2 real-time US HLW",
+      "vintage": "2026Q2 real-time as-released, not current revised model",
       "candidate_checks": [
         {
           "site": "NY Fed HLW real-time estimates",
           "url": "https://www.newyorkfed.org/medialibrary/media/research/economists/williams/data/Holston_Laubach_Williams_real_time_estimates.xlsx",
-          "metric_or_horizon": "NY Fed HLW 即時版本實質自然利率 r*",
+          "metric_or_horizon": "US HLW real-time r* 2026Q2",
           "status": "FOUND",
-          "checked_at": "2026-11-19T10:20:27.175+08:00",
+          "checked_at": "2026-11-29T20:20:38+08:00",
           "value": 1.00864835850403,
           "unit": "%",
           "observation_date": "2026-06-30",
-          "notes": "本輪HTTP 200；SHA256=189dd5b5198047754cd6766ef59cb6f190b210d0e7008efeb1ee566fad1cb4b9；已核對定義、單位、觀測期與vintage，沿正式證據採用"
+          "notes": "Verified directly against the official workbook SHA256 189dd5b5198047754cd6766ef59cb6f190b210d0e7008efeb1ee566fad1cb4b9 sheet 2026Q2, K268."
         },
         {
           "site": "jsDelivr econdata HLW mirror",
@@ -208,8 +208,7 @@
           "observation_date": null,
           "notes": "本輪HTTP 200；SHA256=cb3c88ed1ae92417d8614655bc0ebb1e6ae4f8de1370222fde2b1d343b215bcf；未取得可取代正式來源的同定義、單位、觀測期與vintage數值，未採值；共同上游為NY Fed/HLW，僅作鏡像候選；歷史hlw2017未通過real-time vintage替代條件"
         }
-      ],
-      "last_verified_at": "2026-11-18T13:41:56.159629+00:00"
+      ]
     },
     "m06_output_gap": {
       "label": "實際GDP相對CBO潛在GDP產出缺口",
@@ -300,15 +299,15 @@
     },
     "s05": {
       "label": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
-      "value": 33.36,
+      "value": 42.53,
       "unit": "%",
-      "observation_date": "2026-11-25",
-      "source_url": "https://www.eoddata.com/stockquote/INDEX/MMFI.htm",
+      "observation_date": "2026-11-27",
+      "source_url": "https://www.macroaxis.com/index/MMFI.INDX/Percent-Of-Stocks",
       "method": "EODData INDEX/MMFI：NYSE 50日廣度之最近完整交易日收盤",
       "status": "USABLE",
-      "detail": "INDEX/MMFI 日期2026-11-25收盤33.36%，採EOD收盤非盤中LAST；來源SHA256=5c0b000bca5fcc737ebaf7247ac9952ba3961c335187e3540197375794ac1c4f",
-      "retrieval_time": "2026-11-27T19:46:50+08:00",
-      "publication_date": "2026-11-25",
+      "detail": "NYSE MMFI 42.53%：Macroaxis頁面直接驗證觀測日2026-11-27",
+      "retrieval_time": "2026-11-29T20:20:39+08:00",
+      "publication_date": "2026-11-27",
       "vintage": "EODData INDEX/MMFI retrieved 2026-11-11; observation 2026-11-10",
       "candidate_checks": [
         {
@@ -327,10 +326,10 @@
           "url": "https://www.macroaxis.com/index/MMFI.INDX/Percent-Of-Stocks",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
           "status": "FOUND",
-          "checked_at": "2026-11-23T19:48:57+08:00",
-          "value": 26.24,
+          "checked_at": "2026-11-29T20:20:39+08:00",
+          "value": 42.53,
           "unit": "%",
-          "observation_date": "2026-11-20",
+          "observation_date": "2026-11-27",
           "notes": "頁面明示NYSE市場50日廣度"
         },
         {
@@ -360,15 +359,15 @@
     },
     "m03_qqq": {
       "label": "QQQ未來12個月Forward P/E",
-      "value": 18.23,
+      "value": 18.86,
       "unit": "倍 Forward",
-      "observation_date": "2026-11-25",
+      "observation_date": "2026-11-27",
       "source_url": "https://stockanalysis.com/etf/qqq/",
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
-      "detail": "QQQ Forward PE 18.23，頁面資料日2026-11-25",
-      "retrieval_time": "2026-11-27T19:46:50+08:00",
-      "publication_date": "2026-11-25",
+      "detail": "QQQ Forward PE 18.86，頁面資料日2026-11-27",
+      "retrieval_time": "2026-11-29T20:20:39+08:00",
+      "publication_date": "2026-11-27",
       "vintage": "Forward PE page observation 2026-11-17",
       "candidate_checks": [
         {
@@ -376,10 +375,10 @@
           "url": "https://stockanalysis.com/etf/qqq/",
           "metric_or_horizon": "QQQ未來12個月Forward P/E",
           "status": "FOUND",
-          "checked_at": "2026-11-27T19:46:50+08:00",
-          "value": 18.23,
+          "checked_at": "2026-11-29T20:20:39+08:00",
+          "value": 18.86,
           "unit": "倍 Forward",
-          "observation_date": "2026-11-25",
+          "observation_date": "2026-11-27",
           "notes": "真實網頁明示Forward PE；TTM未採用"
         },
         {
@@ -427,15 +426,15 @@
     },
     "m03_spy": {
       "label": "SPY未來12個月Forward P/E",
-      "value": 17.65,
+      "value": 18.05,
       "unit": "倍 Forward",
-      "observation_date": "2026-11-25",
+      "observation_date": "2026-11-27",
       "source_url": "https://stockanalysis.com/etf/spy/",
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
-      "detail": "SPY Forward PE 17.65，頁面資料日2026-11-25",
-      "retrieval_time": "2026-11-27T19:46:50+08:00",
-      "publication_date": "2026-11-25",
+      "detail": "SPY Forward PE 18.05，頁面資料日2026-11-27",
+      "retrieval_time": "2026-11-29T20:20:39+08:00",
+      "publication_date": "2026-11-27",
       "vintage": "Forward PE page observation 2026-11-17",
       "candidate_checks": [
         {
@@ -443,10 +442,10 @@
           "url": "https://stockanalysis.com/etf/spy/",
           "metric_or_horizon": "SPY未來12個月Forward P/E",
           "status": "FOUND",
-          "checked_at": "2026-11-27T19:46:50+08:00",
-          "value": 17.65,
+          "checked_at": "2026-11-29T20:20:39+08:00",
+          "value": 18.05,
           "unit": "倍 Forward",
-          "observation_date": "2026-11-25",
+          "observation_date": "2026-11-27",
           "notes": "真實網頁明示Forward PE；TTM未採用"
         },
         {
@@ -494,15 +493,15 @@
     },
     "m03_vt": {
       "label": "VT未來12個月Forward P/E",
-      "value": 14.18,
+      "value": 14.5,
       "unit": "倍 Forward",
-      "observation_date": "2026-11-25",
+      "observation_date": "2026-11-27",
       "source_url": "https://stockanalysis.com/etf/vt/",
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
-      "detail": "VT Forward PE 14.18，頁面資料日2026-11-25",
-      "retrieval_time": "2026-11-27T19:46:50+08:00",
-      "publication_date": "2026-11-25",
+      "detail": "VT Forward PE 14.5，頁面資料日2026-11-27",
+      "retrieval_time": "2026-11-29T20:20:39+08:00",
+      "publication_date": "2026-11-27",
       "vintage": "Forward PE page observation 2026-11-17",
       "candidate_checks": [
         {
@@ -510,10 +509,10 @@
           "url": "https://stockanalysis.com/etf/vt/",
           "metric_or_horizon": "VT未來12個月Forward P/E",
           "status": "FOUND",
-          "checked_at": "2026-11-27T19:46:50+08:00",
-          "value": 14.18,
+          "checked_at": "2026-11-29T20:20:39+08:00",
+          "value": 14.5,
           "unit": "倍 Forward",
-          "observation_date": "2026-11-25",
+          "observation_date": "2026-11-27",
           "notes": "真實網頁明示Forward PE；TTM未採用"
         },
         {

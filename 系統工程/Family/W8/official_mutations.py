@@ -67,7 +67,7 @@ def existing(db, table, client, field, key):
     return db.execute("SELECT 1 FROM " + table + " WHERE client_id=? AND " + field + "=?", (client, key)).fetchone() is not None
 
 
-def target(db, client, data):
+def target(db, client, data, *, previous_version="AUTO"):
     if data.get("confirmed") is not True:
         raise ValueError("TARGET_OWNER_CONFIRMATION_REQUIRED")
     ref = require_text(data.get("source_reference"), "SOURCE_REFERENCE", 240)
@@ -96,12 +96,13 @@ def target(db, client, data):
     version = db.execute("SELECT MAX(version_no) FROM final_target_version WHERE client_id=? AND target_key=?",
                          (client, target_key)).fetchone()[0]
     version = (version or 0) + 1
+    previous = (version - 1 or None) if previous_version == "AUTO" else previous_version
     stamp = now()
     db.execute("""INSERT INTO final_target_version
         (client_id,target_key,version_no,previous_version_no,lifecycle_state,completeness_state,
         origin_kind,origin_source_kind,origin_source_ref,created_at_utc)
         VALUES(?,?,?,?,'DRAFT','COMPLETE','CLIENT_INPUT','OWNER_VERIFIED',?,?)""",
-        (client,target_key,version,version-1 if version>1 else None,ref,stamp))
+        (client,target_key,version,previous,ref,stamp))
     for key,weight in parsed:
         db.execute("""INSERT INTO final_target_allocation
           (client_id,target_key,version_no,instrument_key,weight_units,allocation_state,
@@ -446,7 +447,109 @@ def save_holdings_review(db, client, record):
     }
 
 
-WRITERS={"save_holdings_review":save_holdings_review,"adjust_target":target,"new_funding":funding,"update_profile":profile,
+def adopt_holdings_review(db, client, data):
+    review, event = data["review"], data["event"]
+    preview, old = review["suggestion"], review["checked_target"]
+    file_id, review_id = review["file_id"], review["review_id"]
+    key = old["target_key"]
+    binding = {name: preview[name] for name in (
+        "review_id", "suggestion_version", "content_fingerprint", "snapshot_sha256",
+    )} | {"target_fingerprint": preview["current_target"]["fingerprint"]}
+    def canonical(value):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+    preview_content = {name: value for name, value in preview.items()
+                       if name not in ("suggestion_version", "content_fingerprint")}
+    if (preview["kind"] != "COMPLETE_PREVIEW" or event.get("event") != "ADOPT_PREVIEW"
+            or review_id != binding["review_id"] or review["snapshot_sha256"] != binding["snapshot_sha256"]
+            or sha256(canonical(preview_content).encode()).hexdigest() != binding["content_fingerprint"]
+            or any(event.get(name) != value for name, value in binding.items())
+            or not re.fullmatch(r"[0-9a-f]{32}", event.get("confirmation_id", ""))):
+        raise ValueError("HOLDINGS_ADOPTION_CONFIRMATION_MISMATCH")
+    db.execute("""CREATE TABLE IF NOT EXISTS holdings_review_adoption (
+        client_id TEXT NOT NULL, review_id TEXT NOT NULL, receipt_json TEXT NOT NULL,
+        PRIMARY KEY(client_id, review_id))""")
+    params = (client, review_id)
+    receipt_sql = "SELECT receipt_json FROM holdings_review_adoption WHERE client_id=? AND review_id=?"
+    existing_receipt = db.execute(receipt_sql, params).fetchone()
+    if existing_receipt:
+        receipt = json.loads(existing_receipt[0])
+        if receipt["binding"] != binding or receipt["file_id"] != file_id:
+            raise ValueError("HOLDINGS_REVIEW_ALREADY_ADOPTED")
+        return {"status": "STORED", "receipt": receipt, "readback_checks": [(receipt_sql, params, [existing_receipt])]}
+
+    previous = db.execute("""SELECT MAX(version_no) FROM final_target_version
+        WHERE client_id=? AND target_key=? AND lifecycle_state='CONFIRMED'
+        AND julianday(confirmed_at_utc)<=julianday(?)""", (client, key, now())).fetchone()[0]
+    if (old["source"] == "SQLITE" and previous != old["version"]
+            or old["source"] == "DOCUMENT" and previous is not None
+            or old["source"] not in ("SQLITE", "DOCUMENT")):
+        raise ValueError("HOLDINGS_ADOPTION_TARGET_CHANGED")
+    units = preview["weight_units"]
+    if (not isinstance(units, dict) or not units
+            or any(type(value) is not int or value < 0 for value in units.values())
+            or sum(units.values()) != 1_000_000):
+        raise ValueError("INVALID_ADOPTION_WEIGHTS")
+    roles = {role["instrument_key"]: role for role in old.get("document_roles", ())}
+    if old["source"] == "DOCUMENT":
+        missing_roles = [instrument for instrument in roles.keys() & units.keys()
+                         if units[instrument] and not existing(db, "portfolio_instrument", client,
+                                                              "instrument_key", instrument)]
+        if missing_roles:
+            registry = Path(__file__).with_name("family03_target.py")
+            spec = spec_from_file_location("family12_original_03_role_writer", registry)
+            if spec is None or spec.loader is None or not registry.is_file():
+                raise ValueError("APPROVED_ROLE_WRITER_REQUIRED")
+            module = module_from_spec(spec)
+            spec.loader.exec_module(module)
+            for instrument in sorted(missing_roles):
+                role = {name: value for name, value in roles[instrument].items() if name != "instrument_key"}
+                if module.register_role(db, client, role, now()) != instrument:
+                    raise ValueError("APPROVED_ROLE_WRITER_MISMATCH")
+    allocations = [{"instrument_key": instrument, "weight": str(Decimal(weight).scaleb(-6))}
+                   for instrument, weight in sorted(units.items()) if weight]
+
+    tables = ("final_target_version", "final_target_allocation")
+    order = ("client_id,target_key,version_no", "client_id,target_key,version_no,instrument_key")
+    prior = [db.execute(f"SELECT * FROM {table} ORDER BY {sort}").fetchall()
+             for table, sort in zip(tables, order, strict=True)]
+    saved = save_holdings_review(db, client, review)
+    updated = target(db, client, {"confirmed": True, "source_reference": "MENU12-" + event["confirmation_id"],
+                                  "target_key": key, "allocations": allocations}, previous_version=previous)
+    new_key = (client, key, updated["version"])
+    new_scope = "client_id=? AND target_key=? AND version_no=?"
+    receipt = {"file_id": file_id, "binding": binding, "confirmation": event,
+               "target_key": key, "previous_version": previous, "version": updated["version"],
+               "previous_target": preview["current_target"], "adopted_weight_units": units,
+               "adoption_status": "ADOPTED",
+               "receipt_id": sha256(("adoption-receipt:" + saved["operation_id"]).encode()).hexdigest(),
+               "operation_id": sha256(("adoption:" + saved["operation_id"]).encode()).hexdigest()}
+    receipt_row = (canonical(receipt),)
+    db.execute("INSERT INTO holdings_review_adoption VALUES (?,?,?)", (*params, *receipt_row))
+    checks = [*saved["readback_checks"], (receipt_sql, params, [receipt_row])]
+    for table, sort, before in zip(tables, order, prior, strict=True):
+        historical = f"SELECT * FROM {table} WHERE NOT ({new_scope}) ORDER BY {sort}"
+        current = f"SELECT * FROM {table} WHERE {new_scope} ORDER BY {sort}"
+        new_rows = db.execute(current, new_key).fetchall()
+        if db.execute(historical, new_key).fetchall() != before:
+            raise RuntimeError("HOLDINGS_ADOPTION_MODIFIED_HISTORY")
+        checks.extend(((historical, new_key, before), (current, new_key, new_rows)))
+    version_sql = ("SELECT previous_version_no,lifecycle_state,confirmation_source_ref FROM final_target_version WHERE "
+                   + new_scope)
+    version_rows = [(previous, "CONFIRMED", "MENU12-" + event["confirmation_id"])]
+    if db.execute(version_sql, new_key).fetchall() != version_rows:
+        raise RuntimeError("HOLDINGS_ADOPTION_VERSION_MISMATCH")
+    checks.append((version_sql, new_key, version_rows))
+    allocations_sql = ("SELECT instrument_key,weight_units FROM final_target_allocation WHERE "
+                       + new_scope + " ORDER BY instrument_key")
+    expected = [(instrument, weight) for instrument, weight in sorted(units.items()) if weight]
+    if db.execute(allocations_sql, new_key).fetchall() != expected:
+        raise RuntimeError("HOLDINGS_ADOPTION_ALLOCATION_MISMATCH")
+    checks.append((allocations_sql, new_key, expected))
+    return {"status": "STORED", "receipt": receipt, "readback_checks": checks}
+
+
+WRITERS={"adopt_holdings_review":adopt_holdings_review,"save_holdings_review":save_holdings_review,"adjust_target":target,"new_funding":funding,"update_profile":profile,
          "record_event":record_event}
 
 

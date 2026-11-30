@@ -990,3 +990,109 @@ def test_t26_different_file_cannot_replay_saved_receipt(member_db, tmp_path):
     response = other.select(12, payload=save)
     assert response["status"] == "REVIEW_SOURCE_PENDING"
     assert "receipt" not in response["result"]
+
+
+@pytest.fixture
+def adoption_round(member_db, tmp_path):
+    with sqlite3.connect(member_db) as db:
+        for table, columns in {
+            "final_target_version": ("previous_version_no", "origin_kind", "origin_source_kind",
+                                     "origin_source_ref", "created_at_utc", "confirmed_by", "confirmation_source_kind"),
+            "final_target_allocation": ("allocation_source_kind", "allocation_source_ref", "created_at_utc"),
+        }.items():
+            for column in columns:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+    proposal = {"mode": "SINGLE_CHANGE", "instrument_key": "STOCK",
+                "balancing_key": "CASH_TWD", "weight_units": 550000}
+    menu, folder, evidence, _ = completed_suggestion_round(member_db, tmp_path, proposal, stage=True)
+    screen = menu.select(12)["result"]
+    return menu, folder, evidence, proposal, screen
+
+
+def test_t25_explicit_adoption_adds_exactly_one_formal_target_version(member_db, tmp_path, adoption_round):
+    from shutil import copyfile
+
+    menu, _, _, _, screen = adoption_round
+    before = member_db.read_bytes()
+    confirmed = menu.select(12, payload=screen["confirmation"]["action"])
+    assert confirmed["status"] == "REVIEW_PREVIEW_CONFIRMED"
+    assert member_db.read_bytes() == before
+    response = menu.select(12, payload=screen["adopt_action"])
+    assert response["status"] == "DB_WRITEBACK_REQUIRED"
+    stage = response["result"]
+    plan = stage["writeback_plan"]
+    business = stage["business_result"]
+    receipt = business["receipt"]
+    assert (receipt["previous_version"], receipt["version"], receipt["target_key"]) == (4, 5, "LONG_TERM")
+    assert receipt["confirmation"]["event"] == "ADOPT_PREVIEW"
+    assert receipt["confirmation"]["confirmation_id"] != confirmed["result"]["confirmation"]["event"]["confirmation_id"]
+    bridge = M._load(M.ROOT / "on_demand_drive_io.py", "test_adoption_writeback")
+    writer = bridge.OnDemandWriteback(bridge.Binding("AR", CLIENT, "fixture-file", "Arthur"), lambda: "AR")
+    backup = copyfile(member_db, tmp_path / "distinct_backup.db")
+    remote = copyfile(member_db, tmp_path / "fresh_remote.db")
+    permitted = writer.authorize_update(plan, remote, backup, "backup-id", candidate_file_uri=plan["candidate"]["path"],
+                                        local_upload_supported=True)
+    assert permitted["update_file_args"]["fileId"] == "fixture-file"
+    copyfile(plan["candidate"]["path"], remote)
+    checked = writer.verify_readback(plan, remote, "fixture-file", business["readback_checks"])
+    assert checked["status"] == "PERSISTED_REMOTE_VERIFIED" and checked["field_checks"] == 8
+    with sqlite3.connect(remote) as db:
+        assert db.execute("SELECT version_no, previous_version_no FROM final_target_version ORDER BY version_no").fetchall() == [
+            (4, None), (5, 4)]
+    assert member_db.read_bytes() == before
+    fresh, _ = draft_menu(remote, None)
+    assert fresh.select(12)["result"]["target"]["version"] == 5
+
+
+def test_t25_stale_or_direction_only_adoption_never_stages_target(member_db, adoption_round):
+    menu, folder, _, proposal, old = adoption_round
+    proposal["weight_units"] = 530000
+    newer = menu.select(12, payload=old["adopt_action"])
+    assert newer["status"] == "REVIEW_RECONFIRM_REQUIRED"
+    assert "adopt_action" in newer["result"]
+    proposal.pop("balancing_key")
+    incomplete = menu.select(12, payload=newer["result"]["adopt_action"])
+    assert incomplete["status"] == "REVIEW_RECONFIRM_REQUIRED"
+    assert "adopt_action" not in incomplete["result"]
+    assert not list(folder.glob("w8-candidate-*.db"))
+
+
+def test_t27_adoption_resend_reads_original_receipt_after_book_changed(member_db, tmp_path, adoption_round):
+    from shutil import copyfile
+
+    menu, _, _, _, preview = adoption_round
+    action = preview["adopt_action"]
+    first = menu.select(12, payload=action)["result"]
+    second = menu.select(12, payload=action)["result"]
+    receipt = first["business_result"]["receipt"]
+    assert second["business_result"]["receipt"] == receipt
+    remote = copyfile(first["writeback_plan"]["candidate"]["path"], tmp_path / "published.db")
+    before = remote.read_bytes()
+    fresh, _ = draft_menu(remote, None)
+    replay = fresh.select(12, payload=action)
+    assert replay["status"] == "REVIEW_ADOPTED"
+    assert replay["result"]["receipt"] == receipt and "writeback_plan" not in replay["result"]
+    saved = fresh.select(12, payload={"action": "save_review", "review_id": action["review_id"]})
+    assert saved["result"]["receipt"]["adoption_status"] == "ADOPTED"
+    mismatch = fresh.select(12, payload={**action, "content_fingerprint": "f" * 64})
+    assert mismatch["status"] == "REVIEW_ALREADY_ADOPTED"
+    with sqlite3.connect(remote) as db:
+        assert db.execute("SELECT COUNT(*) FROM final_target_version").fetchone() == (2,)
+        assert db.execute("SELECT COUNT(*) FROM holdings_review_adoption").fetchone() == (1,)
+    assert remote.read_bytes() == before
+
+
+
+def test_t27_receipt_requires_the_matching_formal_target(member_db, tmp_path, adoption_round):
+    from shutil import copyfile
+
+    menu, _, _, _, preview = adoption_round
+    action = preview["adopt_action"]
+    staged = menu.select(12, payload=action)["result"]
+    remote = copyfile(staged["writeback_plan"]["candidate"]["path"], tmp_path / "invalid.db")
+    with sqlite3.connect(remote) as db:
+        db.execute("UPDATE final_target_allocation SET weight_units=1 WHERE version_no=5 AND instrument_key='STOCK'")
+    fresh, _ = draft_menu(remote, None)
+    result = fresh.select(12, payload=action)
+    assert result["status"] == "REVIEW_SOURCE_PENDING"
+    assert "receipt" not in result["result"]

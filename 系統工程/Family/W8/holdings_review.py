@@ -76,7 +76,8 @@ def _document_target(source, client_id, as_of, load_module):
     lines = payload["draft"]["target_lines"]
     if sum(Decimal(str(row["weight"]["value"])) for row in lines) != 1:
         raise ValueError("APPROVED_DOCUMENT_WEIGHT_INVALID")
-    kinds = {"現金": "CASH", "cash": "CASH", "CASH": "CASH", "債券ETF": "BOND"}
+    kinds = {"現金": "CASH", "cash": "CASH", "CASH": "CASH", "債券ETF": "BOND",
+             "債券": "BOND", "股票ETF": "ETF", "股票": "STOCK", "EQUITY": "STOCK"}
     role_bindings = [
         roles.engine_role(row["instrument_id"], row["ticker"],
                           kinds.get(row["asset_type"], row["asset_type"]))
@@ -91,6 +92,13 @@ def _document_target(source, client_id, as_of, load_module):
         "target_hash": pack["target"]["target_hash"],
         "rows": len(lines),
         "role_bindings": role_bindings,
+        "document_roles": [
+            {"instrument_key": binding["instrument_id"], "id": row["instrument_id"], "ticker": row["ticker"],
+             "kind": kinds.get(row["asset_type"], row["asset_type"]),
+             "reference": pack["trusted_approved_target_source"]["source_reference"] + " "
+             + pack["trusted_approved_target_source"]["source_sha256"]}
+            for binding, row in zip(role_bindings, lines, strict=True)
+        ],
         "document_role_reasons": {
             role["instrument_id"]: row["original_document_row"].strip().rstrip("|").rsplit("|", 1)[-1].strip()
             for role, row in zip(role_bindings, lines, strict=True)
@@ -114,29 +122,42 @@ def _document_target(source, client_id, as_of, load_module):
 def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
                   approved_target_source, load_module, valuation_provider=None,
                   draft_dir=None, framework_runner=None, framework_source_producer=None,
-                  review_stager=None):
+                  review_stager=None, adoption_stager=None):
     """Bind to trusted source parameters. The chat payload cannot choose a file."""
     target_key = TARGET_KEYS[login_account]
 
     def review(payload):
         confirmation = payload if _confirmation_request(payload) else None
         save = _review_save_request(payload)
+        adopt = confirmation is not None and payload["action"] == "adopt_preview"
         if payload and confirmation is None and not save and not _answer_request(payload):
             return {"status": "REVIEW_INPUT_NOT_SUPPORTED",
                     "text": "請沿選單 12 的當前題目作答。"}
-        if payload and not save and draft_dir is None:
+        if payload and not save and not adopt and draft_dir is None:
             return {"status": "REVIEW_DRAFT_UNAVAILABLE",
                     "text": "目前無法保存這一輪，請稍後重新開啟選單 12。"}
         try:
             if not downloaded_file_id or downloaded_file_id != official_file_id:
                 raise ValueError("DRIVE_FILE_ID_MISMATCH")
             snapshot = entry.current_snapshot()
+            if adopt:
+                adopted = snapshot.get("holdings_review_adoptions", {}).get(payload["review_id"])
+                if adopted:
+                    if adopted["file_id"] != official_file_id:
+                        raise ValueError("HOLDINGS_ADOPTION_RECEIPT_SOURCE_MISMATCH")
+                    if adopted["binding"] != {name: payload[name] for name in CONFIRMATION_FIELDS}:
+                        return {"status": "REVIEW_ALREADY_ADOPTED", "text": "這一輪已有採用紀錄，請核對原收據。"}
+                    return {"status": "REVIEW_ADOPTED", "receipt": adopted,
+                            "text": f"已從本戶帳本讀回正式目標第 {adopted['version']} 版與採用收據。"}
+                if draft_dir is None or adoption_stager is None:
+                    return {"status": "REVIEW_ADOPTION_UNAVAILABLE", "text": "請重新開啟本戶健檢以續辦採用。"}
             if save:
                 receipt = snapshot.get("holdings_reviews", {}).get(payload["review_id"])
                 if receipt is not None:
                     if receipt["record"]["file_id"] != official_file_id:
                         raise ValueError("HOLDINGS_REVIEW_RECEIPT_SOURCE_MISMATCH")
-                    return _saved_review_result(receipt)
+                    adoption = snapshot.get("holdings_review_adoptions", {}).get(payload["review_id"])
+                    return _saved_review_result(receipt, adoption if adoption and adoption["file_id"] == official_file_id else None)
                 if draft_dir is None or review_stager is None:
                     return {"status": "REVIEW_SAVE_UNAVAILABLE", "text": "目前缺少本戶健檢保存資料。"}
             as_of = datetime.now(timezone.utc)
@@ -229,27 +250,34 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
         if suggestion is not None:
             result["suggestion"] = suggestion
             result["text"] += "\n\n" + _render_suggestion(suggestion)
-        if save:
+        adopted = adopt and confirmation_result and confirmation_result["status"] == "REVIEW_PREVIEW_CONFIRMED"
+        if save or adopted:
             if suggestion is None:
                 return {"status": "REVIEW_SAVE_UNAVAILABLE", "draft": draft,
                         "text": "請先完成本輪作答，再保存健檢。"}
+            record = {
+                "review_id": draft["review_id"], "file_id": official_file_id,
+                "snapshot_sha256": snapshot["source_sha256"],
+                "adoption_status": "NOT_ADOPTED", "answers": draft["answers"],
+                "started_at_utc": draft["started_at_utc"], "checked_at_utc": as_of.isoformat(timespec="seconds"),
+                "original_target": draft["original_target"], "checked_target": selection,
+                "checks": checks, "suggestion": suggestion,
+            }
             try:
-                staged = review_stager({
-                    "review_id": draft["review_id"], "file_id": official_file_id,
-                    "snapshot_sha256": snapshot["source_sha256"],
-                    "adoption_status": "NOT_ADOPTED", "answers": draft["answers"],
-                    "started_at_utc": draft["started_at_utc"], "checked_at_utc": as_of.isoformat(timespec="seconds"),
-                    "original_target": draft["original_target"], "checked_target": selection,
-                    "checks": checks, "suggestion": suggestion,
-                })
+                staged = adoption_stager(record, confirmation_result["event"]) if adopted else review_stager(record)
             except (OSError, RuntimeError, ValueError, sqlite3.Error):
-                return {"status": "REVIEW_SAVE_UNAVAILABLE", "text": "請重新讀取本戶帳本後續辦保存。"}
+                return {"status": "REVIEW_ADOPTION_UNAVAILABLE" if adopted else "REVIEW_SAVE_UNAVAILABLE",
+                        "text": "請重新讀取本戶帳本後續辦。"}
             return {**staged, "status": "DB_WRITEBACK_REQUIRED",
-                    "text": "健檢已備妥，完成帳本備份、寫入與讀回後才會回覆收據。"}
+                    "text": ("正式目標新版已備妥，完成帳本備份、寫入與讀回後才會回覆採用收據。" if adopted
+                             else "健檢已備妥，完成帳本備份、寫入與讀回後才會回覆收據。")}
         if suggestion is not None and review_stager is not None:
             result["save_action"] = {"action": "save_review", "review_id": draft["review_id"]}
         if confirmation_result:
             result["confirmation"] = confirmation_result
+            if adoption_stager is not None and confirmation_result.get("action"):
+                result["adopt_action"] = {**confirmation_result["action"], "action": "adopt_preview"}
+                result["text"] += "\n\n您也可選擇「採用為我的正式目標」。"
             result["text"] += "\n\n" + _render_confirmation(confirmation_result)
             if confirmation:
                 result["status"] = confirmation_result["status"]
@@ -607,10 +635,11 @@ def _review_save_request(payload):
             and all(c in "0123456789abcdef" for c in payload["review_id"]))
 
 
-def _saved_review_result(saved):
+def _saved_review_result(saved, adoption):
+    status = adoption["adoption_status"] if adoption else saved["record"]["adoption_status"]
     return {"status": "REVIEW_SAVED",
             "receipt": {key: saved[key] for key in ("review_id", "operation_id", "receipt_id", "saved_at_utc")}
-            | {"adoption_status": saved["record"]["adoption_status"]},
+            | {"adoption_status": status},
             "text": "已從本戶帳本讀回健檢收據。這筆保存只記錄健檢。"}
 
 
@@ -621,7 +650,7 @@ CONFIRMATION_FIELDS = ("review_id", "target_fingerprint", "suggestion_version",
 def _confirmation_request(payload):
     return (
         payload.keys() == {"action", *CONFIRMATION_FIELDS}
-        and payload["action"] == "confirm_preview"
+        and payload["action"] in ("confirm_preview", "adopt_preview")
         and type(payload["suggestion_version"]) is int and payload["suggestion_version"] > 0
         and all(isinstance(payload[key], str)
                 and len(payload[key]) == (32 if key == "review_id" else 64)
@@ -1610,19 +1639,21 @@ def _preview_confirmation(db, owner, last, requested, current, request, as_of):
     action = ({"action": "confirm_preview", **_preview_binding(preview)}
               if preview["kind"] == "COMPLETE_PREVIEW" else None)
     if request:
-        if not requested or request != {"action": "confirm_preview", **_preview_binding(_saved_preview(requested))}:
+        if not requested or request != {"action": request["action"], **_preview_binding(_saved_preview(requested))}:
             return {"status": "REVIEW_CONFIRMATION_MISMATCH", "action": action}
         if requested != current:
             return {"status": "REVIEW_RECONFIRM_REQUIRED", "action": action,
                     "differences": _preview_differences(_saved_preview(requested), preview)}
         if action is None:
             return {"status": "REVIEW_CONFIRMATION_UNAVAILABLE"}
-        db.execute("""CREATE TABLE IF NOT EXISTS preview_confirmations (
+        adopting = request["action"] == "adopt_preview"
+        table = "preview_adoption_confirmations" if adopting else "preview_confirmations"
+        db.execute(f"""CREATE TABLE IF NOT EXISTS {table} (
             owner TEXT NOT NULL, review_id TEXT NOT NULL, version INTEGER NOT NULL,
             content TEXT NOT NULL, PRIMARY KEY (owner, review_id, version))""")
         key = (owner, preview["review_id"], preview["suggestion_version"])
         existing = db.execute(
-            "SELECT content FROM preview_confirmations WHERE owner=? AND review_id=? AND version=?", key,
+            f"SELECT content FROM {table} WHERE owner=? AND review_id=? AND version=?", key,
         ).fetchone()
         if existing:
             receipt = json.loads(existing[0])
@@ -1630,8 +1661,8 @@ def _preview_confirmation(db, owner, last, requested, current, request, as_of):
             receipt = {**_preview_binding(preview), "confirmation_id": uuid4().hex,
                        "owner_fingerprint": owner, "draft_revision": preview["draft_revision"],
                        "confirmed_at_utc": as_of.isoformat(timespec="seconds"),
-                       "event": "CONFIRM_PREVIEW"}
-            db.execute("INSERT INTO preview_confirmations VALUES (?, ?, ?, ?)", (*key, _canonical(receipt)))
+                       "event": "ADOPT_PREVIEW" if adopting else "CONFIRM_PREVIEW"}
+            db.execute(f"INSERT INTO {table} VALUES (?, ?, ?, ?)", (*key, _canonical(receipt)))
         return {"status": "REVIEW_PREVIEW_CONFIRMED", "event": receipt}
 
     if last and last != current and _saved_preview(last)["kind"] == "COMPLETE_PREVIEW":

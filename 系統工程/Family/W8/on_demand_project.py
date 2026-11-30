@@ -184,6 +184,7 @@ def build_project_menu(*, family_login, project_name, login_account,
         draft_dir=family12_draft_dir, framework_runner=run_original_framework,
         framework_source_producer=family12_framework_source_producer,
         review_stager=stager.stage_holdings_review if stager is not None else None,
+        adoption_stager=stager.stage_holdings_adoption if stager is not None else None,
     )
     # The legacy W6 report store uses a direct REST transport. Under the
     # Owner-approved ChatGPT execution model, hand verified upload receipts

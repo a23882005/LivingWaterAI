@@ -7,7 +7,9 @@ saved. The separate on_demand_drive_io + authenticated Drive tool must back up,
 persist to the SAME Drive ID, then verify remote bytes and edited fields.
 """
 from pathlib import Path
+from hashlib import sha256
 import importlib.util
+import json
 import os
 import re
 import secrets
@@ -54,6 +56,14 @@ class OnDemandMutationStager:
                 or record["snapshot_sha256"] != self.source_sha):
             raise ValueError("HOLDINGS_REVIEW_SOURCE_MISMATCH")
         return self._stage("save_holdings_review", record["review_id"], record)
+
+    def stage_holdings_adoption(self, review, event):
+        owner = json.dumps([self.client_id, self.login_account, self.file_id],
+                           ensure_ascii=False, separators=(",", ":"))
+        if (review["file_id"] != self.file_id or review["snapshot_sha256"] != self.source_sha
+                or event.get("owner_fingerprint") != sha256(owner.encode()).hexdigest()):
+            raise ValueError("HOLDINGS_ADOPTION_SOURCE_MISMATCH")
+        return self._stage("adopt_holdings_review", event["confirmation_id"], {"review": review, "event": event})
 
     def stage(self,operation,payload):
         if operation not in OPERATIONS:

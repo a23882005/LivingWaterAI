@@ -1172,7 +1172,7 @@ def parse_lei_pnc(text, source):
     text=re.sub(r'\s+',' ',text).replace('−','-').replace('–','-')
     release=re.search(r'\b(\d{1,2} [A-Z][a-z]+ 20\d{2})\b',text)
     observed=re.search(r'\(LEI\)\s+(?:slipped|slid|rose|fell|increased|decreased|was unchanged)\b.{0,100}?\bin ([A-Z][a-z]+)\b',text)
-    growth=re.search(r'\byear(?:[- ]earlier| ago) growth rate\b.{0,80}?\bto\s+([+-]?\d+(?:\.\d+)?)\s*%',text,re.I)
+    growth=re.search(r'\byear[- ](?:earlier|ago) growth rate\b.{0,80}?\b(?:to|unchanged\s+at)\s+([+-]?\d+(?:\.\d+)?)\s*%',text,re.I)
     if not release or not observed or not growth:
         missing=[name for name,match in [('observation month',observed),('annual growth',growth),('release date',release)] if not match]
         raise ValueError('PNC LEI PDF lacks explicit '+', '.join(missing))
@@ -1658,6 +1658,9 @@ def selftest():
         raise AssertionError('Monthly level and six-month growth are not YoY')
     except ValueError:
         pass
+    november='19 November 2026 (LEI) fell 0.3% in October. Six-month growth rose to 0.1%. The year-ago growth rate was unchanged at −0.5%.'
+    r=parse_lei_pnc(november, LEI_PNC_ROOT+'PNC_Economic_Research_LEI_19_November_2026.pdf')
+    assert (r['publication_date'],r['observation_date'],r['value'])==('2026-11-19','2026-10-01',-0.5)
     assert all(k not in LABELS for k in ('m06','m03_qqq','m03_spy','m03_vt'))
     print('SELF-TEST PASS: 18 core indicators + s03 duplicate; eight V70-3-27 supplement inputs delegated')
 

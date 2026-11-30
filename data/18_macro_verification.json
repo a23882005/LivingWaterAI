@@ -735,18 +735,18 @@
       "label": "LEI YoY",
       "value": -0.5,
       "unit": "%",
-      "observation_date": "2026-09-01",
-      "source_url": "https://www.pnc.com/content/dam/pnc-com/pdf/aboutpnc/EconomicReports/EconomicUpdates/2026/PNC_Economics_Research_LEI_22_October_2026.pdf",
+      "observation_date": "2026-10-01",
+      "source_url": "https://www.pnc.com/content/dam/pnc-com/pdf/aboutpnc/EconomicReports/EconomicUpdates/2026/PNC_Economic_Research_LEI_19_November_2026.pdf",
       "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
       "status": "OK",
       "detail": "As-published monthly YoY; monthly reports have different release vintages, not a same-vintage historical series; supersedes mixed-vintage 99.5/98.5 baseline",
       "error": "",
-      "attempted_at": "2026-11-30T09:44:39.592656+00:00",
+      "attempted_at": "2026-11-30T23:14:21.667022+00:00",
       "attempt_result": "SUCCESS",
       "source_attempts": {},
       "cache_used": false,
       "cache_source": null,
-      "last_verified_at": null,
+      "last_verified_at": "2026-11-30T23:14:21.667022+00:00",
       "source_evidence": null,
       "retrieval_error": ""
     },
@@ -979,17 +979,6 @@
   },
   "lei_history": [
     {
-      "observation_date": "2026-07-01",
-      "value": -1.1,
-      "unit": "%",
-      "source_url": "https://www.pnc.com/content/dam/pnc-com/pdf/aboutpnc/EconomicReports/EconomicUpdates/2026/PNC_Economics_Research_LEI_20_August_2026.pdf",
-      "publication_date": "2026-08-20",
-      "status": "OK",
-      "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
-      "detail": "As-published monthly YoY; monthly reports have different release vintages, not a same-vintage historical series",
-      "retrieved_at": "2026-11-30T09:44:40.768146+00:00"
-    },
-    {
       "observation_date": "2026-08-01",
       "value": -0.7,
       "unit": "%",
@@ -1010,6 +999,17 @@
       "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
       "detail": "As-published monthly YoY; monthly reports have different release vintages, not a same-vintage historical series",
       "retrieved_at": "2026-11-30T09:44:42.651246+00:00"
+    },
+    {
+      "observation_date": "2026-10-01",
+      "value": -0.5,
+      "unit": "%",
+      "source_url": "https://www.pnc.com/content/dam/pnc-com/pdf/aboutpnc/EconomicReports/EconomicUpdates/2026/PNC_Economic_Research_LEI_19_November_2026.pdf",
+      "publication_date": "2026-11-19",
+      "status": "OK",
+      "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
+      "detail": "As-published monthly YoY; monthly reports have different release vintages, not a same-vintage historical series",
+      "retrieved_at": "2026-11-30T23:14:21.667022+00:00"
     }
   ]
 }

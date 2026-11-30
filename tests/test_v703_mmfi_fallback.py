@@ -1,5 +1,6 @@
 """Exact, dated INDEX/MMFI fallback regression tests."""
 import datetime as dt
+from copy import deepcopy
 import importlib.util
 import pathlib
 import unittest
@@ -49,6 +50,39 @@ class MMFIFallbackTests(unittest.TestCase):
     def test_same_day_after_nyse_close_uses_latest(self):
         value,date=mod.parse_mmfi_eod(page(),dt.date(2026,11,3),CLOSED)
         self.assertEqual((value,date),(48.04,"2026-11-02"))
+
+
+class CandidateEvidenceTests(unittest.TestCase):
+    def update(self, row, name, url):
+        mod.revise_candidate(row, name, 'verified', 42.52, '2026-11-27', 'proof',
+                             url=url, row_updates={'value': 42.52, 'observation_date': '2026-11-27'})
+
+    def test_six_provider_records_with_both_label_forms(self):
+        cases = [
+            ('Federal Reserve', 'federalreserve.gov', 'https://www.federalreserve.gov/monetarypolicy/openmarket.htm'),
+            ('Macroaxis', 'macroaxis.com', 'https://www.macroaxis.com/index/MMFI.INDX/Percent-Of-Stocks'),
+            ('EODData', 'eoddata.com', 'https://www.eoddata.com/stockquote/INDEX/MMFI.htm'),
+        ] + [('StockAnalysis', 'stockanalysis.com', f'https://stockanalysis.com/etf/{ticker}/')
+             for ticker in ('qqq', 'spy', 'vt')]
+        for name, domain, url in cases:
+            for label in (name, domain):
+                with self.subTest(label=label, url=url):
+                    row = {'value': 33.36, 'candidate_checks': [{'site': label, 'url': url}]}
+                    self.update(row, name, url)
+                    self.assertEqual(row['value'], 42.52)
+                    self.assertEqual(row['candidate_checks'][0]['value'], row['value'])
+                    self.assertEqual(row['candidate_checks'][0]['observation_date'], row['observation_date'])
+
+    def test_failed_or_ambiguous_lookup_preserves_observation_and_evidence(self):
+        url = 'https://www.eoddata.com/stockquote/INDEX/MMFI.htm'
+        for checks in ([], [{'site': 'EODData', 'url': url}, {'site': 'eoddata.com', 'url': url}],
+                       [{'site': 'EODData', 'url': 'https://unrelated.example/MMFI.htm'}]):
+            with self.subTest(checks=checks):
+                row = {'value': 33.36, 'observation_date': '2026-11-25', 'candidate_checks': checks}
+                before = deepcopy(row)
+                with self.assertRaises(ValueError):
+                    self.update(row, 'EODData', url)
+                self.assertEqual(row, before)
 
 
 if __name__=="__main__":

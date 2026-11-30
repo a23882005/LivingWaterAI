@@ -12,6 +12,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -325,12 +326,28 @@ def fetch_cpi_official_evidence(session, url):
             time.sleep(attempt + 1)
 
 
-def revise_candidate(row,site,stamp,value,date,note):
-    for c in row['candidate_checks']:
-        if c['site']==site:
-            c.update(status='FOUND',checked_at=stamp,value=value,observation_date=date,notes=note)
-            return
-    raise ValueError('candidate site missing '+site)
+CANDIDATE_HOSTS = {
+    'Federal Reserve': 'federalreserve.gov',
+    'Macroaxis': 'macroaxis.com',
+    'EODData': 'eoddata.com',
+    'StockAnalysis': 'stockanalysis.com',
+}
+
+
+def revise_candidate(row, site, stamp, value, date, note, *, url, row_updates):
+    """Validate the provider match before updating its evidence and observation."""
+    host = CANDIDATE_HOSTS[site]
+    matches = [c for c in row['candidate_checks'] if c['site'] in (site, host)]
+    if len(matches) != 1:
+        raise ValueError(f'candidate site {site}: expected one match, found {len(matches)}')
+    candidate = matches[0]
+    for source in (candidate['url'], url):
+        parsed = urlsplit(source)
+        if parsed.scheme != 'https' or parsed.hostname not in (host, 'www.' + host):
+            raise ValueError('candidate source host mismatch: ' + site)
+    candidate.update(url=url, status='FOUND', checked_at=stamp, value=value,
+                     observation_date=date, notes=note)
+    row.update(row_updates)
 
 
 
@@ -497,13 +514,14 @@ def main(calendar_only=False):
     audit.parent.mkdir(parents=True,exist_ok=True)
     audit.write_bytes(gzip.compress(fed,mtime=0))
     sha=hashlib.sha256(fed).hexdigest()
-    row.update(value=(lower+upper)/2,retrieval_time=now,last_verified_at=now,
-               detail=f'Fed官方當期目標{lo}–{hi}%，真實HTTP原文SHA256={sha}，稽核檔{audit.relative_to(ROOT)}')
-    row['source_evidence'].update(url=FED,checked_at=now,result='CURRENT_CONFIRMED',
+    midpoint=(lower+upper)/2
+    evidence=dict(row['source_evidence'],url=FED,checked_at=now,result='CURRENT_CONFIRMED',
         excerpt=f'2026 official current target: {month} {day} {lo}-{hi}; original response archived',
         response_sha256=sha,effective_date=effective,publication_date=row['publication_date'],
-        lower_bound=row['lower_bound'],upper_bound=row['upper_bound'],value=row['value'])
-    revise_candidate(row,'Federal Reserve',now,f'{lo}-{hi}',effective,'原始官方HTTP已保存並實算SHA256')
+        lower_bound=row['lower_bound'],upper_bound=row['upper_bound'],value=midpoint)
+    revise_candidate(row,'Federal Reserve',now,f'{lo}-{hi}',effective,'原始官方HTTP已保存並實算SHA256',
+        url=FED,row_updates=dict(value=midpoint,retrieval_time=now,last_verified_at=now,source_evidence=evidence,
+        detail=f'Fed官方當期目標{lo}–{hi}%，真實HTTP原文SHA256={sha}，稽核檔{audit.relative_to(ROOT)}'))
     print('FED_SOURCE_PASS',sha,flush=True)
 
     # Newly released October PMI is necessary after the Nov 2 official publication.
@@ -537,10 +555,10 @@ def main(calendar_only=False):
         value=float(num)
         if not 0<=value<=100: raise ValueError('MMFI outside 0-100')
         row=a['items']['s05']
-        row.update(value=value,observation_date=observed,status='USABLE',source_url=url,
+        revise_candidate(row,'Macroaxis',now,value,observed,'頁面明示NYSE市場50日廣度',
+            url=url,row_updates=dict(value=value,observation_date=observed,status='USABLE',source_url=url,
             retrieval_time=now,publication_date=observed,
-            detail=f'NYSE MMFI {value}%：Macroaxis頁面直接驗證觀測日{observed}')
-        revise_candidate(row,'Macroaxis',now,value,observed,'頁面明示NYSE市場50日廣度')
+            detail=f'NYSE MMFI {value}%：Macroaxis頁面直接驗證觀測日{observed}'))
         print('MMFI_PASS',value,observed,flush=True)
     except (requests.RequestException,ValueError) as exc:
         # Exact INDEX/MMFI EOD table is an authorized same-symbol fallback;
@@ -560,15 +578,12 @@ def main(calendar_only=False):
                 raise ValueError('EOD observation predates last verified MMFI')
             raw_sha=hashlib.sha256(raw).hexdigest()
             row=a['items']['s05']
-            row.update(value=value,observation_date=observed,status='USABLE',
+            revise_candidate(row,'EODData',now,value,observed,
+                'INDEX/MMFI End-of-Day OHLC 的 Close，非盤中Last；SHA256='+raw_sha,
+                url=url,row_updates=dict(value=value,observation_date=observed,status='USABLE',
                 source_url=url,method='EODData INDEX/MMFI：NYSE 50日廣度之最近完整交易日收盤',
                 retrieval_time=now,publication_date=observed,
-                detail=f'INDEX/MMFI 日期{observed}收盤{value}%，採EOD收盤非盤中LAST；來源SHA256={raw_sha}')
-            revise_candidate(row,'EODData',now,value,observed,
-                'INDEX/MMFI End-of-Day OHLC 的 Close，非盤中Last；SHA256='+raw_sha)
-            for candidate in row['candidate_checks']:
-                if candidate['site']=='EODData':
-                    candidate['url']=url
+                detail=f'INDEX/MMFI 日期{observed}收盤{value}%，採EOD收盤非盤中LAST；來源SHA256={raw_sha}'))
             print('MMFI_EOD_FALLBACK_PASS',value,observed,raw_sha,flush=True)
         except (requests.RequestException,ValueError) as second:
             print('MMFI_RETAIN_ORIGINAL_DATED_VALUE',str(second)[:150],flush=True)
@@ -585,10 +600,10 @@ def main(calendar_only=False):
             date=dt.datetime.strptime(date.group(1),'%b %d, %Y').date().isoformat()
             value=float(val.group(1))
             if not 0<value<200: raise ValueError('out of bound')
-            item.update(value=value,observation_date=date,source_url=url,status='OK',
+            revise_candidate(item,'StockAnalysis',now,value,date,'真實網頁明示Forward PE；TTM未採用',
+                url=url,row_updates=dict(value=value,observation_date=date,source_url=url,status='OK',
                 publication_date=date,retrieval_time=now,
-                method='StockAnalysis明示Forward PE，採未來預估口徑',detail=f'{ticker.upper()} Forward PE {value}，頁面資料日{date}')
-            revise_candidate(item,'StockAnalysis',now,value,date,'真實網頁明示Forward PE；TTM未採用')
+                method='StockAnalysis明示Forward PE，採未來預估口徑',detail=f'{ticker.upper()} Forward PE {value}，頁面資料日{date}'))
             print('FORWARD_PASS',ticker,value,date,flush=True)
         except (requests.RequestException,ValueError) as exc:
             print('FORWARD_RETAIN_ORIGINAL_DATED_VALUE',ticker,str(exc)[:100],flush=True)

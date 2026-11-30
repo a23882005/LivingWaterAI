@@ -57,14 +57,14 @@ def test_macro_direct_before_login_without_handler_or_database():
 
 
 def test_menu_mapping_and_direct_request_completion():
-    assert [route(i)['operation'] for i in (4,5,6,11,12,13,14)] == [
+    assert [route(i)['operation'] for i in (4,5,6,11,12,13,14,15)] == [
         'deployment_pace','research_candidates','new_funding','record_event',
-        'previous_report','generate_report','account']
-    assert len([l for l in render_menu('Joseph').splitlines() if '｜' in l]) == 14
+        'holdings_review','previous_report','generate_report','account']
+    assert len([l for l in render_menu('Joseph').splitlines() if '｜' in l]) == 15
     assert complete_work('direct request', 'Joseph')['menu'] == render_menu('Joseph')
 
 
-@pytest.mark.parametrize('selection', [True, 0, 15, '05.0', 5.0, '../02'])
+@pytest.mark.parametrize('selection', [True, 0, 16, '05.0', 5.0, '../02'])
 def test_invalid_selection(selection):
     with pytest.raises(ValueError): route(selection)
 
@@ -78,14 +78,14 @@ def test_research_private_screenshot_scope_requires_auth():
 def test_unbound_request_is_retained():
     auth = Auth(); auth.active = True
     ui = make_menu(auth)
-    assert ui.select(13)['status'] == 'HANDLER_PENDING'
-    assert ui.pending == (13, {})
+    assert ui.select(14)['status'] == 'HANDLER_PENDING'
+    assert ui.pending == (14, {})
 
 
 def test_logout_then_private_request_reauthenticates():
     auth = Auth(); auth.active = True
     ui = make_menu(auth)
-    assert ui.select(14, payload={'action':'logout'})['menu'] == render_menu('Joseph')
+    assert ui.select(15)['menu'] == render_menu('Joseph')
     assert ui.select(2)['status'] == 'LOGIN_REQUIRED'
 
 
@@ -132,7 +132,7 @@ def test_w8_cross_project_logout_rejected_without_revoking_other_account():
     auth = Auth()
     auth.active, auth.login_user = True, 'AR'
     ui = make_menu(auth, project_name='Joseph', login_account='JO')
-    result = ui.select(14, payload={'action':'logout'})
+    result = ui.select(15)
     assert result['status'] == 'LOGIN_REQUIRED'
     assert auth.active is True and auth.login_user == 'AR'
 

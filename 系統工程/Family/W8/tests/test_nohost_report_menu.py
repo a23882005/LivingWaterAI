@@ -66,7 +66,7 @@ class NoHostReportMenus(unittest.TestCase):
     def test_previous_report_triggers_tool_lookup(self):
         menu=self.menu()
         menu.login("testpass")
-        out=menu.select(12)
+        out=menu.select(13)
         self.assertEqual(out["status"],"REPORT_LOOKUP_REQUIRED")
         self.assertEqual(out["result"]["folder_id"],"unit_approved_folder")
         self.assertEqual(out["result"]["trade_authorization"],"NONE")
@@ -74,7 +74,7 @@ class NoHostReportMenus(unittest.TestCase):
     def test_report_not_connected_is_not_false_success(self):
         menu=self.menu()
         menu.login("testpass")
-        self.assertEqual(menu.select(13)["status"],"HANDLER_PENDING")
+        self.assertEqual(menu.select(14)["status"],"HANDLER_PENDING")
 
     def test_generator_prepares_not_publishes(self):
         # Patch only the W6 renderer for a routing test. Real W6 rendering is
@@ -102,7 +102,7 @@ class NoHostReportMenus(unittest.TestCase):
                 approved_w6_renderer=lambda *a: None,
                 report_staging_dir=self.temp.name)
             menu.login("testpass")
-            result=menu.select(13)
+            result=menu.select(14)
         self.assertEqual(result["status"],"REPORT_UPLOAD_REQUIRED")
         self.assertEqual(result["result"]["status"],"STAGED_NOT_PERSISTED")
         self.assertTrue(all(Path(item["path"]).exists()

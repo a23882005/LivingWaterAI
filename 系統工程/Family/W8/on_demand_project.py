@@ -108,7 +108,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                        report_store=None, other_handlers=None,
                        completion_checks=None, official_report_folder_id=None,
                        report_staging_dir=None, mutation_staging_dir=None,
-                       trusted_public_fetcher=None, trusted_account_change=None):
+                       trusted_public_fetcher=None, trusted_account_change=None,
+                       family12_downloaded_file_id=None, family12_approved_target_source=None):
     """Return the existing W7 menu without using a permanent Python host."""
     auth=FamilyLoginAdapter(family_login,login_account,client_id)
     coordinator=OnDemandReadCoordinator(
@@ -140,6 +141,19 @@ def build_project_menu(*, family_login, project_name, login_account,
     if set(public)&set(handlers):
         raise ValueError("CONFLICTING_FAMILY_PUBLIC_HANDLERS")
     handlers.update(public)
+    if "holdings_review" in handlers:
+        raise ValueError("CONFLICTING_FAMILY_REVIEW_HANDLER")
+    review = _load(ROOT/"holdings_review.py", "family_w8_holdings_review")
+    approved_review_source = (family12_approved_target_source
+                              if family12_approved_target_source is not None
+                              else None)
+    handlers["holdings_review"] = review.entry_handler(
+        public_entry, login_account=login_account,
+        official_file_id=official_drive_file_id,
+        downloaded_file_id=family12_downloaded_file_id,
+        approved_target_source=approved_review_source,
+        load_module=_load,
+    )
     if mutation_staging_dir is not None:
         mutations=_load(ROOT/"on_demand_mutations.py",
                         "family_w8_on_demand_mutations")

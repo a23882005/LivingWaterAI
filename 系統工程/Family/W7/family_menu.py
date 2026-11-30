@@ -19,6 +19,7 @@ ITEMS = (
     ('🔎', '查看我的投資標的相關新聞', 'holding_news', None, True),
     ('🌿', '更新生活狀況與投資需求', 'update_profile', None, True),
     ('📝', '倉位變更或記錄交易', 'record_event', None, True),
+    ('🍎', '持倉健檢', 'holdings_review', '12_持倉健檢.md', True),
     ('📑', '查看上次我的配置報告', 'previous_report', '12_查看配置報告.md', True),
     ('📑', '產生我的最新配置報告', 'generate_report', '11_產生配置報告.md', True),
     ('🔐', '帳號：登出／修改密碼', 'account', '14_帳號管理.md', True),
@@ -41,7 +42,7 @@ def route(number):
     if isinstance(number, bool) or not isinstance(number, (str, int)):
         raise ValueError('INVALID_MENU_SELECTION')
     text = str(number)
-    if text not in {str(i) for i in range(1, 15)} | {f'{i:02}' for i in range(1, 15)}:
+    if text not in {str(i) for i in range(1, len(ITEMS) + 1)} | {f'{i:02}' for i in range(1, len(ITEMS) + 1)}:
         raise ValueError('INVALID_MENU_SELECTION')
     index = int(text)
     _, label, operation, rule, private = ITEMS[index - 1]
@@ -49,7 +50,7 @@ def route(number):
 
 
 def report_handlers(auth, store, renderer=None):
-    """Bind menu 12/13 to W6 archive; renderer is the approved W6/QA entry."""
+    """Bind menu 13/14 to W6 archive; renderer is the approved W6/QA entry."""
     import importlib.util
     from pathlib import Path
     path = Path(__file__).resolve().parents[1] / 'W6' / 'runtime' / 'report_archive.py'
@@ -127,7 +128,7 @@ class FamilyMenu:
                 self.pending = (choice['number'], dict(payload))
                 return {'status': 'LOGIN_REQUIRED', 'text': LOGIN_PROMPT,
                         'pending_operation': choice['operation']}
-        if choice['operation'] == 'account' and payload.get('action') == 'logout':
+        if choice['operation'] == 'account' and payload.get('action', 'logout') == 'logout':
             self.pending = None
             return complete_work(self.auth.logout(), self.project_name)
         if choice['operation'] == 'record_event' and not payload:
@@ -155,6 +156,9 @@ class FamilyMenu:
             and isinstance(result, dict) and result.get('status') == 'DATA_UNAVAILABLE'):
             return {'status': 'DATA_UNAVAILABLE', 'result': result,
                     'pending_operation': 'deployment_pace',
+                    'menu': render_menu(self.project_name)}
+        if choice['operation'] == 'holdings_review':
+            return {'status': result['status'], 'result': result,
                     'menu': render_menu(self.project_name)}
         # A locally rendered report is not a completed Drive publication.
         # The ChatGPT tool executor must upload/read back every artifact,

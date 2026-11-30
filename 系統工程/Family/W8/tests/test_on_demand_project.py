@@ -97,10 +97,29 @@ class ChatGPTRuntimeTest(unittest.TestCase):
         self.assertEqual(result["status"],"DATA_UNAVAILABLE")
         self.assertEqual(result["result"]["trade_authorization"],"NONE")
 
+    def test_review_resumes_selection_after_login(self):
+        menu = self.menu(family12_downloaded_file_id="synthetic-file-id")
+        pending = menu.select("12")
+        self.assertEqual(pending["status"], "LOGIN_REQUIRED")
+        self.assertEqual(pending["pending_operation"], "holdings_review")
+        with self.assertRaises(PermissionError):
+            menu.login("synthetic-wrong")
+        self.assertEqual(menu.pending, (12, {}))
+        result = menu.login("synthetic-secret")
+        self.assertEqual(result["status"], "REVIEW_SOURCE_PENDING")
+        self.assertIsNone(menu.pending)
+
+    def test_review_rejects_caller_resource_override(self):
+        menu = self.menu(family12_downloaded_file_id="synthetic-file-id")
+        menu.login("synthetic-secret")
+        result = menu.select(12, payload={"file_id": "other-fixture"})
+        self.assertEqual(result["status"], "REVIEW_INPUT_NOT_SUPPORTED")
+        self.assertNotIn("target", result["result"])
+
     def test_logout_invalidates_local_session(self):
         menu=self.menu()
         menu.login("synthetic-secret")
-        out=menu.select(14,payload={"action":"logout"})
+        out=menu.select(15,payload={"action":"logout"})
         self.assertEqual(out["status"],"COMPLETED")
         self.assertEqual(menu.select(2)["status"],"LOGIN_REQUIRED")
 

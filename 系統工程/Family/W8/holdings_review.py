@@ -165,10 +165,30 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
                 # Quotes are optional at entry. A provider failure must not hide targets.
                 pass
         overview = _overview(snapshot, selection, as_of, valuation)
-        checks = _holdings_checks(snapshot, selection, overview, valuation, as_of, draft)
+        evidence = _review_evidence(snapshot, valuation, as_of)
+        intent = _suggestion_intent(evidence, draft, selection)
+        issue = None
+        if intent and intent["mode"] == "SINGLE_CHANGE":
+            candidate = _single_change(selection, intent)
+            evidence = {**evidence, "adjusted_allocation": candidate}
+            if candidate is None:
+                issue = "須核對調整標的、目標比例及用來平衡的原目標項目。"
+        checks = _holdings_checks(snapshot, selection, overview, evidence, as_of, draft)
+        suggestion = _suggestion(snapshot, overview, checks, evidence, intent, issue, draft)
+        if suggestion is not None:
+            try:
+                suggestion = _remember_suggestion(draft_dir, snapshot, login_account, official_file_id,
+                                                  draft, suggestion)
+            except (OSError, ValueError, sqlite3.Error):
+                return {"status": "REVIEW_DRAFT_UNAVAILABLE",
+                        "text": "目前無法保存建議，請稍後重新開啟選單 12。"}
         result = {"status": "REVIEW_TARGET_READY", "target": selection,
                   "overview": overview, "checks": checks,
-                  "text": _render_overview(selection, overview) + "\n\n" + _render_checks(checks)}
+                  "text": _render_overview(selection, overview) + "\n\n"
+                  + _render_checks(checks, suggestion)}
+        if suggestion is not None:
+            result["suggestion"] = suggestion
+            result["text"] += "\n\n" + _render_suggestion(suggestion)
         if draft is not None:
             result["draft"] = draft
             result["text"] += "\n\n" + _render_draft(draft)
@@ -339,13 +359,13 @@ def _valuation(snapshot, positions, cash, accounts, source, as_of, groups):
     base = source.get("base_currency")
     if (source.get("client_id") != snapshot["client_id"]
             or source.get("source_db_sha256") != snapshot["source_sha256"]
-            or when > as_of or not isinstance(base, str) or len(base) != 3
-            or not base.isupper() or not base.isascii() or not base.isalpha()
-            or not source.get("source_reference")):
+            or when > as_of or not source.get("source_reference")):
         return pending({"估值來源或期間未核對"})
     prices, fx = source.get("prices"), source.get("fx")
     if not isinstance(prices, dict) or not isinstance(fx, dict):
         return pending({"缺同輪價格與匯率資料"}, stamp)
+    if not isinstance(base, str) or len(base) != 3 or not base.isupper() or not base.isascii() or not base.isalpha():
+        return pending({"估值基準幣別未核對"}, stamp)
 
     missing = set()
     values = {}
@@ -526,13 +546,13 @@ def _target_binding(target):
     return facts
 
 
-def _draft_progress(folder, snapshot, account, file_id, target, as_of, payload):
+def _draft_location(folder, client_id, account, file_id):
     # Business draft only. The executor supplies a persistent private scope;
     # the official portfolio DB and login state are never opened for writing.
     directory = Path(folder).resolve(strict=True)
     if not directory.is_dir() or directory.stat().st_mode & 0o077:
         raise ValueError("PRIVATE_REVIEW_DIRECTORY_REQUIRED")
-    owner = _digest([snapshot["client_id"], account, file_id])
+    owner = _digest([client_id, account, file_id])
     path = directory / ("menu12-" + owner + ".sqlite3")
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
@@ -542,6 +562,11 @@ def _draft_progress(folder, snapshot, account, file_id, target, as_of, payload):
     finally:
         os.close(fd)
 
+    return path, owner
+
+
+def _draft_progress(folder, snapshot, account, file_id, target, as_of, payload):
+    path, owner = _draft_location(folder, snapshot["client_id"], account, file_id)
     current_target = _target_binding(target)
     timestamp = as_of.isoformat(timespec="seconds")
     with closing(sqlite3.connect(path, timeout=15)) as db, db:
@@ -773,8 +798,7 @@ def _concentration(positions, valuation):
                         "請補同輪市值與匯率，再比較跨帳戶集中度。"}
 
 
-def _holdings_checks(snapshot, target, overview, source, as_of, draft=None):
-    evidence = _review_evidence(snapshot, source, as_of)
+def _holdings_checks(snapshot, target, overview, evidence, as_of, draft=None):
     positions, valuation = overview["positions"], overview["valuation"]
     checks = {
         "holdings": _position_check(positions, evidence, as_of),
@@ -796,7 +820,7 @@ def _holdings_checks(snapshot, target, overview, source, as_of, draft=None):
     return checks
 
 
-def _render_checks(checks):
+def _render_checks(checks, suggestion=None):
     holding, gap, concentration = (checks[key] for key in ("holdings", "gap", "concentration"))
     text = ["#### 持倉、差距與集中度"]
     for item in holding["items"]:
@@ -832,7 +856,7 @@ def _render_checks(checks):
                 text.append(f"  - {_cell(item['label'])} 合計 {_cell(item['quantity'])} 股（{account_shares}）。")
     if concentration["question"]:
         text.append("- 集中度：" + concentration["question"])
-    return "\n".join(text + _render_risk_checks(checks))
+    return "\n".join(text + _render_risk_checks(checks, suggestion))
 
 
 def _day(value):
@@ -1000,7 +1024,7 @@ def _risk_check(evidence, cutoff):
         return {**result, "reason": "報酬數值超出可核算範圍。"}
 
 
-def _render_risk_checks(checks):
+def _render_risk_checks(checks, suggestion):
     overlap, roles, risk = (checks[key] for key in ("overlap", "roles", "portfolio_risk"))
     text = ["", "#### 重疊曝險、標的角色與組合風險"]
     if overlap["status"] == "NOT_APPLICABLE":
@@ -1045,7 +1069,7 @@ def _render_risk_checks(checks):
         period = (f"（{risk['start_date']} 至 {risk['end_date']}）"
                   if risk["start_date"] and risk["end_date"] else "")
         text.append(f"- 組合風險{period}待核對。{risk['reason']}")
-    return text + _render_whole_checks(checks)
+    return text + _render_whole_checks(checks, suggestion)
 
 
 def _minor_display(amount, digits):
@@ -1204,7 +1228,7 @@ def _whole_allocation(tables, target, overview, evidence, draft, as_of):
             "retention": keep, "retained_answer": draft.get("retained") if draft else None}
 
 
-def _render_whole_checks(checks):
+def _render_whole_checks(checks, suggestion):
     cash, bond, whole = (checks[k] for k in ("cash_review", "bond_review", "whole_allocation"))
     text = ["", "#### 現金、債券與調整後整戶"]
     for category, label, value_key in (("settled", "帳本結算餘額", "settled_amount"),
@@ -1223,21 +1247,26 @@ def _render_whole_checks(checks):
                     f"（{_cell(row['as_of_date'])}，{_cell(row['source_reference'])}）。")
     if bond["unclassified"]:
         text.append("- 部分標的股債分類待核對。")
-    if whole["adjusted_total_units"] is not None:
+    show_full = (suggestion is not None and suggestion["kind"] == "COMPLETE_PREVIEW")
+    if show_full:
         text.extend(["", f"**整戶目前、原目標與調整後（{_cell(whole['source_reference'])}）**",
-                     "", "| 標的 | 目前 | 原目標 | 調整後 |", "| --- | ---: | ---: | ---: |"])
+                     "", "| 標的 | 目前 | 原目標 | 調整後 | 與原目標差距（百分點） |",
+                     "| --- | ---: | ---: | ---: | ---: |"])
         for row in whole["rows"]:
             current = row["current_percent"]
             present = f"{current}%" if current is not None else "待核對"
-            text.append(f"| {_cell(row['label'])} | {present} | {_percent(row['original_weight_units'])} "
-                        f"| {_percent(row['adjusted_weight_units'])} |")
+            original, adjusted = row["original_weight_units"], row["adjusted_weight_units"]
+            difference = (format(Decimal(adjusted - original).scaleb(-4).normalize(), "f")
+                          if original is not None else "待核對")
+            text.append(f"| {_cell(row['label'])} | {present} | {_percent(original)} "
+                        f"| {_percent(adjusted)} | {difference} |")
         text.append(f"| 整戶合計 | {_cell(whole['current_total_percent'])} | "
-                    f"{_percent(whole['original_total_units'])} | {_percent(whole['adjusted_total_units'])} |")
-    else:
+                    f"{_percent(whole['original_total_units'])} | {_percent(whole['adjusted_total_units'])} | 0 |")
+    elif not suggestion or suggestion["kind"] != "KEEP_TARGET":
         text.append("- 調整後整戶比例待核對。")
     if whole["retained_answer"] is not None:
         text.append("- 本輪保留事項：" + _cell(whole["retained_answer"]))
-    for row in whole["retention"]:
+    for row in whole["retention"] if show_full else ():
         text.append(f"  - {_cell(row['instrument_key'])}：原目標 {_percent(row['original_weight_units'])}，"
                     f"調整後 {_percent(row['adjusted_weight_units'])}。")
     messages = {"VERIFIED": "已核對本輪保留事項。",
@@ -1246,3 +1275,117 @@ def _render_whole_checks(checks):
     if whole["status"] in messages:
         text.append("- " + messages[whole["status"]])
     return text
+
+
+def _suggestion_intent(evidence, draft, target):
+    intent = evidence.get("suggestion_intent")
+    if not isinstance(intent, dict) or not draft or draft["target_changed"]:
+        return None
+    if (intent.get("review_id") != draft["review_id"]
+            or intent.get("revision") != draft["revision"]
+            or intent.get("target_fingerprint") != _target_binding(target)["fingerprint"]
+            or intent.get("mode") not in ("KEEP", "SINGLE_CHANGE")
+            or not _reference(intent.get("source_reference"))):
+        return None
+    return intent
+
+
+def _single_change(target, intent):
+    weights = {line["instrument_key"]: line["weight_units"] for line in target["lines"]}
+    key, balance = intent.get("instrument_key"), intent.get("balancing_key")
+    amount = intent.get("weight_units")
+    if (not isinstance(key, str) or not isinstance(balance, str) or key == balance
+            or key not in weights or balance not in weights or type(amount) is not int
+            or not 0 <= amount <= 1_000_000):
+        return None
+    remaining = weights[balance] + weights[key] - amount
+    if remaining < 0:
+        return None
+    weights[key], weights[balance] = amount, remaining
+    return {key: intent.get(key) for key in ("as_of_utc", "source_reference", "target_fingerprint", "retention")} | {
+        "weights": weights,
+    }
+
+
+def _suggestion(snapshot, overview, checks, evidence, intent, issue, draft):
+    if not draft or draft["stage"] != "READY_FOR_REVIEW":
+        return None
+    base = {"review_id": draft["review_id"], "draft_revision": draft["revision"],
+            "original_target": draft["original_target"], "recorded_answers": draft["answers"],
+            "snapshot_sha256": snapshot["source_sha256"], "adoption_status": "NOT_ADOPTED"}
+    if intent and intent["mode"] == "KEEP":
+        return {**base, "kind": "KEEP_TARGET", "reason": "本輪評估沿用原正式目標。",
+                "source_reference": intent["source_reference"], "missing": []}
+
+    whole = checks["whole_allocation"]
+    valuation = overview["valuation"]
+    missing = []
+    if draft["target_changed"]:
+        missing.append("原正式目標已變，須先核對新舊版本。")
+    if whole["status"] == "PENDING":
+        missing.append(issue or "缺經核對、合計 100% 的調整權重。")
+    elif whole["status"] == "RETENTION_CONFLICT":
+        missing.append("調整後權重與本輪保留事項衝突。")
+    elif whole["status"] == "RETENTION_PENDING":
+        missing.append("保留事項與標的的對應尚待核對。")
+    if valuation["status"] != "VERIFIED" or whole["current_total_percent"] is None:
+        missing.extend(valuation["missing"] or ["缺可核對的整戶現況比例。"])
+    elif any(group["status"] == "PENDING" for group in overview["comparison"]):
+        missing.append("部分標的現況與目標的對應尚待核對。")
+
+    if missing:
+        return {**base, "kind": "DIRECTION_ONLY",
+                "reason": "先依本輪調整和保留事項核對缺項，再確認具體比例。",
+                "missing": missing}
+    candidate = evidence["adjusted_allocation"]
+    return {**base, "kind": "COMPLETE_PREVIEW", "missing": [],
+            "source_reference": whole["source_reference"],
+            "valuation_as_of_utc": valuation["as_of_utc"],
+            "valuation_source_reference": valuation["source_reference"],
+            "comparison": whole["rows"], "retention": whole["retention"],
+            "weight_units": candidate["weights"]}
+
+
+def _remember_suggestion(folder, snapshot, account, file_id, draft, suggestion):
+    path, owner = _draft_location(folder, snapshot["client_id"], account, file_id)
+    content = _canonical(suggestion)
+    fingerprint = _digest(suggestion)
+    with closing(sqlite3.connect(path, timeout=15)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT review_id, revision FROM draft WHERE owner=?", (owner,)).fetchone()
+        if row != (draft["review_id"], draft["revision"]):
+            raise ValueError("REVIEW_CHANGED_DURING_PREVIEW")
+        db.execute("""CREATE TABLE IF NOT EXISTS suggestions (
+            owner TEXT NOT NULL, review_id TEXT NOT NULL, version INTEGER NOT NULL,
+            fingerprint TEXT NOT NULL, content TEXT NOT NULL,
+            PRIMARY KEY (owner, review_id, version))""")
+        last = db.execute(
+            """SELECT version, fingerprint, content FROM suggestions
+                WHERE owner=? AND review_id=? ORDER BY version DESC LIMIT 1""",
+            (owner, draft["review_id"]),
+        ).fetchone()
+        if last and last[1] == fingerprint and last[2] == content:
+            version = last[0]
+        else:
+            version = last[0] + 1 if last else 1
+            db.execute("INSERT INTO suggestions VALUES (?, ?, ?, ?, ?)",
+                       (owner, draft["review_id"], version, fingerprint, content))
+        saved = db.execute(
+            "SELECT fingerprint, content FROM suggestions WHERE owner=? AND review_id=? AND version=?",
+            (owner, draft["review_id"], version),
+        ).fetchone()
+        if saved != (fingerprint, content):
+            raise ValueError("SUGGESTION_READBACK_MISMATCH")
+    return {**json.loads(saved[1]), "suggestion_version": version, "content_fingerprint": saved[0]}
+
+
+def _render_suggestion(suggestion):
+    label = {"KEEP_TARGET": "沿用原正式目標", "COMPLETE_PREVIEW": "完整建議預覽",
+             "DIRECTION_ONLY": "方向性建議"}
+    text = [f"#### {label[suggestion['kind']]}｜第 {suggestion['suggestion_version']} 版"]
+    if suggestion["kind"] == "COMPLETE_PREVIEW":
+        text.append("整戶建議合計 100%，保留事項已逐筆比對。此版本等候本人確認。")
+    else:
+        text.append(suggestion["reason"])
+    text.extend("- " + item for item in suggestion["missing"])
+    return "\n".join(text)

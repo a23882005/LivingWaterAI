@@ -545,4 +545,97 @@ def test_t18_compares_all_three_allocations_and_rechecks_retained_weights(member
     if condition in ("valid", "retention_conflict"):
         bond, = whole["retention"]
         assert bond["unchanged"] is (condition == "valid")
-        assert "目前 | 原目標 | 調整後" in output["text"]
+        assert ("目前 | 原目標 | 調整後" in output["text"]) == (condition == "valid")
+
+
+def completed_suggestion_round(member_db, tmp_path, proposal, *, quotes=True):
+    def evidence(snapshot):
+        if quotes:
+            return round_evidence(snapshot, suggestion_intent=proposal)
+        return {"client_id": CLIENT, "source_db_sha256": snapshot["source_sha256"],
+                "source_reference": "本戶已核輸入", "as_of_utc": DATE,
+                "suggestion_intent": proposal}
+
+    folder = tmp_path / "suggestion"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    menu, start = draft_menu(member_db, folder, valuation=evidence)
+    first = start["result"]["draft"]
+    second = menu.select(12, payload=answer(first, "核對本輪目標"))["result"]["draft"]
+    final = menu.select(12, payload=answer(second, "保留債券權重"))["result"]["draft"]
+    proposal.update(review_id=final["review_id"], revision=final["revision"],
+                    target_fingerprint=final["original_target"]["fingerprint"],
+                    as_of_utc=DATE, source_reference="本輪確認的建議來源",
+                    retention={"review_id": final["review_id"], "answer": final["retained"],
+                               "keep_keys": ["BOND"], "source_reference": "本人保留事項對照"})
+    return menu, folder, evidence, final
+
+
+def test_t19_review_complete_keeps_the_original_confirmed_target(member_db, tmp_path):
+    before = sha256(member_db.read_bytes()).hexdigest()
+    proposal = {"mode": "KEEP"}
+    menu, folder, evidence, draft = completed_suggestion_round(member_db, tmp_path, proposal)
+    output = menu.select(12)["result"]
+    suggestion = output["suggestion"]
+    assert suggestion["kind"] == "KEEP_TARGET" and suggestion["missing"] == []
+    assert suggestion["original_target"] == draft["original_target"]
+    assert suggestion["review_id"] == draft["review_id"] and suggestion["adoption_status"] == "NOT_ADOPTED"
+    assert "沿用原正式目標" in output["text"]
+    _, reopened = draft_menu(member_db, folder, valuation=evidence)
+    assert reopened["result"]["suggestion"] == suggestion
+    assert sha256(member_db.read_bytes()).hexdigest() == before
+
+
+def test_t20_changes_one_target_and_named_balance_preserves_every_other_weight(member_db, tmp_path):
+    before = sha256(member_db.read_bytes()).hexdigest()
+    proposal = {"mode": "SINGLE_CHANGE", "instrument_key": "STOCK",
+                "balancing_key": "CASH_TWD", "weight_units": 550001}
+    menu, _, _, draft = completed_suggestion_round(member_db, tmp_path, proposal)
+    output = menu.select(12)["result"]
+    suggestion = output["suggestion"]
+    assert suggestion["kind"] == "COMPLETE_PREVIEW"
+    assert suggestion["weight_units"] == {"STOCK": 550001, "CASH_TWD": 149999, "BOND": 300000}
+    assert sum(suggestion["weight_units"].values()) == 1000000
+    assert suggestion["retention"] == [{"instrument_key": "BOND", "original_weight_units": 300000,
+                                        "adjusted_weight_units": 300000, "unchanged": True}]
+    assert "目前 | 原目標 | 調整後" in output["text"] and "與原目標差距" in output["text"]
+    assert suggestion["review_id"] == draft["review_id"]
+    assert suggestion["valuation_source_reference"] == "同輪行情與核准股債分類"
+
+    proposal["weight_units"] = 549999
+    newer = menu.select(12)["result"]["suggestion"]
+    assert newer["suggestion_version"] == suggestion["suggestion_version"] + 1
+    assert newer["content_fingerprint"] != suggestion["content_fingerprint"]
+    assert newer["weight_units"] == {"STOCK": 549999, "CASH_TWD": 150001, "BOND": 300000}
+    assert sha256(member_db.read_bytes()).hexdigest() == before
+
+
+@pytest.mark.parametrize("missing", ["valuation", "balance", "retention", "round"])
+def test_t21_direction_only_saves_missing_evidence_without_adoption(member_db, tmp_path, missing):
+    proposal = {"mode": "SINGLE_CHANGE", "instrument_key": "STOCK",
+                "balancing_key": "CASH_TWD", "weight_units": 550000}
+    menu, folder, evidence, draft = completed_suggestion_round(
+        member_db, tmp_path, proposal, quotes=missing != "valuation")
+    if missing == "balance":
+        proposal.pop("balancing_key")
+    elif missing == "retention":
+        proposal.update(weight_units=650000, balancing_key="BOND")
+    elif missing == "round":
+        proposal["review_id"] = "wrong-review"
+    output = menu.select(12)["result"]
+    suggestion = output["suggestion"]
+    assert suggestion["kind"] == "DIRECTION_ONLY" and suggestion["adoption_status"] == "NOT_ADOPTED"
+    assert suggestion["review_id"] == draft["review_id"]
+    assert not {"weight_units", "comparison", "adopt_action"} & suggestion.keys()
+    assert "目前 | 原目標 | 調整後" not in output["text"]
+    expected = {"valuation": "缺同輪價格與匯率", "balance": "用來平衡",
+                "retention": "保留事項衝突", "round": "合計 100%"}
+    assert any(expected[missing] in value for value in suggestion["missing"])
+    _, reopened = draft_menu(member_db, folder, valuation=evidence)
+    assert reopened["result"]["suggestion"] == suggestion
+    single_db, = folder.glob("*.sqlite3")
+    with sqlite3.connect(single_db) as stored:
+        record = stored.execute(
+            "SELECT fingerprint FROM suggestions WHERE review_id=? AND version=?",
+            (draft["review_id"], suggestion["suggestion_version"]),
+        ).fetchone()
+    assert record == (suggestion["content_fingerprint"],)

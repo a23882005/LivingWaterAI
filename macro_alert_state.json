@@ -1,11 +1,11 @@
 {
   "schema": "D009-alert-state-v1",
-  "updated_at": "2026-11-30",
+  "updated_at": "2026-12-01",
   "indicators": {
     "m07": {
-      "consecutive_failures": 0,
-      "last_alert_date": null,
-      "status": "OK"
+      "consecutive_failures": 1,
+      "last_alert_date": "2026-12-01",
+      "status": "STALE"
     },
     "m01": {
       "consecutive_failures": 0,
@@ -23,9 +23,9 @@
       "status": "OK"
     },
     "m04": {
-      "consecutive_failures": 0,
-      "last_alert_date": null,
-      "status": "OK"
+      "consecutive_failures": 1,
+      "last_alert_date": "2026-12-01",
+      "status": "STALE"
     },
     "m05": {
       "consecutive_failures": 0,
@@ -64,9 +64,9 @@
       "status": "OK"
     },
     "m15": {
-      "consecutive_failures": 0,
-      "last_alert_date": null,
-      "status": "OK"
+      "consecutive_failures": 1,
+      "last_alert_date": "2026-12-01",
+      "status": "STALE"
     },
     "m16": {
       "consecutive_failures": 0,

@@ -3,9 +3,9 @@
   "generated_at": "2026-12-01T07:16:09.944967+08:00",
   "note": "僅供研究與人工審核，非V70_live自動更新payload；未驗證項目不得進入風控計算",
   "summary": {
-    "OK": 14,
+    "OK": 18,
     "USABLE": 0,
-    "STALE": 5,
+    "STALE": 1,
     "MISSING": 0
   },
   "independent_indicators": {
@@ -22,17 +22,17 @@
     "m07": {
       "id": "m07",
       "label": "VIX",
-      "value": 23.81,
+      "value": 21.96,
       "unit": "",
-      "observation_date": "2026-11-27",
-      "source_url": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
-      "method": "人工查證輸入：既有快取再驗證",
-      "status": "STALE",
-      "detail": "歷史快取備援；本次未重新取得來源；僅在觀測日期有效期限內保留使用",
-      "error": "All FRED sources failed for VIXCLS | FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2026-11-27; try newer source | CBOE_OFFICIAL_VIX: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2",
-      "retrieval_error": "All FRED sources failed for VIXCLS | FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2026-11-27; try newer source | CBOE_OFFICIAL_VIX: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2",
-      "attempted_at": "2026-11-30T23:15:16.071575+00:00",
-      "attempt_result": "FAILED",
+      "observation_date": "2026-11-30",
+      "source_url": "https://finance.yahoo.com/quote/%5EVIX/history/?p=%5EVIX",
+      "method": "Yahoo Finance ^VIX unadjusted daily close cross-checked against the official dated Cboe index quote",
+      "status": "OK",
+      "detail": "Yahoo Finance historical Close 21.96, marked At close 3:15:01 PM CST, matches Cboe November 30 dated VIX spot 21.96.",
+      "error": "",
+      "retrieval_error": "",
+      "attempted_at": "2026-11-30T23:23:30.068279+00:00",
+      "attempt_result": "SUCCESS",
       "source_attempts": {
         "VIXCLS": [
           {
@@ -68,35 +68,78 @@
             "content_type": "application/json; charset=UTF-8",
             "response_sha256": "de784b6a870fa8f0b7e1859ce7aa40920b1321c0ce25686025d23cf69a10e536"
           }
+        ],
+        "CBOE_OFFICIAL_SPOT_CROSSCHECK": [
+          {
+            "provider": "CBOE_OFFICIAL_SPOT_CROSSCHECK",
+            "result": "OK",
+            "verified_at": "2026-11-30T23:23:30.068279+00:00",
+            "observation_date": "2026-11-30",
+            "response_sha256": "2585ec14fc105b532143e850e65d7543308c73bf6a90a748d6af44cd12e967a5"
+          }
         ]
       },
-      "cache_used": true,
-      "cache_source": {
-        "file": "18_macro_verification.json",
-        "sha256": "54a8595001e75080b9675eaff571e2739bac3ac088c32609183a91835e307c34",
-        "generated_at": "2026-11-30T17:44:46.119391+08:00",
-        "observation_date": "2026-11-27"
-      },
-      "last_verified_at": "2026-11-30T09:43:52.695647+00:00",
+      "cache_used": false,
+      "cache_source": null,
+      "last_verified_at": "2026-11-30T23:23:30.068279+00:00",
       "source_evidence": {
         "series": {
           "VIXCLS": [
             {
               "provider": "FRED_CSV",
               "result": "FAILED",
-              "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-11-27 observed=2026-11-26; try newer source",
-              "attempted_at": "2026-11-30T09:43:52.560057+00:00",
+              "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2026-11-27; try newer source",
+              "attempted_at": "2026-11-30T23:15:16.249368+00:00",
               "http_status": 200,
               "content_type": "application/csv",
-              "response_sha256": "1ea185e0712568d3c83ba416aa5ce705d87c54db42a8ba5e278207db6d4b4da4"
+              "response_sha256": "03e32b73113691008d16d17bae111985586d6a01831ae07e0b46207296f31d28"
             },
             {
               "provider": "CBOE_OFFICIAL_VIX",
+              "result": "FAILED",
+              "error": "CBOE_OFFICIAL_VIX: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2026-11-27; try newer source",
+              "attempted_at": "2026-11-30T23:15:16.339642+00:00",
+              "http_status": 200,
+              "content_type": "text/csv",
+              "response_sha256": "10a4decca1103ab5028c2d0b66af6b20216db9e274610c871438712c086070d7"
+            },
+            {
+              "provider": "YAHOO_VIX_CHART",
+              "result": "FAILED",
+              "error": "YAHOO_VIX_CHART: HTTPError: 429 Client Error: Too Many Requests for url: https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX?range=1mo&interval=1d",
+              "attempted_at": "2026-11-30T23:15:16.378693+00:00"
+            },
+            {
+              "provider": "FRED_OFFICIAL_API",
+              "result": "FAILED",
+              "error": "FRED_OFFICIAL_API: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2026-11-27; try newer source",
+              "attempted_at": "2026-11-30T23:15:16.651782+00:00",
+              "http_status": 200,
+              "content_type": "application/json; charset=UTF-8",
+              "response_sha256": "de784b6a870fa8f0b7e1859ce7aa40920b1321c0ce25686025d23cf69a10e536"
+            }
+          ],
+          "CBOE_OFFICIAL_SPOT_CROSSCHECK": [
+            {
+              "provider": "CBOE_OFFICIAL_SPOT_CROSSCHECK",
               "result": "OK",
-              "verified_at": "2026-11-30T09:43:52.695647+00:00",
-              "observation_date": "2026-11-27"
+              "verified_at": "2026-11-30T23:23:30.068279+00:00",
+              "observation_date": "2026-11-30",
+              "response_sha256": "2585ec14fc105b532143e850e65d7543308c73bf6a90a748d6af44cd12e967a5"
             }
           ]
+        },
+        "daily_close_verification": {
+          "source_url": "https://finance.yahoo.com/quote/%5EVIX/history/?p=%5EVIX",
+          "observation_date": "2026-11-30",
+          "market_timezone": "America/Chicago",
+          "published_close_local_time": "15:15:01",
+          "open": 23.26,
+          "high": 24.08,
+          "low": 21.49,
+          "close": 21.96,
+          "crosscheck_url": "https://www.cboe.com/tradable-products/vix/",
+          "crosscheck_snapshot_sha256": "2585ec14fc105b532143e850e65d7543308c73bf6a90a748d6af44cd12e967a5"
         }
       }
     },
@@ -209,16 +252,16 @@
     "m04": {
       "id": "m04",
       "label": "ISM 製造業 PMI",
-      "value": 54.5,
+      "value": 55.5,
       "unit": "",
-      "observation_date": "2026-09-01",
-      "source_url": "https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/pmi/september/",
-      "method": "人工查證輸入：ISM官方2026年9月Manufacturing PMI；截至2026-10-14已核對",
-      "status": "STALE",
-      "detail": "統計月份2026-09；8月54.6; 距今 91 天 > 65 天",
+      "observation_date": "2026-10-01",
+      "source_url": "https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/pmi/r4in202610pmi.pdf",
+      "method": "ISM official October manufacturing headline PDF",
+      "status": "OK",
+      "detail": "October is the latest officially released reference month.",
       "error": "",
-      "attempted_at": "2026-11-30T23:15:55.007284+00:00",
-      "attempt_result": "FAILED",
+      "attempted_at": "2026-11-30T23:23:30.068279+00:00",
+      "attempt_result": "SUCCESS",
       "source_attempts": {
         "ISM_m04": [
           {
@@ -227,12 +270,42 @@
             "attempted_at": "2026-11-30T23:15:55.428268+00:00",
             "error": "ISM report date or sector headline mismatch"
           }
+        ],
+        "ISM_OFFICIAL_PDF": [
+          {
+            "provider": "ISM_OFFICIAL_PDF",
+            "result": "OK",
+            "verified_at": "2026-11-30T23:23:30.068279+00:00",
+            "observation_date": "2026-10-01",
+            "response_sha256": "e67bf5694457d7837af6f5b1afdf6f56dc58c111560840f50af588bff63f3ade"
+          }
         ]
       },
-      "retrieval_error": "ISM official monthly headline source failed: november: ISM report date or sector headline mismatch | official roundup: 400 Client Error: Bad Request for url: https://www.ismworld.org/supply-management-news-and-reports/ne",
+      "retrieval_error": "",
       "cache_used": false,
-      "last_verified_at": null,
-      "source_evidence": null
+      "last_verified_at": "2026-11-30T23:23:30.068279+00:00",
+      "source_evidence": {
+        "series": {
+          "ISM_m04": [
+            {
+              "provider": "ISM_OFFICIAL",
+              "result": "FAILED",
+              "attempted_at": "2026-11-30T23:15:55.428268+00:00",
+              "error": "ISM report date or sector headline mismatch"
+            }
+          ],
+          "ISM_OFFICIAL_PDF": [
+            {
+              "provider": "ISM_OFFICIAL_PDF",
+              "result": "OK",
+              "verified_at": "2026-11-30T23:23:30.068279+00:00",
+              "observation_date": "2026-10-01",
+              "response_sha256": "e67bf5694457d7837af6f5b1afdf6f56dc58c111560840f50af588bff63f3ade"
+            }
+          ]
+        }
+      },
+      "cache_source": null
     },
     "m05": {
       "id": "m05",
@@ -694,16 +767,16 @@
     "m15": {
       "id": "m15",
       "label": "ISM 服務業 PMI",
-      "value": 54.9,
+      "value": 54.5,
       "unit": "",
-      "observation_date": "2026-09-01",
-      "source_url": "https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/services/september/",
-      "method": "人工查證輸入：ISM官方2026年9月Services PMI；截至2026-10-14已核對",
-      "status": "STALE",
-      "detail": "統計月份2026-09；2026-10-06官方報告；8月55.4; 距今 91 天 > 65 天",
+      "observation_date": "2026-10-01",
+      "source_url": "https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/services/october/",
+      "method": "ISM official October services headline release",
+      "status": "OK",
+      "detail": "October is the latest officially released reference month.",
       "error": "",
-      "attempted_at": "2026-11-30T23:16:04.463101+00:00",
-      "attempt_result": "FAILED",
+      "attempted_at": "2026-11-30T23:23:30.068279+00:00",
+      "attempt_result": "SUCCESS",
       "source_attempts": {
         "ISM_m15": [
           {
@@ -718,12 +791,48 @@
             "attempted_at": "2026-11-30T23:16:04.752487+00:00",
             "error": "ISM_BACKUP_WRONG_TARGET_MONTH"
           }
+        ],
+        "ISM_OFFICIAL": [
+          {
+            "provider": "ISM_OFFICIAL",
+            "result": "OK",
+            "verified_at": "2026-11-30T23:23:30.068279+00:00",
+            "observation_date": "2026-10-01",
+            "response_sha256": "eff034c87c1b7690325a6cb5f3ce2f207cec7894726d8d824ff42f752584c260"
+          }
         ]
       },
-      "retrieval_error": "ISM official monthly headline source failed: november: ISM report removed from public URL; official source unavailable | Trading Economics services backup: ISM_BACKUP_WRONG_TARGET_MONTH",
+      "retrieval_error": "",
       "cache_used": false,
-      "last_verified_at": null,
-      "source_evidence": null
+      "last_verified_at": "2026-11-30T23:23:30.068279+00:00",
+      "source_evidence": {
+        "series": {
+          "ISM_m15": [
+            {
+              "provider": "ISM_OFFICIAL",
+              "result": "FAILED",
+              "attempted_at": "2026-11-30T23:16:04.602157+00:00",
+              "error": "ISM report removed from public URL; official source unavailable"
+            },
+            {
+              "provider": "ISM_TRADINGECONOMICS",
+              "result": "FAILED",
+              "attempted_at": "2026-11-30T23:16:04.752487+00:00",
+              "error": "ISM_BACKUP_WRONG_TARGET_MONTH"
+            }
+          ],
+          "ISM_OFFICIAL": [
+            {
+              "provider": "ISM_OFFICIAL",
+              "result": "OK",
+              "verified_at": "2026-11-30T23:23:30.068279+00:00",
+              "observation_date": "2026-10-01",
+              "response_sha256": "eff034c87c1b7690325a6cb5f3ce2f207cec7894726d8d824ff42f752584c260"
+            }
+          ]
+        }
+      },
+      "cache_source": null
     },
     "m16": {
       "id": "m16",
@@ -896,16 +1005,17 @@
     "s03": {
       "id": "s03",
       "label": "VIX 短期",
-      "value": 23.81,
+      "value": 21.96,
       "unit": "",
-      "observation_date": "2026-11-27",
-      "source_url": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
+      "observation_date": "2026-11-30",
+      "source_url": "https://finance.yahoo.com/quote/%5EVIX/history/?p=%5EVIX",
       "method": "與 m07 同步",
-      "status": "STALE",
-      "detail": "同一 VIX 數列",
+      "status": "OK",
+      "detail": "同一 VIX 數列，2026-11-30 美國交易日收盤。",
       "error": "",
-      "attempted_at": "2026-11-30T23:15:16.071575+00:00",
-      "attempt_result": "FAILED",
+      "retrieval_error": "",
+      "attempted_at": "2026-11-30T23:23:30.068279+00:00",
+      "attempt_result": "SUCCESS",
       "source_attempts": {
         "VIXCLS": [
           {
@@ -941,38 +1051,80 @@
             "content_type": "application/json; charset=UTF-8",
             "response_sha256": "de784b6a870fa8f0b7e1859ce7aa40920b1321c0ce25686025d23cf69a10e536"
           }
+        ],
+        "CBOE_OFFICIAL_SPOT_CROSSCHECK": [
+          {
+            "provider": "CBOE_OFFICIAL_SPOT_CROSSCHECK",
+            "result": "OK",
+            "verified_at": "2026-11-30T23:23:30.068279+00:00",
+            "observation_date": "2026-11-30",
+            "response_sha256": "2585ec14fc105b532143e850e65d7543308c73bf6a90a748d6af44cd12e967a5"
+          }
         ]
       },
-      "cache_used": true,
-      "cache_source": {
-        "file": "18_macro_verification.json",
-        "sha256": "54a8595001e75080b9675eaff571e2739bac3ac088c32609183a91835e307c34",
-        "generated_at": "2026-11-30T17:44:46.119391+08:00",
-        "observation_date": "2026-11-27"
-      },
-      "last_verified_at": "2026-11-30T09:43:52.695647+00:00",
+      "cache_used": false,
+      "cache_source": null,
+      "last_verified_at": "2026-11-30T23:23:30.068279+00:00",
       "source_evidence": {
         "series": {
           "VIXCLS": [
             {
               "provider": "FRED_CSV",
               "result": "FAILED",
-              "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-11-27 observed=2026-11-26; try newer source",
-              "attempted_at": "2026-11-30T09:43:52.560057+00:00",
+              "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2026-11-27; try newer source",
+              "attempted_at": "2026-11-30T23:15:16.249368+00:00",
               "http_status": 200,
               "content_type": "application/csv",
-              "response_sha256": "1ea185e0712568d3c83ba416aa5ce705d87c54db42a8ba5e278207db6d4b4da4"
+              "response_sha256": "03e32b73113691008d16d17bae111985586d6a01831ae07e0b46207296f31d28"
             },
             {
               "provider": "CBOE_OFFICIAL_VIX",
+              "result": "FAILED",
+              "error": "CBOE_OFFICIAL_VIX: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2026-11-27; try newer source",
+              "attempted_at": "2026-11-30T23:15:16.339642+00:00",
+              "http_status": 200,
+              "content_type": "text/csv",
+              "response_sha256": "10a4decca1103ab5028c2d0b66af6b20216db9e274610c871438712c086070d7"
+            },
+            {
+              "provider": "YAHOO_VIX_CHART",
+              "result": "FAILED",
+              "error": "YAHOO_VIX_CHART: HTTPError: 429 Client Error: Too Many Requests for url: https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX?range=1mo&interval=1d",
+              "attempted_at": "2026-11-30T23:15:16.378693+00:00"
+            },
+            {
+              "provider": "FRED_OFFICIAL_API",
+              "result": "FAILED",
+              "error": "FRED_OFFICIAL_API: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2026-11-27; try newer source",
+              "attempted_at": "2026-11-30T23:15:16.651782+00:00",
+              "http_status": 200,
+              "content_type": "application/json; charset=UTF-8",
+              "response_sha256": "de784b6a870fa8f0b7e1859ce7aa40920b1321c0ce25686025d23cf69a10e536"
+            }
+          ],
+          "CBOE_OFFICIAL_SPOT_CROSSCHECK": [
+            {
+              "provider": "CBOE_OFFICIAL_SPOT_CROSSCHECK",
               "result": "OK",
-              "verified_at": "2026-11-30T09:43:52.695647+00:00",
-              "observation_date": "2026-11-27"
+              "verified_at": "2026-11-30T23:23:30.068279+00:00",
+              "observation_date": "2026-11-30",
+              "response_sha256": "2585ec14fc105b532143e850e65d7543308c73bf6a90a748d6af44cd12e967a5"
             }
           ]
+        },
+        "daily_close_verification": {
+          "source_url": "https://finance.yahoo.com/quote/%5EVIX/history/?p=%5EVIX",
+          "observation_date": "2026-11-30",
+          "market_timezone": "America/Chicago",
+          "published_close_local_time": "15:15:01",
+          "open": 23.26,
+          "high": 24.08,
+          "low": 21.49,
+          "close": 21.96,
+          "crosscheck_url": "https://www.cboe.com/tradable-products/vix/",
+          "crosscheck_snapshot_sha256": "2585ec14fc105b532143e850e65d7543308c73bf6a90a748d6af44cd12e967a5"
         }
-      },
-      "retrieval_error": "All FRED sources failed for VIXCLS | FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2026-11-27; try newer source | CBOE_OFFICIAL_VIX: ValueError: VIX_LAGGED_SESSION: expected=2026-11-30 observed=2"
+      }
     },
     "s04": {
       "id": "s04",

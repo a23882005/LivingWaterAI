@@ -195,5 +195,7 @@ def build_w6_current_data(source, market, engine):
         "data_provenance":"SOURCE_BACKED",
         "report_content_state":"CALCULATION_READY__W6_RENDER_AND_QA_REQUIRED",
         "trade_authorization":"NONE"}
+    if source.get("latest_holdings_review"):
+        out["latest_holdings_review"] = source["latest_holdings_review"]
     out["digest"]=_sha(out)
     return out

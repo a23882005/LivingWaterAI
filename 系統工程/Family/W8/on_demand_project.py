@@ -1,7 +1,7 @@
 """Family W8 one-shot ChatGPT Project runtime; GitHub program + Drive SQLite.
 
 The ChatGPT executor must obtain the exact user's official Drive DB first.
-This adapter provides W7's 14-option menu with a local, read-only equivalent
+This adapter provides W7's 15-option menu with a local, read-only equivalent
 of the B06 snapshot interface. It never deploys Python to a website, handles
 no API credentials and never persists anything by itself. For menu writes,
 reuse the separately approved on_demand_drive_io staged/backup/readback flow.
@@ -140,6 +140,7 @@ def build_project_menu(*, family_login, project_name, login_account,
     if set(public)&set(handlers):
         raise ValueError("CONFLICTING_FAMILY_PUBLIC_HANDLERS")
     handlers.update(public)
+    stager = None
     if mutation_staging_dir is not None:
         mutations=_load(ROOT/"on_demand_mutations.py",
                         "family_w8_on_demand_mutations")
@@ -150,9 +151,15 @@ def build_project_menu(*, family_login, project_name, login_account,
             verified_drive_sha256=verified_drive_sha256,
             staging_dir=mutation_staging_dir)
         writes=mutations.mutation_handlers(stager)
+        writes.pop("holdings_review")
         if set(writes)&set(handlers):
             raise ValueError("CONFLICTING_FAMILY_MUTATION_HANDLERS")
         handlers.update(writes)
+    review_module = _load(ROOT / "holdings_review.py", "family_w8_holdings_review")
+    formal_source = _load(ROOT / "formal_report_source.py", "family_w8_formal_source")
+    if "holdings_review" in handlers:
+        raise ValueError("CONFLICTING_FAMILY_REVIEW_HANDLER")
+    handlers["holdings_review"] = review_module.project_handler(public_entry, formal_source, stager)
     # The legacy W6 report store uses a direct REST transport. Under the
     # Owner-approved ChatGPT execution model, hand verified upload receipts
     # back to the tool executor instead of pretending Python uploaded files.
@@ -166,7 +173,9 @@ def build_project_menu(*, family_login, project_name, login_account,
                 if not isinstance(date,str) or date_type.fromisoformat(date).isoformat()!=date:
                     raise ValueError("INVALID_REPORT_LOOKUP_DATE")
             auth.require_login()
+            latest_review = review_module.latest_review(public_entry.current_snapshot())
             return {"status":"DRIVE_LOOKUP_REQUIRED",
+                    "latest_holdings_review":latest_review,
                     "folder_id":official_report_folder_id,
                     "member_alias":family_alias,
                     "date":date,"trade_authorization":"NONE"}
@@ -179,8 +188,6 @@ def build_project_menu(*, family_login, project_name, login_account,
             entry=official.OfficialFamilyEntry(
                 auth=auth, login_account=login_account, client_id=client_id,
                 coordinator=coordinator, principal_provider=coordinator.principal)
-            source_module=_load(ROOT/"formal_report_source.py",
-                                "family_w8_nohost_formal_source")
             report_module=_load(ROOT/"on_demand_w6.py",
                                 "family_w8_nohost_current_report")
             delivery_module=_load(ROOT/"on_demand_report_delivery.py",
@@ -191,7 +198,7 @@ def build_project_menu(*, family_login, project_name, login_account,
 
             def stage_latest_report(payload):
                 snapshot=entry.current_snapshot()
-                source=source_module.build_report_source(
+                source=formal_source.build_report_source(
                     snapshot,account=login_account,expected_client_id=client_id)
                 rendered=renderer(source,payload)
                 plan=delivery_module.prepare_report_delivery(
@@ -200,7 +207,7 @@ def build_project_menu(*, family_login, project_name, login_account,
                     output_dir=report_staging_dir)
                 # Google Drive import_document supports the exact generated
                 # HTML bytes. Give ChatGPT concrete per-artifact tool arguments
-                # in the same menu 13 response, without inventing upload URI.
+                # in the same menu 14 response, without inventing upload URI.
                 html_available={row["artifact"] for row in plan["uploads"]}
                 plan["html_imports"]={
                     item:delivery_module.prepare_verified_html_import(plan,item)

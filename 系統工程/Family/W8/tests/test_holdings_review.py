@@ -129,3 +129,106 @@ def test_t08_multicurrency_requires_same_round_evidence(member_db, missing):
         assert stock["current_percent"] == "12.50"
         assert stock["difference_pp"] == "-47.50"
         assert stock["value_difference"] == "-3800.00000000"
+
+
+def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file"):
+    login = FakeFamilyLogin("AR", client_id)
+    menu = M.build_project_menu(
+        family_login=login, project_name="Arthur", family_alias="Arthur",
+        login_account="AR", client_id=client_id, downloaded_db_path=db,
+        verified_drive_sha256=sha256(db.read_bytes()).hexdigest(),
+        official_drive_file_id=file_id, family12_downloaded_file_id=file_id,
+        family12_draft_dir=draft_dir,
+    )
+    assert menu.select(12)["status"] == "LOGIN_REQUIRED"
+    return menu, menu.login("synthetic-secret")
+
+
+def answer(draft, text):
+    return {"review_id": draft["review_id"], "revision": draft["revision"],
+            "question": draft["next_question"]["key"], "answer": text}
+
+
+def test_t09_reopen_and_keep_draft_without_writing_official_db(member_db, tmp_path):
+    before = sha256(member_db.read_bytes()).hexdigest()
+    folder = tmp_path / "private"
+    folder.mkdir(mode=0o700)
+    first_menu, first = draft_menu(member_db, folder)
+    initial = first["result"]["draft"]
+    change = answer(initial, "調整現金比例")
+    updated = first_menu.select(12, payload=change)["result"]["draft"]
+    assert updated["next_question"]["key"] == "retained"
+    first_menu.select(15)
+
+    resumed_menu, resumed = draft_menu(member_db, folder)
+    assert resumed["result"]["draft"] == updated
+    assert "已答的調整事項：調整現金比例\n有哪些" in resumed["result"]["text"]
+    keep = answer(updated, "保留原債券")
+    completed = resumed_menu.select(12, payload=keep)["result"]["draft"]
+    assert completed["review_id"] == initial["review_id"]
+    assert completed["retained"] == "保留原債券" and completed["stage"] == "READY_FOR_REVIEW"
+    assert completed["next_question"] is None
+
+    _, reopened = draft_menu(member_db, folder)
+    assert reopened["result"]["draft"] == completed
+    assert "已答的保留事項：保留原債券" in reopened["result"]["text"]
+    assert sha256(member_db.read_bytes()).hexdigest() == before
+
+
+def test_t09_duplicate_and_stale_answers_do_not_overwrite(member_db, tmp_path):
+    folder = tmp_path / "private"
+    folder.mkdir(mode=0o700)
+    a_menu, a_open = draft_menu(member_db, folder)
+    b_menu, b_open = draft_menu(member_db, folder)
+    original = a_open["result"]["draft"]
+    assert original == b_open["result"]["draft"]
+    reply = answer(original, "只調整現金")
+    saved = a_menu.select(12, payload=reply)["result"]["draft"]
+    denied = b_menu.select(12, payload=dict(reply, answer="改股票"))
+    assert denied["status"] == "REVIEW_ANSWER_CONFLICT"
+    assert denied["result"]["draft"]["answers"] == saved["answers"]
+    assert b_menu.select(12, payload=reply)["result"]["draft"] == saved
+
+    retained = a_menu.select(12, payload=answer(saved, "保留債券"))["result"]["draft"]
+    assert b_menu.select(12, payload=reply)["result"]["draft"] == retained
+
+
+def test_t09_owner_binding_and_unknown_round(member_db, tmp_path):
+    folder = tmp_path / "private"
+    folder.mkdir(mode=0o700)
+    a_menu, a_open = draft_menu(member_db, folder)
+    original = a_open["result"]["draft"]
+    reply = answer(original, "這是第一個來源的作答")
+    a_menu.select(12, payload=reply)
+
+    second = tmp_path / "other.db"
+    second.write_bytes(member_db.read_bytes())
+    other_id = "fam_" + "b" * 32
+    with sqlite3.connect(second) as db:
+        names = [r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")]
+        for table in names:
+            db.execute(f"UPDATE {table} SET client_id=?", (other_id,))
+    b_menu, b_open = draft_menu(second, folder, client_id=other_id, file_id="other-file")
+    assert b_open["result"]["draft"]["review_id"] != original["review_id"]
+    out = b_menu.select(12, payload=reply)
+    assert out["status"] == "REVIEW_ROUND_NOT_FOUND"
+    assert "draft" not in out["result"] and "第一個來源" not in str(out)
+
+
+def test_t09_preserves_original_target_after_update(member_db, tmp_path):
+    folder = tmp_path / "private"
+    folder.mkdir(mode=0o700)
+    menu, first = draft_menu(member_db, folder)
+    original = first["result"]["draft"]
+    menu.select(12, payload=answer(original, "先保留這一輪"))
+
+    with sqlite3.connect(member_db) as db:
+        db.execute("UPDATE final_target_version SET version_no=5")
+        db.execute("UPDATE final_target_allocation SET version_no=5")
+    _, reopened = draft_menu(member_db, folder)
+    resumed = reopened["result"]["draft"]
+    assert resumed["review_id"] == original["review_id"]
+    assert resumed["original_target"] == original["original_target"]
+    assert resumed["target_changed"] is True
+    assert resumed["answers"]["changes"] == "先保留這一輪"
+    assert reopened["result"]["target"]["version"] == 5

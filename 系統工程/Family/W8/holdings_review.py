@@ -1,8 +1,14 @@
 """Select the verified target at the authenticated menu 12 entry."""
+from contextlib import closing
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from hashlib import sha256
+import json
+import os
 from pathlib import Path
 import sqlite3
+from stat import S_ISREG
+from uuid import uuid4
 
 
 TARGET_KEYS = {"JO": "LONG_TERM", "AR": "LONG_TERM", "MOU": "MAIN", "LI": "LONG_TERM"}
@@ -101,14 +107,18 @@ def _document_target(source, client_id, as_of, load_module):
 
 
 def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
-                  approved_target_source, load_module, valuation_provider=None):
+                  approved_target_source, load_module, valuation_provider=None,
+                  draft_dir=None):
     """Bind to trusted source parameters. The chat payload cannot choose a file."""
     target_key = TARGET_KEYS[login_account]
 
     def review(payload):
-        if payload:
+        if payload and not _answer_request(payload):
             return {"status": "REVIEW_INPUT_NOT_SUPPORTED",
-                    "text": "請先開啟選單 12。"}
+                    "text": "請沿選單 12 的當前題目作答。"}
+        if payload and draft_dir is None:
+            return {"status": "REVIEW_DRAFT_UNAVAILABLE",
+                    "text": "目前無法保存這一輪，請稍後重新開啟選單 12。"}
         try:
             if not downloaded_file_id or downloaded_file_id != official_file_id:
                 raise ValueError("DRIVE_FILE_ID_MISMATCH")
@@ -128,6 +138,20 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
             return {"status": "INITIAL_03_REQUIRED",
                     "text": "請先用選單 03 建立並確認您的第一份全戶配置。",
                     "next_menu": 3}
+        draft = None
+        if draft_dir is not None:
+            try:
+                draft = _draft_progress(draft_dir, snapshot, login_account, official_file_id,
+                                        selection, as_of, payload)
+            except (OSError, RuntimeError, ValueError, sqlite3.Error):
+                return {"status": "REVIEW_DRAFT_UNAVAILABLE",
+                        "text": "目前無法讀回或保存這一輪，請稍後重新開啟選單 12。"}
+            if draft is None:
+                return {"status": "REVIEW_ROUND_NOT_FOUND",
+                        "text": "找不到指定的健檢輪次。請重新開啟選單 12。"}
+            if draft["conflict"]:
+                return {"status": "REVIEW_ANSWER_CONFLICT", "draft": draft,
+                        "text": "這一輪的內容已更新。請依目前題目作答。\n" + _render_draft(draft)}
         valuation = None
         if valuation_provider is not None:
             try:
@@ -136,8 +160,12 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
                 # Quotes are optional at entry. A provider failure must not hide targets.
                 pass
         overview = _overview(snapshot, selection, as_of, valuation)
-        return {"status": "REVIEW_TARGET_READY", "target": selection,
-                "overview": overview, "text": _render_overview(selection, overview)}
+        result = {"status": "REVIEW_TARGET_READY", "target": selection,
+                  "overview": overview, "text": _render_overview(selection, overview)}
+        if draft is not None:
+            result["draft"] = draft
+            result["text"] += "\n\n" + _render_draft(draft)
+        return result
 
     return review
 
@@ -449,4 +477,117 @@ def _render_overview(target, overview):
         text.extend(["", f"目前比例分母：整戶同幣估值 {_cell(valuation['currency'])} {_cell(valuation['total'])}（{_cell(valuation['as_of_utc'])}）。差距為目前比例減目標比例。"])
     else:
         text.extend(["", "整戶估值與金額差距待核對。原因為" + "、".join(valuation["missing"]) + "。"])
+    return "\n".join(text)
+
+
+QUESTIONS = {
+    "changes": "這一輪，您想調整哪些標的、現金安排或比例？",
+    "retained": "有哪些標的、帳戶安排或比例希望保留？",
+}
+
+
+def _answer_request(payload):
+    return (
+        set(payload) == {"review_id", "revision", "question", "answer"}
+        and isinstance(payload["review_id"], str) and len(payload["review_id"]) == 32
+        and type(payload["revision"]) is int and payload["revision"] >= 0
+        and isinstance(payload["question"], str) and payload["question"] in QUESTIONS
+        and isinstance(payload["answer"], str) and 0 < len(payload["answer"].strip()) <= 4000
+    )
+
+
+def _canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+def _digest(value):
+    return sha256(_canonical(value).encode()).hexdigest()
+
+
+def _target_binding(target):
+    facts = {key: target.get(key) for key in (
+        "source", "target_key", "version", "target_hash", "confirmed_at_utc",
+        "effective_at_utc", "source_reference",
+    )}
+    facts["fingerprint"] = _digest([facts, target["lines"]])
+    return facts
+
+
+def _draft_progress(folder, snapshot, account, file_id, target, as_of, payload):
+    # Business draft only. The executor supplies a persistent private scope;
+    # the official portfolio DB and login state are never opened for writing.
+    directory = Path(folder).resolve(strict=True)
+    if not directory.is_dir() or directory.stat().st_mode & 0o077:
+        raise ValueError("PRIVATE_REVIEW_DIRECTORY_REQUIRED")
+    owner = _digest([snapshot["client_id"], account, file_id])
+    path = directory / ("menu12-" + owner + ".sqlite3")
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        mode = os.fstat(fd).st_mode
+        if not S_ISREG(mode) or mode & 0o077:
+            raise ValueError("PRIVATE_REVIEW_FILE_REQUIRED")
+    finally:
+        os.close(fd)
+
+    current_target = _target_binding(target)
+    timestamp = as_of.isoformat(timespec="seconds")
+    with closing(sqlite3.connect(path, timeout=15)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""CREATE TABLE IF NOT EXISTS draft (
+            owner TEXT PRIMARY KEY, review_id TEXT NOT NULL, revision INTEGER NOT NULL,
+            original_target TEXT NOT NULL, initial_db_sha256 TEXT NOT NULL, answers TEXT NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        row = db.execute("SELECT * FROM draft WHERE owner=?", (owner,)).fetchone()
+        if row is None:
+            if payload:
+                return None
+            row = (owner, uuid4().hex, 0, _canonical(current_target), snapshot["source_sha256"],
+                   "{}", timestamp, timestamp)
+            db.execute("INSERT INTO draft VALUES (?, ?, ?, ?, ?, ?, ?, ?)", row)
+        _, review_id, revision, original, original_snapshot, stored_answers, created, updated = row
+        if payload and payload["review_id"] != review_id:
+            return None
+
+        original_target = json.loads(original)
+        answers = json.loads(stored_answers)
+        next_question = next((key for key in QUESTIONS if key not in answers), None)
+        conflict = False
+        if payload:
+            key, answer = payload["question"], payload["answer"].strip()
+            requested_revision = payload["revision"]
+            replayed = (requested_revision < revision
+                        and requested_revision == tuple(QUESTIONS).index(key)
+                        and answers.get(key) == answer)
+            if replayed:
+                pass  # The previous reply already landed, so read back the same draft.
+            elif payload["revision"] != revision or key != next_question:
+                conflict = True
+            else:
+                answers[key] = answer
+                revision += 1
+                updated = timestamp
+                db.execute("UPDATE draft SET revision=?, answers=?, updated_at=? WHERE owner=?",
+                           (revision, _canonical(answers), updated, owner))
+                next_question = next((key for key in QUESTIONS if key not in answers), None)
+        return {
+            "review_id": review_id, "revision": revision, "original_target": original_target,
+            "original_snapshot_sha256": original_snapshot, "started_at_utc": created,
+            "updated_at_utc": updated, "answers": answers, "retained": answers.get("retained"),
+            "next_question": {"key": next_question, "text": QUESTIONS[next_question]} if next_question else None,
+            "stage": "AWAITING_ANSWER" if next_question else "READY_FOR_REVIEW",
+            "target_changed": original_target["fingerprint"] != current_target["fingerprint"],
+            "conflict": conflict,
+        }
+
+
+def _render_draft(draft):
+    text = ["#### 這一輪健檢"]
+    if "changes" in draft["answers"]:
+        text.append("已答的調整事項：" + _cell(draft["answers"]["changes"]))
+    if draft["retained"] is not None:
+        text.append("已答的保留事項：" + _cell(draft["retained"]))
+    if draft["target_changed"]:
+        text.append("正式目標已更新，已保留本輪原目標及作答。")
+    question = draft["next_question"]
+    text.append(question["text"] if question else "已收齊本輪作答。")
     return "\n".join(text)

@@ -110,7 +110,7 @@ def build_project_menu(*, family_login, project_name, login_account,
                        report_staging_dir=None, mutation_staging_dir=None,
                        trusted_public_fetcher=None, trusted_account_change=None,
                        family12_downloaded_file_id=None, family12_approved_target_source=None,
-                       family12_valuation_provider=None):
+                       family12_valuation_provider=None, family12_draft_dir=None):
     """Return the existing W7 menu without using a permanent Python host."""
     auth=FamilyLoginAdapter(family_login,login_account,client_id)
     coordinator=OnDemandReadCoordinator(
@@ -154,6 +154,7 @@ def build_project_menu(*, family_login, project_name, login_account,
         downloaded_file_id=family12_downloaded_file_id,
         approved_target_source=approved_review_source,
         load_module=_load, valuation_provider=family12_valuation_provider,
+        draft_dir=family12_draft_dir,
     )
     if mutation_staging_dir is not None:
         mutations=_load(ROOT/"on_demand_mutations.py",

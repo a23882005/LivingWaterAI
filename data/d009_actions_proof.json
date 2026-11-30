@@ -1,15 +1,15 @@
 {
   "schema": "D009-actions-proof-v1",
-  "run_id": "46393228455",
+  "run_id": "46534832172",
   "run_attempt": "1",
-  "commit_sha": "8fd64e382596213a1014e47f8a20ab36899cee97",
-  "verified_at_utc": "2026-11-30T09:44:49.085721+00:00",
+  "commit_sha": "4e76f278b18ac167c6245a69729c4f9736585fe0",
+  "verified_at_utc": "2026-11-30T23:16:12.548963+00:00",
   "independent_indicators": 18,
   "rows": 19,
   "statuses": {
-    "OK": 18,
+    "OK": 14,
     "USABLE": 0,
-    "STALE": 1,
+    "STALE": 5,
     "MISSING": 0
   },
   "checks": [

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import importlib.util
 import re
 import sqlite3
+import sys
 
 
 ROOT=Path(__file__).resolve().parent
@@ -110,7 +111,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                        report_staging_dir=None, mutation_staging_dir=None,
                        trusted_public_fetcher=None, trusted_account_change=None,
                        family12_downloaded_file_id=None, family12_approved_target_source=None,
-                       family12_valuation_provider=None, family12_draft_dir=None):
+                       family12_valuation_provider=None, family12_draft_dir=None,
+                       family12_framework_source_producer=None):
     """Return the existing W7 menu without using a permanent Python host."""
     auth=FamilyLoginAdapter(family_login,login_account,client_id)
     coordinator=OnDemandReadCoordinator(
@@ -148,13 +150,21 @@ def build_project_menu(*, family_login, project_name, login_account,
     approved_review_source = (family12_approved_target_source
                               if family12_approved_target_source is not None
                               else None)
+    def run_original_framework(source):
+        w5 = ROOT.parent / "W5"
+        if str(w5) not in sys.path:
+            sys.path.insert(0, str(w5))
+        engine = _load(w5 / "c7_engine.py", "family_w8_review_c7")
+        return engine.run_c7_engine(ROOT.parents[2], source)
+
     handlers["holdings_review"] = review.entry_handler(
         public_entry, login_account=login_account,
         official_file_id=official_drive_file_id,
         downloaded_file_id=family12_downloaded_file_id,
         approved_target_source=approved_review_source,
         load_module=_load, valuation_provider=family12_valuation_provider,
-        draft_dir=family12_draft_dir,
+        draft_dir=family12_draft_dir, framework_runner=run_original_framework,
+        framework_source_producer=family12_framework_source_producer,
     )
     if mutation_staging_dir is not None:
         mutations=_load(ROOT/"on_demand_mutations.py",

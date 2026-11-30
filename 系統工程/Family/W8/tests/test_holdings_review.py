@@ -1,4 +1,5 @@
 """Menu 12 first-screen contract, through the authenticated project menu."""
+from decimal import Decimal
 from hashlib import sha256
 import sqlite3
 
@@ -132,7 +133,8 @@ def test_t08_multicurrency_requires_same_round_evidence(member_db, missing):
         assert stock["value_difference"] == "-3800.00000000"
 
 
-def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file", valuation=None):
+def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file", valuation=None,
+               framework_producer=None):
     login = FakeFamilyLogin("AR", client_id)
     menu = M.build_project_menu(
         family_login=login, project_name="Arthur", family_alias="Arthur",
@@ -140,6 +142,7 @@ def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file", valua
         verified_drive_sha256=sha256(db.read_bytes()).hexdigest(),
         official_drive_file_id=file_id, family12_downloaded_file_id=file_id,
         family12_draft_dir=draft_dir, family12_valuation_provider=valuation,
+        family12_framework_source_producer=framework_producer,
     )
     assert menu.select(12)["status"] == "LOGIN_REQUIRED"
     return menu, menu.login("synthetic-secret")
@@ -639,3 +642,135 @@ def test_t21_direction_only_saves_missing_evidence_without_adoption(member_db, t
             (draft["review_id"], suggestion["suggestion_version"]),
         ).fetchone()
     assert record == (suggestion["content_fingerprint"],)
+
+
+def framework_case():
+    import json
+    from pathlib import Path
+
+    fixture = Path(__file__).resolve().parents[2] / "W5/tests/fixtures/c7"
+    def read(pattern):
+        path, = fixture.glob(pattern)
+        return json.loads(path.read_text().replace("qa-client", CLIENT))
+
+    canonical = read("*CANONICAL_INPUT*")
+    work6 = read("*WORK6_SOURCE*")
+    # Synthetic holdings in member_db are worth 8,000 TWD at the same timestamp.
+    capital = canonical["capital_context"]["total_investment_amount"]
+    basis = {"amount": 8000, "currency": "TWD", "as_of": DATE}
+    capital.update(basis)
+    work6["drift_snapshot"]["denominator"].update(basis)
+    work6["final_target"]["snapshot"]["denominator"].update(basis)
+    canonical["v70_asset_framework"]["source_reference_ids"].append("SRC_CLIENT")
+    canonical["source_references"][0]["source_reference"] = "confirmed-requirement-fixture"
+    return {"canonical_input": canonical, "work6_result": work6,
+            "funding_context": read("*FUNDING_CONTEXT*"), "evaluated_at": DATE}
+
+
+def start_framework_round(member_db, tmp_path, change):
+    inputs = {}
+    folder = tmp_path / "framework"
+    folder.mkdir(mode=0o700)
+    def evidence(snapshot):
+        return round_evidence(snapshot, **inputs)
+
+    menu, opened = draft_menu(member_db, folder, valuation=evidence)
+    draft = opened["result"]["draft"]
+    second = menu.select(12, payload=answer(draft, change))["result"]["draft"]
+    final = menu.select(12, payload=answer(second, "保留債券權重"))["result"]["draft"]
+    binding = {"review_id": final["review_id"], "revision": final["revision"],
+               "target_fingerprint": final["original_target"]["fingerprint"]}
+    inputs["suggestion_intent"] = {**binding, "mode": "KEEP", "source_reference": "prior-intent"}
+    inputs["framework_recheck"] = {
+        **binding, "framework_run_id": "qa-run-3", "change_types": [change],
+        "source_reference": "confirmed-requirement-fixture", "c7_source": framework_case(),
+    }
+    return menu, folder, evidence, inputs, final
+
+
+@pytest.mark.parametrize("change", ["investment_horizon", "withdrawal", "risk_tolerance"])
+def test_t22_original_engine_rejoins_same_round(member_db, tmp_path, change):
+    before = sha256(member_db.read_bytes()).hexdigest()
+    menu, folder, _, inputs, draft = start_framework_round(member_db, tmp_path, change)
+    result = menu.select(12)["result"]
+    completed = result["framework_recheck"]
+    assert completed["status"] == "RECHECKED", completed
+    assert completed["work7_snapshot_id"] and len(completed["result_fingerprint"]) == 64
+    assert completed["integrated_asset_framework"]["value_state"] == "KNOWN"
+    basis = completed["account_valuation"]
+    assert Decimal(basis["total"]) == 8000
+    assert basis["currency"] == "TWD" and basis["as_of_utc"] == DATE
+    assert completed["change_types"] == [change] and completed["review_id"] == draft["review_id"]
+    assert result["draft"] == draft and result["target"]["version"] == 4
+    assert result["suggestion"]["kind"] == "DIRECTION_ONLY"  # Prior intent was for the old inputs.
+    inputs["suggestion_intent"]["framework_result_fingerprint"] = completed["result_fingerprint"]
+    fresh = menu.select(12)["result"]
+    assert fresh["suggestion"]["kind"] == "KEEP_TARGET"
+    assert fresh["suggestion"]["framework_recheck"] == completed
+    assert menu.select(12)["result"]["suggestion"] == fresh["suggestion"]
+    _, reopened = draft_menu(member_db, folder)
+    assert reopened["result"]["framework_recheck"] == completed
+    assert reopened["result"]["draft"] == draft
+    assert sha256(member_db.read_bytes()).hexdigest() == before
+
+
+@pytest.mark.parametrize("problem", ["missing", "amount", "owner", "requirement", "engine", "stale_round"])
+def test_t22_pending_rejects_unbound_or_incomplete_recheck(member_db, tmp_path, problem):
+    menu, folder, evidence, inputs, draft = start_framework_round(member_db, tmp_path, "withdrawal")
+    notice = inputs["framework_recheck"]
+    source = notice["c7_source"]
+    if problem == "missing":
+        notice.pop("c7_source")
+    elif problem == "amount":
+        source["canonical_input"]["capital_context"]["total_investment_amount"]["amount"] = 4_000_000
+    elif problem == "owner":
+        source["canonical_input"]["identity"]["client_id"] = "another-client"
+    elif problem == "requirement":
+        notice["source_reference"] = "unbound-requirement"
+    elif problem == "engine":
+        source["canonical_input"]["v70_asset_framework"]["freshness"] = "STALE"
+    else:
+        notice["review_id"] = "different-review"
+
+    result = menu.select(12)["result"]
+    assert result["draft"] == draft
+    if problem == "stale_round":
+        assert "framework_recheck" not in result
+        assert result["suggestion"]["kind"] == "KEEP_TARGET"
+    else:
+        recheck = result["framework_recheck"]
+        assert recheck["status"] == "PENDING" and recheck["missing"]
+        assert "result_fingerprint" not in recheck
+        assert result["suggestion"]["kind"] == "DIRECTION_ONLY"
+        _, reopened = draft_menu(member_db, folder)
+        assert reopened["result"]["framework_recheck"] == recheck
+
+        notice.update(c7_source=framework_case(), source_reference="confirmed-requirement-fixture")
+        _, repaired = draft_menu(member_db, folder, valuation=evidence)
+        assert repaired["result"]["framework_recheck"]["status"] == "RECHECKED"
+        assert repaired["result"]["draft"] == draft
+
+
+def test_t22_trusted_executor_receives_same_round_inputs(member_db, tmp_path):
+    folder = tmp_path / "framework"
+    folder.mkdir(mode=0o700)
+    seen = []
+
+    def produce(snapshot, draft, valuation):
+        assert snapshot["client_id"] == CLIENT
+        assert Decimal(valuation["total"]) == 8000
+        seen.append(draft["review_id"])
+        return {
+            "review_id": draft["review_id"], "revision": draft["revision"],
+            "target_fingerprint": draft["original_target"]["fingerprint"],
+            "framework_run_id": "qa-run-3", "change_types": ["withdrawal"],
+            "source_reference": "confirmed-requirement-fixture", "c7_source": framework_case(),
+        }
+
+    menu, opened = draft_menu(member_db, folder, valuation=round_evidence, framework_producer=produce)
+    draft = opened["result"]["draft"]
+    second = menu.select(12, payload=answer(draft, "提前一年開始提領"))["result"]["draft"]
+    result = menu.select(12, payload=answer(second, "保留原債券比例"))["result"]
+    assert seen == [draft["review_id"]]
+    assert result["framework_recheck"]["status"] == "RECHECKED"
+    assert result["draft"]["review_id"] == draft["review_id"]

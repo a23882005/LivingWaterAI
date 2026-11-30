@@ -113,7 +113,7 @@ def _document_target(source, client_id, as_of, load_module):
 
 def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
                   approved_target_source, load_module, valuation_provider=None,
-                  draft_dir=None):
+                  draft_dir=None, framework_runner=None, framework_source_producer=None):
     """Bind to trusted source parameters. The chat payload cannot choose a file."""
     target_key = TARGET_KEYS[login_account]
 
@@ -166,8 +166,34 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
                 pass
         overview = _overview(snapshot, selection, as_of, valuation)
         evidence = _review_evidence(snapshot, valuation, as_of)
+        if (framework_source_producer is not None and draft
+                and draft["stage"] == "READY_FOR_REVIEW" and not draft["target_changed"]):
+            # The trusted executor maps the member's answers to confirmed changes
+            # and supplies the newly reviewed V70 and Work6 inputs, if available.
+            try:
+                notice = framework_source_producer(snapshot, draft, overview["valuation"])
+            except (OSError, RuntimeError, ValueError):
+                notice = None
+            if notice is not None:
+                evidence = {**evidence, "framework_recheck": notice}
+        try:
+            recheck = _framework_recheck(draft_dir, snapshot, login_account, official_file_id,
+                                         draft, evidence, overview["valuation"], as_of, framework_runner)
+        except (OSError, TypeError, ValueError, sqlite3.Error):
+            return {"status": "REVIEW_DRAFT_UNAVAILABLE",
+                    "text": "目前無法保存資產框架重核，請稍後重新開啟選單 12。"}
         intent = _suggestion_intent(evidence, draft, selection)
         issue = None
+        if recheck:
+            fingerprint = recheck.get("result_fingerprint")
+            if not fingerprint or not intent or intent.get("framework_result_fingerprint") != fingerprint:
+                intent = None
+            candidate = evidence.get("adjusted_allocation")
+            if (not fingerprint or not isinstance(candidate, dict)
+                    or candidate.get("framework_result_fingerprint") != fingerprint):
+                evidence = {k: v for k, v in evidence.items() if k != "adjusted_allocation"}
+            issue = recheck.get("missing") or "請依重核結果核對本輪調整與保留事項。"
+
         if intent and intent["mode"] == "SINGLE_CHANGE":
             candidate = _single_change(selection, intent)
             evidence = {**evidence, "adjusted_allocation": candidate}
@@ -176,6 +202,8 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
         checks = _holdings_checks(snapshot, selection, overview, evidence, as_of, draft)
         suggestion = _suggestion(snapshot, overview, checks, evidence, intent, issue, draft)
         if suggestion is not None:
+            if recheck:
+                suggestion["framework_recheck"] = recheck
             try:
                 suggestion = _remember_suggestion(draft_dir, snapshot, login_account, official_file_id,
                                                   draft, suggestion)
@@ -189,6 +217,11 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
         if suggestion is not None:
             result["suggestion"] = suggestion
             result["text"] += "\n\n" + _render_suggestion(suggestion)
+        if recheck:
+            result["framework_recheck"] = recheck
+            result["text"] += "\n\n" + (
+                "已沿原資產框架重核，接回這一輪健檢。" if recheck["status"] == "RECHECKED"
+                else recheck["missing"])
         if draft is not None:
             result["draft"] = draft
             result["text"] += "\n\n" + _render_draft(draft)
@@ -1275,6 +1308,105 @@ def _render_whole_checks(checks, suggestion):
     if whole["status"] in messages:
         text.append("- " + messages[whole["status"]])
     return text
+
+
+FRAMEWORK_CHANGES = {"investment_horizon", "withdrawal", "risk_tolerance"}
+
+
+def _run_framework_recheck(source, notice, snapshot, valuation, as_of, runner):
+    if not isinstance(source, dict) or runner is None:
+        return {"missing": "請補齊本輪重核所需的原資產框架資料。"}
+    if valuation["status"] != "VERIFIED":
+        return {"missing": "請先核對本輪證券帳戶的實際持倉與現金估值。"}
+    try:
+        canonical = source["canonical_input"]
+        work6 = source["work6_result"]
+        identity = canonical["identity"]
+        capital = canonical["capital_context"]["total_investment_amount"]
+        drift = work6["drift_snapshot"]["denominator"]
+        as_at = _date(valuation["as_of_utc"])
+        requirement_ref = notice["source_reference"]
+        v70_refs = canonical["v70_asset_framework"]["source_reference_ids"]
+        if (identity["client_id"] != snapshot["client_id"]
+                or work6["identity"] != identity
+                or identity["run_id"] != notice["framework_run_id"]
+                or not as_at <= _date(source["evaluated_at"]) <= as_of
+                or not any(ref["source_id"] in v70_refs and ref["source_reference"] == requirement_ref
+                           for ref in canonical["source_references"])):
+            return {"missing": "請核對原資產框架的戶別、重核批次及本人需求來源。"}
+        for amount in (capital, drift):
+            if (amount["value_state"] != "KNOWN"
+                    or _decimal(amount["amount"]) != _decimal(valuation["total"])
+                    or amount["currency"] != valuation["currency"]
+                    or _date(amount["as_of"]) != as_at):
+                return {"missing": "請以本輪已核對的證券帳戶實際資產重算原資產框架。"}
+        output = runner(source)["result"]
+        if (output["status"] == "READY_FOR_PM_GATE" and output["identity"] == identity
+                and _reference(output["work7_snapshot_id"])):
+            return {"work7_snapshot_id": output["work7_snapshot_id"],
+                    "result_fingerprint": _digest(output),
+                    "account_valuation": {key: valuation[key] for key in ("total", "currency", "as_of_utc")},
+                    "integrated_asset_framework": output["integrated_asset_framework"]}
+    except (OSError, RuntimeError, ImportError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return {"missing": "請核對原資產框架的輸入與結果，重核完成後接續本輪。"}
+
+
+def _framework_recheck(folder, snapshot, account, file_id, draft, evidence, valuation, as_of, runner):
+    """Keep the current round's recheck when its trusted producer is temporarily absent."""
+    if not draft or draft["stage"] != "READY_FOR_REVIEW":
+        return None
+    notice = evidence.get("framework_recheck")
+    review_id, revision = draft["review_id"], draft["revision"]
+    fingerprint = draft["original_target"]["fingerprint"]
+    current_notice = (isinstance(notice, dict) and notice.get("review_id") == review_id
+                      and notice.get("revision") == revision
+                      and notice.get("target_fingerprint") == fingerprint)
+    path, owner = _draft_location(folder, snapshot["client_id"], account, file_id)
+    with closing(sqlite3.connect(path, timeout=15)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""CREATE TABLE IF NOT EXISTS framework_rechecks (
+            owner TEXT NOT NULL, review_id TEXT NOT NULL, revision INTEGER NOT NULL,
+            snapshot_sha256 TEXT NOT NULL, content TEXT NOT NULL,
+            PRIMARY KEY (owner, review_id, revision))""")
+        key = (owner, review_id, revision)
+        saved = db.execute("""SELECT snapshot_sha256, content FROM framework_rechecks
+                             WHERE owner=? AND review_id=? AND revision=?""", key).fetchone()
+        if not current_notice and not saved:
+            return None
+        same_snapshot = saved and saved[0] == snapshot["source_sha256"]
+        previous = json.loads(saved[1]) if saved else {}
+        prior_valuation = previous.get("account_valuation")
+        new_valuation = (prior_valuation and valuation["status"] == "VERIFIED"
+                         and any(valuation[key] != value for key, value in prior_valuation.items()))
+        if not current_notice and same_snapshot and not draft["target_changed"] and not new_valuation:
+            return previous
+
+        result = {"status": "PENDING", "review_id": review_id, "draft_revision": revision,
+                  "change_types": previous.get("change_types", []),
+                  "missing": "請按目前帳本及目標版本重新核對本輪資產框架資料。"}
+        if current_notice and not draft["target_changed"]:
+            changes = notice.get("change_types")
+            if (isinstance(changes, list) and changes
+                    and all(isinstance(change, str) and change in FRAMEWORK_CHANGES for change in changes)
+                    and _reference(notice.get("source_reference"))
+                    and _reference(notice.get("framework_run_id"))):
+                source = notice.get("c7_source")
+                change_types = sorted(set(changes))
+                bound_input = [notice["source_reference"], notice["framework_run_id"], change_types]
+                input_fingerprint = _digest([bound_input, source, valuation])
+                if (same_snapshot and previous["status"] == "RECHECKED"
+                        and previous["input_fingerprint"] == input_fingerprint):
+                    return previous
+                outcome = _run_framework_recheck(source, notice, snapshot, valuation, as_of, runner)
+                result = {"status": "PENDING" if "missing" in outcome else "RECHECKED",
+                          "review_id": review_id, "draft_revision": revision,
+                          "change_types": change_types, "input_fingerprint": input_fingerprint,
+                          **outcome}
+
+        db.execute("INSERT OR REPLACE INTO framework_rechecks VALUES (?, ?, ?, ?, ?)",
+                   (*key, snapshot["source_sha256"], _canonical(result)))
+        return result
 
 
 def _suggestion_intent(evidence, draft, target):

@@ -337,3 +337,104 @@ def test_t12_combines_different_accounts_once_and_keeps_trace(member_db, with_va
     else:
         assert check["largest"] == [] and item["portfolio_percent"] is None
         assert "匯率" in check["question"]
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_t13_reports_known_overlap_and_unknown_etf_coverage(member_db, available):
+    with sqlite3.connect(member_db) as db:
+        for key in ("FUND2", "FUND3"):
+            db.execute("INSERT INTO portfolio_instrument VALUES (?,?,?,?,'USD','ETF')",
+                       (CLIENT, key, key, key))
+            db.execute("INSERT INTO portfolio_position VALUES (?,'US',?,'2',?,'帳本-US')",
+                       (CLIENT, key, DATE))
+
+    def evidence(snapshot):
+        result = round_evidence(snapshot, etf_holdings={
+            "EXTRA": {"holdings_date": "2026-11-25", "source_reference": "issuer-a",
+                      "weights": {"ABC": "0.20", "DEF": "0.50"}},
+            "FUND2": {"holdings_date": "2026-11-26", "source_reference": "issuer-b",
+                      "weights": {"ABC": "0.40", "QRS": "0.60"}},
+            "FUND3": {"holdings_date": "2999-01-01", "source_reference": "invalid",
+                      "weights": {"ABC": "1"}},
+        })
+        result["prices"]["FUND2"] = {"amount": "25", "currency": "USD"}
+        if available:
+            result["prices"]["FUND3"] = {"amount": "5", "currency": "USD"}
+        return result
+
+    result = entry(member_db, evidence)
+    check = result["checks"]["overlap"]
+    assert check["status"] == "PARTIAL"
+    overlap, = check["items"]
+    assert overlap["constituent"] == "ABC"
+    assert overlap["known_portfolio_percent"] == ("12.24" if available else None)
+    assert [row["holdings_date"] for row in overlap["funds"]] == ["2026-11-25", "2026-11-26"]
+    assert [row["status"] for row in check["funds"]] == ["PARTIAL", "KNOWN" if available else "PARTIAL", "PENDING"]
+    assert "FUND3 的成分持股資料待核對" in result["text"]
+
+
+def test_t14_document_roles_keep_one_physical_valuation():
+    check = M._load(M.ROOT / "holdings_review.py", "work08_test_review")
+    target = {
+        "source": "DOCUMENT", "source_reference": "核准文件",
+        "document_role_reasons": {"SGOV_BOND": "正式債券桶", "SGOV_DRY": "短期停泊"},
+        "lines": [{"instrument_key": "SGOV_BOND", "ticker": "SGOV", "label": "債券用途",
+                   "asset_type": "債券ETF", "currency": "USD", "weight_units": 32200},
+                  {"instrument_key": "SGOV_DRY", "ticker": "SGOV", "label": "機動現金用途",
+                   "asset_type": "cash", "currency": "USD", "weight_units": 100000}],
+    }
+    book = {"registered-sgov": {"ticker": "SGOV"}}
+    positions = [{"instrument_key": "registered-sgov", "status": "HELD"}]
+    comparison = check._comparison(target, book, positions, [])
+    assert len(comparison) == 1 and comparison[0]["current"] == positions
+    comparison[0]["current_value"] = "100"
+    result = check._role_check(target, comparison, {"currency": "USD", "as_of_utc": DATE}, {})
+    row, = result["items"]
+    assert row["label"] == "SGOV" and row["current_value"] == "100"
+    assert row["status"] == "KNOWN"
+    assert [r["reason"] for r in row["roles"]] == ["正式債券桶", "短期停泊"]
+    assert [r["target_weight_units"] for r in row["roles"]] == [32200, 100000]
+    assert all("current_value" not in role for role in row["roles"])
+
+
+def test_t14_unverified_role_is_marked_pending(member_db):
+    result = entry(member_db, lambda s: round_evidence(s, position_roles={
+        "STOCK": {"role": "長期股票", "reason": "符合核准用途", "source_reference": "用途原件"},
+        "BOND": {"role": "穩定", "reason": "未提供來源"},
+        "EXTRA": {"role": "衛星", "reason": "核准的持倉用途", "source_reference": "角色原件"},
+    }))
+    roles = result["checks"]["roles"]["items"]
+    held = next(row for row in roles if row["label"] == "EX")
+    assert held["roles"][0]["target_weight_units"] is None and held["status"] == "KNOWN"
+    assert any(row["status"] == "KNOWN" and row["roles"][0]["source_reference"] == "用途原件" for row in roles)
+    assert any(row["status"] == "PENDING" and row["roles"][0]["reason"] is None for row in roles)
+
+
+@pytest.mark.parametrize("missing", [None, "gap", "window", "external_flow", "invalid_return"])
+def test_t15_requires_exact_eligible_period_and_cash_flow_adjusted_data(member_db, missing):
+    def evidence(snapshot):
+        observed = ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"]
+        daily = dict(zip(observed, ["0", "0.20", "-0.25", "0.05"], strict=True))
+        if missing == "gap":
+            daily.pop(observed[2])
+        elif missing == "invalid_return":
+            daily[observed[2]] = "-1"
+        return round_evidence(snapshot, portfolio_risk_series={
+            "start_date": observed[0], "end_date": observed[-1] if missing != "window" else "2026-11-27",
+            "currency": "TWD", "source_reference": "隔離測試報酬資料",
+            "basis": "CASH_FLOW_ADJUSTED" if missing != "external_flow" else "RAW_BALANCE",
+            "expected_dates": observed, "daily_returns": daily,
+        })
+
+    result = entry(member_db, evidence)
+    risk = result["checks"]["portfolio_risk"]
+    assert risk["source_reference"] == "隔離測試報酬資料"
+    if missing is None:
+        assert risk["status"] == "KNOWN" and risk["drawdown_percent"] == "-25.00"
+        assert risk["daily_volatility_percent"] == "18.71" and risk["observations"] == 4
+        assert "2026-11-23 至 2026-11-26" in result["text"]
+        assert "每日波動 18.71%" in result["text"]
+    else:
+        assert risk["status"] == "PENDING"
+        assert risk["drawdown_percent"] is None and risk["daily_volatility_percent"] is None
+        assert "待核對" in result["text"]

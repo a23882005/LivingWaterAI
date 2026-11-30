@@ -1,13 +1,14 @@
 """Select the verified target at the authenticated menu 12 entry."""
 from contextlib import closing
-from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from datetime import date, datetime, timezone
+from decimal import Decimal, DecimalException, InvalidOperation
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import sqlite3
 from stat import S_ISREG
+from statistics import stdev
 from uuid import uuid4
 
 
@@ -90,6 +91,10 @@ def _document_target(source, client_id, as_of, load_module):
         "target_hash": pack["target"]["target_hash"],
         "rows": len(lines),
         "role_bindings": role_bindings,
+        "document_role_reasons": {
+            role["instrument_id"]: row["original_document_row"].strip().rstrip("|").rsplit("|", 1)[-1].strip()
+            for role, row in zip(role_bindings, lines, strict=True)
+        },
         "confirmed_at_utc": payload["confirmation_evidence"]["original_confirmed_at"],
         "effective_at_utc": payload["confirmation_evidence"]["confirmed_at"],
         "source_reference": pack["trusted_approved_target_source"]["source_reference"],
@@ -773,6 +778,9 @@ def _holdings_checks(snapshot, target, overview, source, as_of):
         "holdings": _position_check(positions, evidence, as_of),
         "gap": _gap_check(overview["comparison"], valuation, evidence, target),
         "concentration": _concentration(positions, valuation),
+        "overlap": _etf_overlap(positions, valuation, evidence, as_of.date()),
+        "roles": _role_check(target, overview["comparison"], valuation, evidence),
+        "portfolio_risk": _risk_check(evidence, as_of.date()),
     }
     labels = {row["account_key"]: row["label"] for row in overview["accounts"]}
     for row in checks["holdings"]["items"]:
@@ -819,4 +827,217 @@ def _render_checks(checks):
                 text.append(f"  - {_cell(item['label'])} 合計 {_cell(item['quantity'])} 股（{account_shares}）。")
     if concentration["question"]:
         text.append("- 集中度：" + concentration["question"])
-    return "\n".join(text)
+    return "\n".join(text + _render_risk_checks(checks))
+
+
+def _day(value):
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _reference(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _validated_components(record, cutoff):
+    if not isinstance(record, dict) or not _reference(record.get("source_reference")):
+        return None
+    observed = _day(record.get("holdings_date"))
+    weights = record.get("weights")
+    if observed is None or observed > cutoff or not isinstance(weights, dict) or not weights:
+        return None
+    parsed = {key: _decimal(value) for key, value in weights.items()}
+    if (any(not _reference(key) or value is None or not 0 < value <= 1
+            for key, value in parsed.items()) or sum(parsed.values()) > 1):
+        return None
+    return parsed
+
+
+def _etf_overlap(positions, valuation, evidence, cutoff):
+    """Use issuer holdings keyed by canonical constituent identity."""
+    funds = {}
+    for row in positions:
+        if row["asset_type"] not in ("ETF", "股票ETF", "債券ETF"):
+            continue
+        funds.setdefault(row["instrument_key"], []).append(row)
+    payload = evidence.get("etf_holdings")
+    payload = payload if isinstance(payload, dict) else {}
+    total = _decimal(valuation.get("total"))
+    coverage, combined = [], {}
+    for key, rows in sorted(funds.items()):
+        label = rows[0]["ticker"] or rows[0]["label"] or key
+        record = payload.get(key)
+        weights = _validated_components(record, cutoff)
+        fund_values = [_decimal(row.get("market_value_base")) for row in rows]
+        comparable = (total is not None and total > 0
+                      and all(value is not None and value >= 0 for value in fund_values))
+        amount = sum(fund_values) if comparable else None
+        coverage.append({
+            "instrument_key": key, "label": label,
+            "holdings_date": record["holdings_date"] if weights else None,
+            "source_reference": record["source_reference"] if weights else None,
+            "reported_weight_percent": str(_percent_of(sum(weights.values()), 1)) if weights else None,
+            "status": ("PENDING" if weights is None else
+                       "PARTIAL" if sum(weights.values()) < 1 or amount is None else "KNOWN"),
+        })
+        if weights is None:
+            continue
+        for component, weight in weights.items():
+            item = combined.setdefault(component, [])
+            item.append({
+                "instrument_key": key, "fund": label,
+                "holdings_date": record["holdings_date"], "source_reference": record["source_reference"],
+                "fund_weight_percent": str(_percent_of(weight, 1)),
+                "value": amount * weight if amount is not None else None,
+            })
+
+    overlaps = []
+    for component, entries in sorted(combined.items()):
+        if len(entries) < 2:
+            continue
+        known_values = [entry["value"] for entry in entries if entry["value"] is not None]
+        overlaps.append({
+            "constituent": component, "funds": [
+                {**entry, "value": str(entry["value"]) if entry["value"] is not None else None}
+                for entry in entries
+            ],
+            "known_portfolio_percent": str(_percent_of(sum(known_values), total)) if known_values else None,
+        })
+    status = ("NOT_APPLICABLE" if not funds else "PENDING" if not combined else
+              "PARTIAL" if any(row["status"] != "KNOWN" for row in coverage) else "KNOWN")
+    return {"status": status, "basis": "整戶（含現金）的已知 ETF 成分曝險",
+            "valuation_as_of_utc": valuation.get("as_of_utc"), "funds": coverage, "items": overlaps}
+
+
+def _role_check(target, comparison, valuation, evidence):
+    registered = evidence.get("position_roles")
+    registered = registered if isinstance(registered, dict) else {}
+    document_reasons = target.get("document_role_reasons", {})
+    items = []
+    for group in comparison:
+        roles = []
+        role_lines = group["roles"]
+        if not role_lines and group["kind"] == "HOLDING":
+            role_lines = [{"instrument_key": group["key"], "label": group["label"], "weight_units": None}]
+        for line in role_lines:
+            key = line["instrument_key"]
+            reason = document_reasons.get(key)
+            if reason and target.get("source_reference"):
+                role = {"role": line["label"], "reason": reason, "source_reference": target["source_reference"]}
+            else:
+                role = registered.get(key)
+            complete = isinstance(role, dict) and all(
+                _reference(role.get(field)) for field in ("role", "reason", "source_reference"))
+            roles.append({
+                "role": role["role"] if complete else line["label"] or key,
+                "reason": role["reason"] if complete else None,
+                "source_reference": role["source_reference"] if complete else None,
+                "target_weight_units": line["weight_units"],
+            })
+        if not roles:
+            continue
+        items.append({
+            "label": group["ticker"] or group["label"] or group["key"], "roles": roles,
+            "status": "KNOWN" if all(role["reason"] for role in roles) else "PENDING",
+            "current_value": group.get("current_value"), "currency": valuation.get("currency"),
+            "as_of_utc": valuation.get("as_of_utc"),
+        })
+    return {"items": items}
+
+
+def _risk_check(evidence, cutoff):
+    series = evidence.get("portfolio_risk_series")
+    series = series if isinstance(series, dict) else {}
+    start, end = _day(series.get("start_date")), _day(series.get("end_date"))
+    expected, daily = series.get("expected_dates"), series.get("daily_returns")
+    currency = series.get("currency")
+    result = {"status": "PENDING", "start_date": start.isoformat() if start else None,
+              "end_date": end.isoformat() if end else None, "currency": currency,
+              "source_reference": series.get("source_reference"), "observations": 0,
+              "drawdown_percent": None, "daily_volatility_percent": None}
+    if (start is None or end is None or not start < end <= cutoff
+            or not _reference(series.get("source_reference"))
+            or not isinstance(currency, str) or len(currency) != 3 or not currency.isupper()
+            or not currency.isascii() or not currency.isalpha()
+            or series.get("basis") != "CASH_FLOW_ADJUSTED"
+            or not isinstance(expected, list) or not isinstance(daily, dict)):
+        return {**result, "reason": "缺核准期間、交易日、基準幣別或扣除外部資金流的每日報酬。"}
+    dates = [_day(day) for day in expected]
+    if (len(dates) < 2 or any(day is None for day in dates)
+            or dates != sorted(set(dates)) or dates[0] != start or dates[-1] != end):
+        return {**result, "reason": "交易日或有效觀測期間不足。"}
+    result["observations"] = len(set(expected) & daily.keys())
+    if set(expected) != daily.keys():
+        return {**result, "reason": "實際日報酬和核准交易日不一致，無法計算完整期間。"}
+    returns = [_decimal(daily[day]) for day in expected]
+    if any(value is None or value <= -1 for value in returns):
+        return {**result, "reason": "有無法驗證的日報酬。"}
+
+    # Consistent with W12's running-peak drawdown. Start at unit wealth so
+    # a loss on the first return is included. Report daily sample volatility.
+    wealth = peak = Decimal(1)
+    drawdown = Decimal(0)
+    try:
+        for value in returns:
+            wealth *= 1 + value
+            if wealth <= 0:
+                raise ValueError("UNREPRESENTABLE_WEALTH")
+            peak = max(wealth, peak)
+            drawdown = min(drawdown, wealth / peak - 1)
+        return {**result, "status": "KNOWN", "reason": None,
+                "drawdown_percent": str(_percent_of(drawdown, 1)),
+                "daily_volatility_percent": str(_percent_of(stdev(returns), 1))}
+    except (DecimalException, ValueError, OverflowError):
+        return {**result, "reason": "報酬數值超出可核算範圍。"}
+
+
+def _render_risk_checks(checks):
+    overlap, roles, risk = (checks[key] for key in ("overlap", "roles", "portfolio_risk"))
+    text = ["", "#### 重疊曝險、標的角色與組合風險"]
+    if overlap["status"] == "NOT_APPLICABLE":
+        text.append("- 重疊曝險：目前持倉無 ETF。")
+    for item in overlap["items"]:
+        references = "、".join(
+            f"{_cell(row['fund'])}（{_cell(row['holdings_date'])}，{_cell(row['source_reference'])}）"
+            for row in item["funds"]
+        )
+        percent = item["known_portfolio_percent"]
+        known = f"已知整戶曝險 {percent}%" if percent is not None else "整戶曝險待核對"
+        text.append(f"- {_cell(item['constituent'])} 由 {references} 重疊持有，{known}。")
+    for fund in overlap["funds"]:
+        if fund["status"] == "PENDING":
+            text.append(f"- {_cell(fund['label'])} 的成分持股資料待核對。")
+        elif fund["status"] == "PARTIAL":
+            text.append(f"- {_cell(fund['label'])} 已核成分覆蓋 {fund['reported_weight_percent']}%"
+                        f"（{_cell(fund['holdings_date'])}，{_cell(fund['source_reference'])}），其餘成分或整戶估值待核對。")
+    if overlap["status"] == "KNOWN" and not overlap["items"]:
+        text.append("- 已核成分未見多檔 ETF 持有同一成分。")
+    for item in roles["items"]:
+        known = [role for role in item["roles"] if role["reason"]]
+        if known:
+            descriptions = []
+            for role in known:
+                weight = role["target_weight_units"]
+                scope = f"（目標 {_percent(weight)}）" if weight is not None else "（現有持倉）"
+                descriptions.append(f"{_cell(role['role'])}{scope}｜"
+                                    f"{_cell(role['reason'])}（{_cell(role['source_reference'])}）")
+            summary = "、".join(descriptions)
+            current = item["current_value"]
+            shown = "實際估值待核對" if current is None else f"實際估值 {_cell(item['currency'])} {_cell(current)}"
+            text.append(f"- {_cell(item['label'])} 的角色為 {summary}。{shown}。")
+    pending_roles = sum(item["status"] == "PENDING" for item in roles["items"])
+    if pending_roles:
+        text.append(f"- 另有 {pending_roles} 組標的用途待核對。")
+    if risk["status"] == "KNOWN":
+        text.append(f"- 組合風險（{risk['start_date']} 至 {risk['end_date']}，"
+                    f"{risk['currency']}，{risk['observations']} 個交易日，{_cell(risk['source_reference'])}）："
+                    f"最大回撤 {risk['drawdown_percent']}%，每日波動 {risk['daily_volatility_percent']}%。")
+    else:
+        period = (f"（{risk['start_date']} 至 {risk['end_date']}）"
+                  if risk["start_date"] and risk["end_date"] else "")
+        text.append(f"- 組合風險{period}待核對。{risk['reason']}")
+    return text

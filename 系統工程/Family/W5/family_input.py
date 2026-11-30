@@ -57,6 +57,19 @@ def read_snapshot(db_path, *, expected_client_id):
             else:
                 rows = conn.execute('SELECT * FROM ' + table)
             payload[table] = sorted((dict(r) for r in rows), key=lambda r: json.dumps(r, sort_keys=True))
+        review_records = {}
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='holdings_review_record'").fetchone():
+            rows = conn.execute("""SELECT client_id, review_id, operation_id, receipt_id,
+                saved_at_utc, record_json FROM holdings_review_record""")
+            for row in rows:
+                if row['client_id'] != expected_client_id:
+                    raise InputError('CROSS_CLIENT_ROWS:holdings_review_record')
+                record = json.loads(row['record_json'])
+                if record['review_id'] != row['review_id'] or row['review_id'] in review_records:
+                    raise InputError('INVALID_HOLDINGS_REVIEW_RECORD')
+                review_records[row['review_id']] = {key: row[key] for key in (
+                    'review_id', 'operation_id', 'receipt_id', 'saved_at_utc',
+                )} | {'record': record}
         conn.rollback()
     if hashlib.sha256(path.read_bytes()).hexdigest() != before:
         raise InputError('SNAPSHOT_CHANGED_DURING_READ')
@@ -65,4 +78,5 @@ def read_snapshot(db_path, *, expected_client_id):
     return {'schema_version': 'Family.W5.W1Snapshot.v1', 'client_id': expected_client_id,
             'source_sha256': before, 'data_provenance': 'SOURCE_BACKED',
             'identity': identities[0], 'tables': payload, 'payload_digest': digest(payload),
+            'holdings_reviews': review_records,
             'trade_authorization': 'NONE', 'trade_action': 'NO_TRADE'}

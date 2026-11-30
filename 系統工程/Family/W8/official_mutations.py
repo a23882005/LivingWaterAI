@@ -413,7 +413,40 @@ def record_event(db,client,data):
             "post_trade_sync":synced,"trade_authorization":"NONE"}
 
 
-WRITERS={"adjust_target":target,"new_funding":funding,"update_profile":profile,
+def save_holdings_review(db, client, record):
+    review_id = require_text(record.get("review_id"), "REVIEW_ID", 32)
+    file_id = require_text(record.get("file_id"), "OFFICIAL_FILE_ID")
+    if (not re.fullmatch(r"[0-9a-f]{32}", review_id)
+            or record.get("adoption_status") != "NOT_ADOPTED"
+            or record.get("suggestion", {}).get("review_id") != review_id
+            or record.get("suggestion", {}).get("adoption_status") != "NOT_ADOPTED"):
+        raise ValueError("INVALID_HOLDINGS_REVIEW_RECORD")
+    scope = json.dumps([client, file_id, review_id], ensure_ascii=False, separators=(",", ":"))
+    operation_id = sha256(("holdings-review:" + scope).encode()).hexdigest()
+    receipt_id = sha256(("holdings-review-receipt:" + scope).encode()).hexdigest()
+    db.execute("""CREATE TABLE IF NOT EXISTS holdings_review_record (
+        client_id TEXT NOT NULL, review_id TEXT NOT NULL,
+        operation_id TEXT NOT NULL UNIQUE, receipt_id TEXT NOT NULL UNIQUE,
+        saved_at_utc TEXT NOT NULL, record_json TEXT NOT NULL,
+        PRIMARY KEY (client_id, review_id))""")
+    sql = """SELECT operation_id, receipt_id, saved_at_utc, record_json FROM holdings_review_record
+             WHERE client_id=? AND review_id=?"""
+    key = (client, review_id)
+    row = db.execute(sql, key).fetchone()
+    if row is None:
+        encoded = json.dumps(record, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        row = (operation_id, receipt_id, now(), encoded)
+        db.execute("INSERT INTO holdings_review_record VALUES (?,?,?,?,?,?)", (*key, *row))
+    if row[:2] != (operation_id, receipt_id) or db.execute(sql, key).fetchall() != [row]:
+        raise ValueError("HOLDINGS_REVIEW_RECEIPT_MISMATCH")
+    return {
+        "status": "STORED", "review_id": review_id, "operation_id": row[0],
+        "receipt_id": row[1], "saved_at_utc": row[2], "adoption_status": "NOT_ADOPTED",
+        "readback_checks": [(sql, key, [row])],
+    }
+
+
+WRITERS={"save_holdings_review":save_holdings_review,"adjust_target":target,"new_funding":funding,"update_profile":profile,
          "record_event":record_event}
 
 

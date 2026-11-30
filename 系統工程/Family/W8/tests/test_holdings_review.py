@@ -134,7 +134,7 @@ def test_t08_multicurrency_requires_same_round_evidence(member_db, missing):
 
 
 def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file", valuation=None,
-               framework_producer=None):
+               framework_producer=None, staging_dir=None):
     login = FakeFamilyLogin("AR", client_id)
     menu = M.build_project_menu(
         family_login=login, project_name="Arthur", family_alias="Arthur",
@@ -142,7 +142,7 @@ def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file", valua
         verified_drive_sha256=sha256(db.read_bytes()).hexdigest(),
         official_drive_file_id=file_id, family12_downloaded_file_id=file_id,
         family12_draft_dir=draft_dir, family12_valuation_provider=valuation,
-        family12_framework_source_producer=framework_producer,
+        family12_framework_source_producer=framework_producer, mutation_staging_dir=staging_dir,
     )
     assert menu.select(12)["status"] == "LOGIN_REQUIRED"
     return menu, menu.login("synthetic-secret")
@@ -551,7 +551,7 @@ def test_t18_compares_all_three_allocations_and_rechecks_retained_weights(member
         assert ("目前 | 原目標 | 調整後" in output["text"]) == (condition == "valid")
 
 
-def completed_suggestion_round(member_db, tmp_path, proposal, *, quotes=True):
+def completed_suggestion_round(member_db, tmp_path, proposal, *, quotes=True, stage=False):
     def evidence(snapshot):
         if quotes:
             return round_evidence(snapshot, suggestion_intent=proposal)
@@ -561,7 +561,7 @@ def completed_suggestion_round(member_db, tmp_path, proposal, *, quotes=True):
 
     folder = tmp_path / "suggestion"
     folder.mkdir(mode=0o700, exist_ok=True)
-    menu, start = draft_menu(member_db, folder, valuation=evidence)
+    menu, start = draft_menu(member_db, folder, valuation=evidence, staging_dir=folder if stage else None)
     first = start["result"]["draft"]
     second = menu.select(12, payload=answer(first, "核對本輪目標"))["result"]["draft"]
     final = menu.select(12, payload=answer(second, "保留債券權重"))["result"]["draft"]
@@ -884,3 +884,109 @@ def test_t23_book_revision_alone_requires_fresh_confirmation(member_db, tmp_path
     assert changes["snapshot_changed"] and changes["previous_target"] == changes["current_target"]
     assert changes["weights"] == []
     assert refreshed.select(12, payload=confirmation["action"])["status"] == "REVIEW_PREVIEW_CONFIRMED"
+
+
+
+def stage_review_to_save(member_db, tmp_path):
+    folder = tmp_path / "review-draft"
+    folder.mkdir(mode=0o700)
+    menu, first = draft_menu(member_db, folder, staging_dir=folder)
+    draft = first["result"]["draft"]
+    save = {"action": "save_review", "review_id": draft["review_id"]}
+    assert menu.select(12, payload=save)["status"] == "REVIEW_SAVE_UNAVAILABLE"
+    second = menu.select(12, payload=answer(draft, "核對整戶配置"))["result"]["draft"]
+    completed = menu.select(12, payload=answer(second, "保留債券"))["result"]
+    assert completed["save_action"] == save
+    return menu, folder, save
+
+
+@pytest.mark.parametrize("complete_preview", [False, True])
+def test_t24_save_review_preserves_all_formal_targets(member_db, tmp_path, complete_preview):
+    from pathlib import Path
+    from shutil import copyfile
+
+    before = member_db.read_bytes()
+    if complete_preview:
+        menu, _, _, _ = completed_suggestion_round(member_db, tmp_path, {
+            "mode": "SINGLE_CHANGE", "instrument_key": "STOCK",
+            "balancing_key": "CASH_TWD", "weight_units": 550000,
+        }, stage=True)
+        preview = menu.select(12)["result"]
+        assert preview["confirmation"]["status"] == "REVIEW_CONFIRMATION_AVAILABLE"
+        save = preview["save_action"]
+    else:
+        menu, _, save = stage_review_to_save(member_db, tmp_path)
+    response = menu.select(12, payload=save)
+    assert response["status"] == "DB_WRITEBACK_REQUIRED"
+    staged = response["result"]
+    plan, record = staged["writeback_plan"], staged["business_result"]
+    bridge = M._load(M.ROOT / "on_demand_drive_io.py", "test_review_writeback")
+    writer = bridge.OnDemandWriteback(bridge.Binding("AR", CLIENT, "fixture-file", "Arthur"), lambda: "AR")
+    backup = copyfile(member_db, tmp_path / "separate_backup.db")
+    fresh = copyfile(member_db, tmp_path / "separate_fresh_read.db")
+    allowed = writer.authorize_update(plan, fresh, backup, "distinct-backup-id",
+                                      candidate_file_uri=plan["candidate"]["path"], local_upload_supported=True)
+    assert allowed["update_file_args"]["fileId"] == "fixture-file"
+    downloaded = copyfile(Path(plan["candidate"]["path"]), tmp_path / "fresh_readback.db")
+    verified = writer.verify_readback(plan, downloaded, "fixture-file", record["readback_checks"])
+    assert verified["status"] == "PERSISTED_REMOTE_VERIFIED" and verified["field_checks"] == 3
+    reader = M._load(M.ROOT.parent / "W5" / "family_input.py", "test_review_reader")
+    before_view = reader.read_snapshot(member_db, expected_client_id=CLIENT)
+    after_view = reader.read_snapshot(downloaded, expected_client_id=CLIENT)
+    assert before_view["holdings_reviews"] == {}
+    assert before_view["tables"] == after_view["tables"]
+    saved = after_view["holdings_reviews"][save["review_id"]]
+    assert saved["record"]["adoption_status"] == "NOT_ADOPTED"
+    assert saved["record"]["checked_target"]["version"] == 4
+    assert len(saved["record"]["original_target"]["lines"]) == 3
+    expected = "COMPLETE_PREVIEW" if complete_preview else "DIRECTION_ONLY"
+    assert saved["record"]["suggestion"]["kind"] == expected
+    assert saved["record"]["answers"]["retained"].startswith("保留債券")
+    assert member_db.read_bytes() == before
+
+
+def test_t26_resend_reads_official_receipt_without_original_draft(member_db, tmp_path):
+    from pathlib import Path
+    from shutil import copyfile
+
+    menu, _, save = stage_review_to_save(member_db, tmp_path)
+    first = menu.select(12, payload=save)["result"]
+    repeat = menu.select(12, payload=save)["result"]
+    keys = ("review_id", "operation_id", "receipt_id")
+    assert all(first["business_result"][key] == repeat["business_result"][key] for key in keys)
+    assert repeat["status"] == "DB_WRITEBACK_REQUIRED"
+
+    downloaded = copyfile(Path(first["writeback_plan"]["candidate"]["path"]), tmp_path / "fresh_readback.db")
+    original_bytes = downloaded.read_bytes()
+    bridge = M._load(M.ROOT / "on_demand_drive_io.py", "test_review_retry_writeback")
+    writer = bridge.OnDemandWriteback(bridge.Binding("AR", CLIENT, "fixture-file", "Arthur"), lambda: "AR")
+    backup = copyfile(member_db, tmp_path / "retry_backup.db")
+    with pytest.raises(RuntimeError, match="STALE_SOURCE_OR_BACKUP_MISMATCH"):
+        writer.authorize_update(repeat["writeback_plan"], downloaded, backup, "distinct-backup-id")
+    # A reopened project has no old working files or even a staging directory.
+    reopened, _ = draft_menu(downloaded, None)
+    saved = reopened.select(12, payload=save)
+    assert saved["status"] == "REVIEW_SAVED"
+    again = reopened.select(12, payload=save)
+    assert saved == again
+    receipt = saved["result"]["receipt"]
+    assert all(receipt[key] == first["business_result"][key] for key in keys)
+    assert receipt["saved_at_utc"] == first["business_result"]["saved_at_utc"]
+    with sqlite3.connect(downloaded) as db:
+        assert db.execute("SELECT COUNT(*) FROM holdings_review_record").fetchone() == (1,)
+    assert "writeback_plan" not in again["result"]
+    assert downloaded.read_bytes() == original_bytes
+
+
+def test_t26_different_file_cannot_replay_saved_receipt(member_db, tmp_path):
+    from pathlib import Path
+    from shutil import copyfile
+
+    menu, folder, save = stage_review_to_save(member_db, tmp_path)
+    first = menu.select(12, payload=save)["result"]
+    downloaded = copyfile(Path(first["writeback_plan"]["candidate"]["path"]), tmp_path / "fresh_readback.db")
+    assert menu.select(12, payload={"action": "save_review", "review_id": "a" * 32})["status"] == "REVIEW_ROUND_NOT_FOUND"
+    other, _ = draft_menu(downloaded, folder, file_id="different-file")
+    response = other.select(12, payload=save)
+    assert response["status"] == "REVIEW_SOURCE_PENDING"
+    assert "receipt" not in response["result"]

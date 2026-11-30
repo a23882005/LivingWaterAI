@@ -48,6 +48,13 @@ class OnDemandMutationStager:
             login_account,client_id,official_drive_file_id,family_alias)
         self.writer=self.drive.OnDemandWriteback(self.binding,auth.require_login)
 
+    def stage_holdings_review(self, record):
+        """Receive the same-round record built by the authenticated review handler."""
+        if (record["file_id"] != self.file_id
+                or record["snapshot_sha256"] != self.source_sha):
+            raise ValueError("HOLDINGS_REVIEW_SOURCE_MISMATCH")
+        return self._stage("save_holdings_review", record["review_id"], record)
+
     def stage(self,operation,payload):
         if operation not in OPERATIONS:
             raise ValueError("W8_UNSUPPORTED_MUTATION")
@@ -60,6 +67,11 @@ class OnDemandMutationStager:
                 or not isinstance(payload["request_id"],str)
                 or not 1 <= len(payload["request_id"]) <= 128):
             raise ValueError("OWNER_CONFIRMED_MUTATION_REQUIRED")
+        return self._stage(operation, payload["request_id"], payload["record"])
+
+    def _stage(self, operation, request_id, record):
+        if self.auth.require_login() != self.login_account:
+            raise PermissionError("FAMILY_PROJECT_ACCOUNT_MISMATCH")
         original=self.drive.inspect(self.original,self.binding)
         if original["sha256"]!=self.source_sha:
             raise RuntimeError("OFFICIAL_DB_SOURCE_CHANGED")
@@ -76,16 +88,27 @@ class OnDemandMutationStager:
                     src.backup(dst)
             os.chmod(working,0o600)
             mutation=_load("family_w8_mutation_writer","official_mutations.py")
-            record=dict(payload["record"])
+            record=dict(record)
             if operation=="first_allocation":
-                record["request_id"]=payload["request_id"]
+                record["request_id"]=request_id
             with sqlite3.connect(working) as db:
                 db.execute("PRAGMA foreign_keys=ON")
                 db.execute("BEGIN IMMEDIATE")
+                protected = []
+                if operation == "save_holdings_review":
+                    for sql in (
+                        "SELECT * FROM final_target_version ORDER BY client_id,target_key,version_no",
+                        "SELECT * FROM final_target_allocation ORDER BY client_id,target_key,version_no,instrument_key",
+                    ):
+                        protected.append((sql, (), db.execute(sql).fetchall()))
                 handler=mutation.make_writer(operation,self.client_id)
                 result=handler(db,{"client_id":self.client_id,"record":record})
                 if not isinstance(result,dict) or result.get("status")!="STORED":
                     raise RuntimeError("OFFICIAL_MUTATION_NOT_STORED_IN_CANDIDATE")
+                if any(db.execute(sql, args).fetchall() != expected for sql, args, expected in protected):
+                    raise RuntimeError("HOLDINGS_REVIEW_CHANGED_FORMAL_TARGET")
+                if protected:
+                    result["readback_checks"].extend(protected)
                 db.commit()
                 if db.execute("PRAGMA foreign_key_check").fetchone():
                     raise RuntimeError("CANDIDATE_FOREIGN_KEY_INVALID")
@@ -93,7 +116,7 @@ class OnDemandMutationStager:
             os.chmod(sealed,0o600)
             plan=self.writer.prepare(self.original,sealed)
             return {"status":"STAGED_NOT_PERSISTED",
-                    "operation":operation,"request_id":payload["request_id"],
+                    "operation":operation,"request_id":request_id,
                     "client_id":self.client_id,"source_sha256":self.source_sha,
                     "business_result":result,"writeback_plan":plan,
                     "trade_authorization":"NONE"}

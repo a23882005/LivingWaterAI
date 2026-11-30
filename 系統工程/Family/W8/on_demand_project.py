@@ -161,15 +161,7 @@ def build_project_menu(*, family_login, project_name, login_account,
         engine = _load(w5 / "c7_engine.py", "family_w8_review_c7")
         return engine.run_c7_engine(ROOT.parents[2], source)
 
-    handlers["holdings_review"] = review.entry_handler(
-        public_entry, login_account=login_account,
-        official_file_id=official_drive_file_id,
-        downloaded_file_id=family12_downloaded_file_id,
-        approved_target_source=approved_review_source,
-        load_module=_load, valuation_provider=family12_valuation_provider,
-        draft_dir=family12_draft_dir, framework_runner=run_original_framework,
-        framework_source_producer=family12_framework_source_producer,
-    )
+    stager = None
     if mutation_staging_dir is not None:
         mutations=_load(ROOT/"on_demand_mutations.py",
                         "family_w8_on_demand_mutations")
@@ -183,6 +175,16 @@ def build_project_menu(*, family_login, project_name, login_account,
         if set(writes)&set(handlers):
             raise ValueError("CONFLICTING_FAMILY_MUTATION_HANDLERS")
         handlers.update(writes)
+    handlers["holdings_review"] = review.entry_handler(
+        public_entry, login_account=login_account,
+        official_file_id=official_drive_file_id,
+        downloaded_file_id=family12_downloaded_file_id,
+        approved_target_source=approved_review_source,
+        load_module=_load, valuation_provider=family12_valuation_provider,
+        draft_dir=family12_draft_dir, framework_runner=run_original_framework,
+        framework_source_producer=family12_framework_source_producer,
+        review_stager=stager.stage_holdings_review if stager is not None else None,
+    )
     # The legacy W6 report store uses a direct REST transport. Under the
     # Owner-approved ChatGPT execution model, hand verified upload receipts
     # back to the tool executor instead of pretending Python uploaded files.

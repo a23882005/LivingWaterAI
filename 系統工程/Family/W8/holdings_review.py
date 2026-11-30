@@ -113,22 +113,32 @@ def _document_target(source, client_id, as_of, load_module):
 
 def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
                   approved_target_source, load_module, valuation_provider=None,
-                  draft_dir=None, framework_runner=None, framework_source_producer=None):
+                  draft_dir=None, framework_runner=None, framework_source_producer=None,
+                  review_stager=None):
     """Bind to trusted source parameters. The chat payload cannot choose a file."""
     target_key = TARGET_KEYS[login_account]
 
     def review(payload):
         confirmation = payload if _confirmation_request(payload) else None
-        if payload and confirmation is None and not _answer_request(payload):
+        save = _review_save_request(payload)
+        if payload and confirmation is None and not save and not _answer_request(payload):
             return {"status": "REVIEW_INPUT_NOT_SUPPORTED",
                     "text": "請沿選單 12 的當前題目作答。"}
-        if payload and draft_dir is None:
+        if payload and not save and draft_dir is None:
             return {"status": "REVIEW_DRAFT_UNAVAILABLE",
                     "text": "目前無法保存這一輪，請稍後重新開啟選單 12。"}
         try:
             if not downloaded_file_id or downloaded_file_id != official_file_id:
                 raise ValueError("DRIVE_FILE_ID_MISMATCH")
             snapshot = entry.current_snapshot()
+            if save:
+                receipt = snapshot.get("holdings_reviews", {}).get(payload["review_id"])
+                if receipt is not None:
+                    if receipt["record"]["file_id"] != official_file_id:
+                        raise ValueError("HOLDINGS_REVIEW_RECEIPT_SOURCE_MISMATCH")
+                    return _saved_review_result(receipt)
+                if draft_dir is None or review_stager is None:
+                    return {"status": "REVIEW_SAVE_UNAVAILABLE", "text": "目前缺少本戶健檢保存資料。"}
             as_of = datetime.now(timezone.utc)
             selection = _confirmed_target(snapshot, target_key, as_of)
             if selection is None and login_account == "JO":
@@ -219,6 +229,25 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
         if suggestion is not None:
             result["suggestion"] = suggestion
             result["text"] += "\n\n" + _render_suggestion(suggestion)
+        if save:
+            if suggestion is None:
+                return {"status": "REVIEW_SAVE_UNAVAILABLE", "draft": draft,
+                        "text": "請先完成本輪作答，再保存健檢。"}
+            try:
+                staged = review_stager({
+                    "review_id": draft["review_id"], "file_id": official_file_id,
+                    "snapshot_sha256": snapshot["source_sha256"],
+                    "adoption_status": "NOT_ADOPTED", "answers": draft["answers"],
+                    "started_at_utc": draft["started_at_utc"], "checked_at_utc": as_of.isoformat(timespec="seconds"),
+                    "original_target": draft["original_target"], "checked_target": selection,
+                    "checks": checks, "suggestion": suggestion,
+                })
+            except (OSError, RuntimeError, ValueError, sqlite3.Error):
+                return {"status": "REVIEW_SAVE_UNAVAILABLE", "text": "請重新讀取本戶帳本後續辦保存。"}
+            return {**staged, "status": "DB_WRITEBACK_REQUIRED",
+                    "text": "健檢已備妥，完成帳本備份、寫入與讀回後才會回覆收據。"}
+        if suggestion is not None and review_stager is not None:
+            result["save_action"] = {"action": "save_review", "review_id": draft["review_id"]}
         if confirmation_result:
             result["confirmation"] = confirmation_result
             result["text"] += "\n\n" + _render_confirmation(confirmation_result)
@@ -572,6 +601,19 @@ def _answer_request(payload):
     )
 
 
+def _review_save_request(payload):
+    return (payload.keys() == {"action", "review_id"} and payload["action"] == "save_review"
+            and isinstance(payload["review_id"], str) and len(payload["review_id"]) == 32
+            and all(c in "0123456789abcdef" for c in payload["review_id"]))
+
+
+def _saved_review_result(saved):
+    return {"status": "REVIEW_SAVED",
+            "receipt": {key: saved[key] for key in ("review_id", "operation_id", "receipt_id", "saved_at_utc")}
+            | {"adoption_status": saved["record"]["adoption_status"]},
+            "text": "已從本戶帳本讀回健檢收據。這筆保存只記錄健檢。"}
+
+
 CONFIRMATION_FIELDS = ("review_id", "target_fingerprint", "suggestion_version",
                        "content_fingerprint", "snapshot_sha256")
 
@@ -638,7 +680,7 @@ def _draft_progress(folder, snapshot, account, file_id, target, as_of, payload):
         if row is None:
             if payload:
                 return None
-            row = (owner, uuid4().hex, 0, _canonical(current_target), snapshot["source_sha256"],
+            row = (owner, uuid4().hex, 0, _canonical({**current_target, "lines": target["lines"]}), snapshot["source_sha256"],
                    "{}", timestamp, timestamp)
             db.execute("INSERT INTO draft VALUES (?, ?, ?, ?, ?, ?, ?, ?)", row)
         _, review_id, revision, original, original_snapshot, stored_answers, created, updated = row
@@ -646,6 +688,9 @@ def _draft_progress(folder, snapshot, account, file_id, target, as_of, payload):
             return None
 
         original_target = json.loads(original)
+        if "lines" not in original_target and original_target["fingerprint"] == current_target["fingerprint"]:
+            original_target["lines"] = target["lines"]
+            db.execute("UPDATE draft SET original_target=? WHERE owner=?", (_canonical(original_target), owner))
         answers = json.loads(stored_answers)
         next_question = next((key for key in QUESTIONS if key not in answers), None)
         conflict = False
@@ -1597,7 +1642,9 @@ def _preview_confirmation(db, owner, last, requested, current, request, as_of):
 
 def _preview_differences(previous, current):
     result = {
-        "previous_target": previous.get("current_target", previous["original_target"]),
+        "previous_target": previous.get("current_target", {
+            key: value for key, value in previous["original_target"].items() if key != "lines"
+        }),
         "current_target": current["current_target"],
         "previous_suggestion_version": previous["suggestion_version"],
         "current_suggestion_version": current["suggestion_version"],

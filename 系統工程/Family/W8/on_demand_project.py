@@ -113,7 +113,11 @@ def build_project_menu(*, family_login, project_name, login_account,
                        family12_downloaded_file_id=None, family12_approved_target_source=None,
                        family12_valuation_provider=None, family12_draft_dir=None,
                        family12_framework_source_producer=None):
-    """Return the existing W7 menu without using a permanent Python host."""
+    """Return the existing W7 menu without using a permanent Python host.
+
+    For menu 12 confirmation, the trusted executor supplies a freshly read
+    Drive copy and its verified hash, as with the initial preview.
+    """
     auth=FamilyLoginAdapter(family_login,login_account,client_id)
     coordinator=OnDemandReadCoordinator(
         auth,login_account=login_account,client_id=client_id,

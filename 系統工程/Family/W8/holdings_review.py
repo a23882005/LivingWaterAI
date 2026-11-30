@@ -118,7 +118,8 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
     target_key = TARGET_KEYS[login_account]
 
     def review(payload):
-        if payload and not _answer_request(payload):
+        confirmation = payload if _confirmation_request(payload) else None
+        if payload and confirmation is None and not _answer_request(payload):
             return {"status": "REVIEW_INPUT_NOT_SUPPORTED",
                     "text": "請沿選單 12 的當前題目作答。"}
         if payload and draft_dir is None:
@@ -151,7 +152,7 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
             except (OSError, RuntimeError, ValueError, sqlite3.Error):
                 return {"status": "REVIEW_DRAFT_UNAVAILABLE",
                         "text": "目前無法讀回或保存這一輪，請稍後重新開啟選單 12。"}
-            if draft is None:
+            if draft is None or (confirmation and confirmation["review_id"] != draft["review_id"]):
                 return {"status": "REVIEW_ROUND_NOT_FOUND",
                         "text": "找不到指定的健檢輪次。請重新開啟選單 12。"}
             if draft["conflict"]:
@@ -167,7 +168,7 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
         overview = _overview(snapshot, selection, as_of, valuation)
         evidence = _review_evidence(snapshot, valuation, as_of)
         if (framework_source_producer is not None and draft
-                and draft["stage"] == "READY_FOR_REVIEW" and not draft["target_changed"]):
+                and draft["stage"] == "READY_FOR_REVIEW"):
             # The trusted executor maps the member's answers to confirmed changes
             # and supplies the newly reviewed V70 and Work6 inputs, if available.
             try:
@@ -200,13 +201,14 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
             if candidate is None:
                 issue = "須核對調整標的、目標比例及用來平衡的原目標項目。"
         checks = _holdings_checks(snapshot, selection, overview, evidence, as_of, draft)
-        suggestion = _suggestion(snapshot, overview, checks, evidence, intent, issue, draft)
+        suggestion = _suggestion(snapshot, selection, overview, checks, evidence, intent, issue, draft)
+        confirmation_result = None
         if suggestion is not None:
             if recheck:
                 suggestion["framework_recheck"] = recheck
             try:
-                suggestion = _remember_suggestion(draft_dir, snapshot, login_account, official_file_id,
-                                                  draft, suggestion)
+                suggestion, confirmation_result = _remember_suggestion(
+                    draft_dir, snapshot, login_account, official_file_id, draft, suggestion, confirmation, as_of)
             except (OSError, ValueError, sqlite3.Error):
                 return {"status": "REVIEW_DRAFT_UNAVAILABLE",
                         "text": "目前無法保存建議，請稍後重新開啟選單 12。"}
@@ -217,6 +219,14 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
         if suggestion is not None:
             result["suggestion"] = suggestion
             result["text"] += "\n\n" + _render_suggestion(suggestion)
+        if confirmation_result:
+            result["confirmation"] = confirmation_result
+            result["text"] += "\n\n" + _render_confirmation(confirmation_result)
+            if confirmation:
+                result["status"] = confirmation_result["status"]
+        elif confirmation:
+            result["status"] = "REVIEW_CONFIRMATION_UNAVAILABLE"
+            result["text"] += "\n\n請完成本輪作答並查看完整建議。"
         if recheck:
             result["framework_recheck"] = recheck
             result["text"] += "\n\n" + (
@@ -562,6 +572,22 @@ def _answer_request(payload):
     )
 
 
+CONFIRMATION_FIELDS = ("review_id", "target_fingerprint", "suggestion_version",
+                       "content_fingerprint", "snapshot_sha256")
+
+
+def _confirmation_request(payload):
+    return (
+        payload.keys() == {"action", *CONFIRMATION_FIELDS}
+        and payload["action"] == "confirm_preview"
+        and type(payload["suggestion_version"]) is int and payload["suggestion_version"] > 0
+        and all(isinstance(payload[key], str)
+                and len(payload[key]) == (32 if key == "review_id" else 64)
+                and all(c in "0123456789abcdef" for c in payload[key])
+                for key in CONFIRMATION_FIELDS if key != "suggestion_version")
+    )
+
+
 def _canonical(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
@@ -623,7 +649,7 @@ def _draft_progress(folder, snapshot, account, file_id, target, as_of, payload):
         answers = json.loads(stored_answers)
         next_question = next((key for key in QUESTIONS if key not in answers), None)
         conflict = False
-        if payload:
+        if "question" in payload:
             key, answer = payload["question"], payload["answer"].strip()
             requested_revision = payload["revision"]
             replayed = (requested_revision < revision
@@ -642,6 +668,7 @@ def _draft_progress(folder, snapshot, account, file_id, target, as_of, payload):
                 next_question = next((key for key in QUESTIONS if key not in answers), None)
         return {
             "review_id": review_id, "revision": revision, "original_target": original_target,
+            "current_target": current_target,
             "original_snapshot_sha256": original_snapshot, "started_at_utc": created,
             "updated_at_utc": updated, "answers": answers, "retained": answers.get("retained"),
             "next_question": {"key": next_question, "text": QUESTIONS[next_question]} if next_question else None,
@@ -1221,8 +1248,7 @@ def _whole_allocation(tables, target, overview, evidence, draft, as_of):
     retention = candidate.get("retention") if qualified else None
     keys = retention.get("keep_keys") if isinstance(retention, dict) else None
     retention_ready = (
-        bool(draft and draft.get("retained") and draft["stage"] == "READY_FOR_REVIEW"
-             and not draft["target_changed"])
+        bool(draft and draft.get("retained") and draft["stage"] == "READY_FOR_REVIEW")
         and isinstance(keys, list) and all(isinstance(k, str) and k in original for k in keys)
         and len(set(keys)) == len(keys)
         and (keys or retention.get("no_constraints") is True)
@@ -1358,7 +1384,7 @@ def _framework_recheck(folder, snapshot, account, file_id, draft, evidence, valu
         return None
     notice = evidence.get("framework_recheck")
     review_id, revision = draft["review_id"], draft["revision"]
-    fingerprint = draft["original_target"]["fingerprint"]
+    fingerprint = draft["current_target"]["fingerprint"]
     current_notice = (isinstance(notice, dict) and notice.get("review_id") == review_id
                       and notice.get("revision") == revision
                       and notice.get("target_fingerprint") == fingerprint)
@@ -1379,13 +1405,15 @@ def _framework_recheck(folder, snapshot, account, file_id, draft, evidence, valu
         prior_valuation = previous.get("account_valuation")
         new_valuation = (prior_valuation and valuation["status"] == "VERIFIED"
                          and any(valuation[key] != value for key, value in prior_valuation.items()))
-        if not current_notice and same_snapshot and not draft["target_changed"] and not new_valuation:
+        previous_target = previous.get("target_fingerprint", draft["original_target"]["fingerprint"])
+        same_target = previous_target == fingerprint
+        if not current_notice and same_snapshot and same_target and not new_valuation:
             return previous
 
         result = {"status": "PENDING", "review_id": review_id, "draft_revision": revision,
-                  "change_types": previous.get("change_types", []),
+                  "change_types": previous.get("change_types", []), "target_fingerprint": fingerprint,
                   "missing": "請按目前帳本及目標版本重新核對本輪資產框架資料。"}
-        if current_notice and not draft["target_changed"]:
+        if current_notice:
             changes = notice.get("change_types")
             if (isinstance(changes, list) and changes
                     and all(isinstance(change, str) and change in FRAMEWORK_CHANGES for change in changes)
@@ -1395,13 +1423,14 @@ def _framework_recheck(folder, snapshot, account, file_id, draft, evidence, valu
                 change_types = sorted(set(changes))
                 bound_input = [notice["source_reference"], notice["framework_run_id"], change_types]
                 input_fingerprint = _digest([bound_input, source, valuation])
-                if (same_snapshot and previous["status"] == "RECHECKED"
+                if (same_snapshot and same_target and previous["status"] == "RECHECKED"
                         and previous["input_fingerprint"] == input_fingerprint):
                     return previous
                 outcome = _run_framework_recheck(source, notice, snapshot, valuation, as_of, runner)
                 result = {"status": "PENDING" if "missing" in outcome else "RECHECKED",
                           "review_id": review_id, "draft_revision": revision,
                           "change_types": change_types, "input_fingerprint": input_fingerprint,
+                          "target_fingerprint": fingerprint,
                           **outcome}
 
         db.execute("INSERT OR REPLACE INTO framework_rechecks VALUES (?, ?, ?, ?, ?)",
@@ -1411,7 +1440,7 @@ def _framework_recheck(folder, snapshot, account, file_id, draft, evidence, valu
 
 def _suggestion_intent(evidence, draft, target):
     intent = evidence.get("suggestion_intent")
-    if not isinstance(intent, dict) or not draft or draft["target_changed"]:
+    if not isinstance(intent, dict) or not draft:
         return None
     if (intent.get("review_id") != draft["review_id"]
             or intent.get("revision") != draft["revision"]
@@ -1439,11 +1468,15 @@ def _single_change(target, intent):
     }
 
 
-def _suggestion(snapshot, overview, checks, evidence, intent, issue, draft):
+def _suggestion(snapshot, target, overview, checks, evidence, intent, issue, draft):
     if not draft or draft["stage"] != "READY_FOR_REVIEW":
         return None
     base = {"review_id": draft["review_id"], "draft_revision": draft["revision"],
             "original_target": draft["original_target"], "recorded_answers": draft["answers"],
+            "current_target": draft["current_target"],
+            "target_weights": {row["instrument_key"]: row["weight_units"] for row in target["lines"]},
+            "instrument_labels": {row["instrument_key"]: row.get("ticker") or row.get("instrument_label")
+                                  for row in snapshot["tables"]["portfolio_instrument"]},
             "snapshot_sha256": snapshot["source_sha256"], "adoption_status": "NOT_ADOPTED"}
     if intent and intent["mode"] == "KEEP":
         return {**base, "kind": "KEEP_TARGET", "reason": "本輪評估沿用原正式目標。",
@@ -1452,8 +1485,6 @@ def _suggestion(snapshot, overview, checks, evidence, intent, issue, draft):
     whole = checks["whole_allocation"]
     valuation = overview["valuation"]
     missing = []
-    if draft["target_changed"]:
-        missing.append("原正式目標已變，須先核對新舊版本。")
     if whole["status"] == "PENDING":
         missing.append(issue or "缺經核對、合計 100% 的調整權重。")
     elif whole["status"] == "RETENTION_CONFLICT":
@@ -1478,7 +1509,7 @@ def _suggestion(snapshot, overview, checks, evidence, intent, issue, draft):
             "weight_units": candidate["weights"]}
 
 
-def _remember_suggestion(folder, snapshot, account, file_id, draft, suggestion):
+def _remember_suggestion(folder, snapshot, account, file_id, draft, suggestion, request, as_of):
     path, owner = _draft_location(folder, snapshot["client_id"], account, file_id)
     content = _canonical(suggestion)
     fingerprint = _digest(suggestion)
@@ -1496,6 +1527,10 @@ def _remember_suggestion(folder, snapshot, account, file_id, draft, suggestion):
                 WHERE owner=? AND review_id=? ORDER BY version DESC LIMIT 1""",
             (owner, draft["review_id"]),
         ).fetchone()
+        requested = db.execute(
+            "SELECT version, fingerprint, content FROM suggestions WHERE owner=? AND review_id=? AND version=?",
+            (owner, draft["review_id"], request["suggestion_version"]),
+        ).fetchone() if request else None
         if last and last[1] == fingerprint and last[2] == content:
             version = last[0]
         else:
@@ -1508,7 +1543,108 @@ def _remember_suggestion(folder, snapshot, account, file_id, draft, suggestion):
         ).fetchone()
         if saved != (fingerprint, content):
             raise ValueError("SUGGESTION_READBACK_MISMATCH")
-    return {**json.loads(saved[1]), "suggestion_version": version, "content_fingerprint": saved[0]}
+        current = (version, *saved)
+        confirmation = _preview_confirmation(db, owner, last, requested, current, request, as_of)
+    return _saved_preview(current), confirmation
+
+
+def _saved_preview(row):
+    version, fingerprint, content = row
+    return {**json.loads(content), "suggestion_version": version, "content_fingerprint": fingerprint}
+
+
+def _preview_binding(preview):
+    target = preview.get("current_target", preview["original_target"])
+    return {key: preview[key] for key in CONFIRMATION_FIELDS if key != "target_fingerprint"} | {
+        "target_fingerprint": target["fingerprint"],
+    }
+
+
+def _preview_confirmation(db, owner, last, requested, current, request, as_of):
+    preview = _saved_preview(current)
+    action = ({"action": "confirm_preview", **_preview_binding(preview)}
+              if preview["kind"] == "COMPLETE_PREVIEW" else None)
+    if request:
+        if not requested or request != {"action": "confirm_preview", **_preview_binding(_saved_preview(requested))}:
+            return {"status": "REVIEW_CONFIRMATION_MISMATCH", "action": action}
+        if requested != current:
+            return {"status": "REVIEW_RECONFIRM_REQUIRED", "action": action,
+                    "differences": _preview_differences(_saved_preview(requested), preview)}
+        if action is None:
+            return {"status": "REVIEW_CONFIRMATION_UNAVAILABLE"}
+        db.execute("""CREATE TABLE IF NOT EXISTS preview_confirmations (
+            owner TEXT NOT NULL, review_id TEXT NOT NULL, version INTEGER NOT NULL,
+            content TEXT NOT NULL, PRIMARY KEY (owner, review_id, version))""")
+        key = (owner, preview["review_id"], preview["suggestion_version"])
+        existing = db.execute(
+            "SELECT content FROM preview_confirmations WHERE owner=? AND review_id=? AND version=?", key,
+        ).fetchone()
+        if existing:
+            receipt = json.loads(existing[0])
+        else:
+            receipt = {**_preview_binding(preview), "confirmation_id": uuid4().hex,
+                       "owner_fingerprint": owner, "draft_revision": preview["draft_revision"],
+                       "confirmed_at_utc": as_of.isoformat(timespec="seconds"),
+                       "event": "CONFIRM_PREVIEW"}
+            db.execute("INSERT INTO preview_confirmations VALUES (?, ?, ?, ?)", (*key, _canonical(receipt)))
+        return {"status": "REVIEW_PREVIEW_CONFIRMED", "event": receipt}
+
+    if last and last != current and _saved_preview(last)["kind"] == "COMPLETE_PREVIEW":
+        return {"status": "REVIEW_RECONFIRM_REQUIRED", "action": action,
+                "differences": _preview_differences(_saved_preview(last), preview)}
+    return {"status": "REVIEW_CONFIRMATION_AVAILABLE", "action": action} if action else None
+
+
+def _preview_differences(previous, current):
+    result = {
+        "previous_target": previous.get("current_target", previous["original_target"]),
+        "current_target": current["current_target"],
+        "previous_suggestion_version": previous["suggestion_version"],
+        "current_suggestion_version": current["suggestion_version"],
+        "previous_kind": previous["kind"], "current_kind": current["kind"],
+        "snapshot_changed": previous["snapshot_sha256"] != current["snapshot_sha256"],
+        "weights": [],
+    }
+    labels = {**previous.get("instrument_labels", {}), **current["instrument_labels"]}
+    for field, name in (("target_weights", "正式目標"), ("weight_units", "建議")):
+        before, after = previous.get(field), current.get(field)
+        if before is None or after is None:
+            continue
+        for key in sorted(before.keys() | after.keys()):
+            old, new = before.get(key, 0), after.get(key, 0)
+            if old != new:
+                result["weights"].append({"kind": name, "instrument_key": key, "label": labels.get(key) or key,
+                                          "previous_units": old, "current_units": new})
+    return result
+
+
+def _render_confirmation(confirmation):
+    status = confirmation["status"]
+    if status == "REVIEW_PREVIEW_CONFIRMED":
+        return "已記下您對這版建議的確認。正式目標仍以帳本所列為準。"
+    if status == "REVIEW_CONFIRMATION_MISMATCH":
+        return "請以本輪顯示的建議版本重新核對。"
+    if status == "REVIEW_CONFIRMATION_UNAVAILABLE":
+        return "請先核對上方缺項，取得完整建議後再確認。"
+    if status == "REVIEW_CONFIRMATION_AVAILABLE":
+        return "請核對這一版完整建議後，明確回覆是否確認。"
+    changes = confirmation["differences"]
+    old, new = changes["previous_target"], changes["current_target"]
+    text = ["#### 與上次預覽的差異",
+            f"正式目標版本 {_cell(old['version'])} → {_cell(new['version'])}，"
+            f"建議版本 {changes['previous_suggestion_version']} → {changes['current_suggestion_version']}。"]
+    if changes["snapshot_changed"]:
+        text.append("正式帳本已更新。")
+    for row in changes["weights"]:
+        text.append(f"- {row['kind']} {_cell(row['label'])} "
+                    f"{_percent(row['previous_units'])} → {_percent(row['current_units'])}")
+    if changes["current_kind"] != "COMPLETE_PREVIEW":
+        text.append("本輪待補完整建議，補齊後再確認。")
+    elif not changes["weights"]:
+        text.append("請重看上方最新預覽及其資料依據。")
+    if confirmation["action"]:
+        text.append("請核對差異後，重新確認這一版建議。")
+    return "\n".join(text)
 
 
 def _render_suggestion(suggestion):

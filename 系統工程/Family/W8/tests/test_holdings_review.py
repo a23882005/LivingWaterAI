@@ -774,3 +774,113 @@ def test_t22_trusted_executor_receives_same_round_inputs(member_db, tmp_path):
     assert seen == [draft["review_id"]]
     assert result["framework_recheck"]["status"] == "RECHECKED"
     assert result["draft"]["review_id"] == draft["review_id"]
+
+
+def confirmation_round(member_db, tmp_path):
+    proposal = {"mode": "SINGLE_CHANGE", "instrument_key": "STOCK",
+                "balancing_key": "CASH_TWD", "weight_units": 550000}
+    menu, folder, evidence, draft = completed_suggestion_round(member_db, tmp_path, proposal)
+    prepared = menu.select(12)["result"]
+    assert prepared["confirmation"]["status"] == "REVIEW_CONFIRMATION_AVAILABLE"
+    return menu, folder, evidence, draft, proposal, prepared["confirmation"]["action"]
+
+
+def test_t23_exact_preview_can_be_confirmed_once_and_replayed(member_db, tmp_path):
+    before = member_db.read_bytes()
+    menu, folder, evidence, _, _, action = confirmation_round(member_db, tmp_path)
+    checked = menu.select(12, payload=action)
+    assert checked["status"] == "REVIEW_PREVIEW_CONFIRMED"
+    event = checked["result"]["confirmation"]["event"]
+    assert event["review_id"] == action["review_id"]
+    assert event["suggestion_version"] == action["suggestion_version"]
+    assert event["content_fingerprint"] == action["content_fingerprint"]
+    assert event["target_fingerprint"] == action["target_fingerprint"]
+    assert event["snapshot_sha256"] == sha256(before).hexdigest()
+    reopened, _ = draft_menu(member_db, folder, valuation=evidence)
+    assert reopened.select(12, payload=action)["result"]["confirmation"]["event"] == event
+    assert member_db.read_bytes() == before
+    stored, = folder.glob("*.sqlite3")
+    with sqlite3.connect(stored) as db:
+        assert db.execute("SELECT COUNT(*) FROM preview_confirmations").fetchone() == (1,)
+
+
+def test_t23_new_suggestion_displays_differences_and_requires_fresh_confirmation(member_db, tmp_path):
+    menu, _, _, _, proposal, old_action = confirmation_round(member_db, tmp_path)
+    proposal["weight_units"] = 540000
+    refreshed = menu.select(12)["result"]
+    assert refreshed["confirmation"]["status"] == "REVIEW_RECONFIRM_REQUIRED"
+    rejected = menu.select(12, payload=old_action)
+    assert rejected["status"] == "REVIEW_RECONFIRM_REQUIRED"
+    confirmation = rejected["result"]["confirmation"]
+    assert confirmation == refreshed["confirmation"] and "event" not in confirmation
+    changes = confirmation["differences"]
+    stock, = [row for row in changes["weights"] if row["instrument_key"] == "STOCK"]
+    assert (stock["kind"], stock["previous_units"], stock["current_units"]) == ("建議", 550000, 540000)
+    assert changes["previous_target"] == changes["current_target"]
+    assert "重新確認這一版建議" in rejected["result"]["text"]
+    assert menu.select(12, payload=confirmation["action"])["status"] == "REVIEW_PREVIEW_CONFIRMED"
+
+
+def test_t23_new_official_target_reviews_updated_weights_in_same_round(member_db, tmp_path):
+    _, folder, evidence, draft, proposal, old_action = confirmation_round(member_db, tmp_path)
+    with sqlite3.connect(member_db) as db:
+        db.execute("INSERT INTO final_target_version SELECT client_id, target_key, 5, lifecycle_state, "
+                   "completeness_state, confirmed_at_utc, 'history-5' FROM final_target_version")
+        db.execute("INSERT INTO final_target_allocation SELECT client_id, target_key, 5, instrument_key, "
+                   "CASE instrument_key WHEN 'STOCK' THEN 580000 WHEN 'CASH_TWD' THEN 120000 ELSE weight_units END, "
+                   "allocation_state FROM final_target_allocation")
+    before = member_db.read_bytes()
+    new_menu, opened = draft_menu(member_db, folder, valuation=evidence)
+    stale = new_menu.select(12, payload=old_action)
+    assert stale["status"] == "REVIEW_RECONFIRM_REQUIRED" and stale["result"]["confirmation"]["action"] is None
+    assert stale["result"]["suggestion"]["kind"] == "DIRECTION_ONLY"
+    proposal["target_fingerprint"] = opened["result"]["draft"]["current_target"]["fingerprint"]
+    refreshed = new_menu.select(12, payload=old_action)
+    assert refreshed["status"] == "REVIEW_RECONFIRM_REQUIRED"
+    result = refreshed["result"]
+    assert result["draft"]["review_id"] == draft["review_id"]
+    assert result["draft"]["answers"] == draft["answers"]
+    assert result["draft"]["original_target"] == draft["original_target"]
+    assert result["suggestion"]["kind"] == "COMPLETE_PREVIEW"
+    changes = result["confirmation"]["differences"]
+    assert changes["snapshot_changed"]
+    assert (changes["previous_target"]["version"], changes["current_target"]["version"]) == (4, 5)
+    stock, = [row for row in changes["weights"] if row["instrument_key"] == "STOCK"]
+    assert (stock["kind"], stock["previous_units"], stock["current_units"]) == ("正式目標", 600000, 580000)
+    assert "正式目標版本 4 → 5" in result["text"]
+    assert new_menu.select(12, payload=result["confirmation"]["action"])["status"] == "REVIEW_PREVIEW_CONFIRMED"
+    assert member_db.read_bytes() == before
+
+
+@pytest.mark.parametrize("field", ["target_fingerprint", "content_fingerprint", "snapshot_sha256", "suggestion_version"])
+def test_t23_mismatched_confirmation_cannot_create_event(member_db, tmp_path, field):
+    menu, _, _, _, _, action = confirmation_round(member_db, tmp_path)
+    tampered = dict(action)
+    tampered[field] = action[field] + 1 if field == "suggestion_version" else "f" * 64
+    result = menu.select(12, payload=tampered)
+    assert result["status"] == "REVIEW_CONFIRMATION_MISMATCH"
+    assert "event" not in result["result"]["confirmation"]
+
+
+def test_t23_login_is_required_for_preview_confirmation(member_db, tmp_path):
+    menu, _, _, _, _, action = confirmation_round(member_db, tmp_path)
+    menu.select(15)
+    assert menu.select(12, payload=action)["status"] == "LOGIN_REQUIRED"
+
+
+def test_t23_book_revision_alone_requires_fresh_confirmation(member_db, tmp_path):
+    menu, folder, evidence, draft, _, action = confirmation_round(member_db, tmp_path)
+    assert menu.select(12, payload=action)["status"] == "REVIEW_PREVIEW_CONFIRMED"
+    with sqlite3.connect(member_db) as db:
+        db.execute("PRAGMA user_version=7")
+
+    refreshed, _ = draft_menu(member_db, folder, valuation=evidence)
+    response = refreshed.select(12, payload=action)
+    assert response["status"] == "REVIEW_RECONFIRM_REQUIRED"
+    assert response["result"]["draft"]["review_id"] == draft["review_id"]
+    confirmation = response["result"]["confirmation"]
+    assert "event" not in confirmation
+    changes = confirmation["differences"]
+    assert changes["snapshot_changed"] and changes["previous_target"] == changes["current_target"]
+    assert changes["weights"] == []
+    assert refreshed.select(12, payload=confirmation["action"])["status"] == "REVIEW_PREVIEW_CONFIRMED"

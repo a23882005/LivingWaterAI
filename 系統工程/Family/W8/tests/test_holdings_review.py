@@ -132,14 +132,14 @@ def test_t08_multicurrency_requires_same_round_evidence(member_db, missing):
         assert stock["value_difference"] == "-3800.00000000"
 
 
-def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file"):
+def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file", valuation=None):
     login = FakeFamilyLogin("AR", client_id)
     menu = M.build_project_menu(
         family_login=login, project_name="Arthur", family_alias="Arthur",
         login_account="AR", client_id=client_id, downloaded_db_path=db,
         verified_drive_sha256=sha256(db.read_bytes()).hexdigest(),
         official_drive_file_id=file_id, family12_downloaded_file_id=file_id,
-        family12_draft_dir=draft_dir,
+        family12_draft_dir=draft_dir, family12_valuation_provider=valuation,
     )
     assert menu.select(12)["status"] == "LOGIN_REQUIRED"
     return menu, menu.login("synthetic-secret")
@@ -438,3 +438,111 @@ def test_t15_requires_exact_eligible_period_and_cash_flow_adjusted_data(member_d
         assert risk["status"] == "PENDING"
         assert risk["drawdown_percent"] is None and risk["daily_volatility_percent"] is None
         assert "待核對" in result["text"]
+
+
+def insert_fixture_rows(db, table, rows):
+    fields = list(rows[0])
+    for field in fields:
+        db.execute(f"ALTER TABLE {table} ADD COLUMN {field}")
+    placeholders = ",".join("?" for _ in range(len(fields) + 1))
+    db.executemany(f"INSERT INTO {table} VALUES ({placeholders})",
+                   [(CLIENT, *(row[field] for field in fields)) for row in rows])
+
+
+def test_t16_separates_settled_planned_and_confirmed_cash_reserves(member_db):
+    with sqlite3.connect(member_db) as db:
+        db.execute("UPDATE cash_balance_snapshot SET pending_payable_minor=5000 WHERE account_key='TW'")
+        insert_fixture_rows(db, "funding_source", [
+            {"source_id": key, "source_kind": "PLANNED_CONTRIBUTION",
+             "source_state": "PLANNED" if key == "pending" else "CONFIRMED_IN_ACCOUNT",
+             "account_key": "TW", "currency_code": "TWD", "amount_minor": 50000,
+             "as_of_utc": DATE, "source_reference": key, "evidence_state": "VERIFIED"}
+            for key in ("pending", "already-counted")
+        ])
+        insert_fixture_rows(db, "protected_funding_claim", [
+            {"protection_key": key, "version_no": 1, "account_key": "TW", "currency_code": "TWD",
+             "cash_as_of_utc": DATE, "effective_at_utc": DATE, "claim_action": "LOCK",
+             "protection_kind": "LIVING_EXPENSE", "evidence_state": "VERIFIED",
+             "overlap_mode": "ALREADY_IN_RESERVED", "amount_minor": 30000}
+            for key in ("reserve", "unconfirmed")
+        ])
+        insert_fixture_rows(db, "protected_funding_confirmation", [
+            {"protection_key": "reserve", "version_no": 1, "confirmed_at_utc": DATE,
+             "confirmation_source_reference": "本人保留確認"}
+        ])
+    result = entry(member_db, round_evidence)
+    cash = result["checks"]["cash_review"]
+    twd, = [row for row in cash["settled"] if row["currency"] == "TWD"]
+    assert twd["settled_amount"] == "1000.00" and twd["pending_payable"] == "50.00"
+    assert twd["comparable_amount"] == "950.00"
+    planned, = cash["planned"]
+    protected, = cash["protected"]
+    assert planned["amount"] == "500.00" and planned["source_reference"] == "pending"
+    assert protected["amount"] == "300.00" and protected["source_reference"] == "本人保留確認"
+    assert result["overview"]["valuation"]["total"] == "7950.00"
+    assert "預定投入" in result["text"] and "保留給生活費" in cash["question"]
+
+
+@pytest.mark.parametrize("condition", ["verified", "missing", "stocks_only"])
+def test_t17_distinguishes_bond_evidence_and_not_applicable(member_db, condition):
+    if condition == "stocks_only":
+        with sqlite3.connect(member_db) as db:
+            db.execute("DELETE FROM final_target_allocation WHERE instrument_key IN ('BOND','CASH_TWD')")
+            db.execute("UPDATE final_target_allocation SET weight_units=1000000")
+
+    def evidence(snapshot):
+        facts = {"as_of_date": "2026-11-27", "source_reference": "債券說明",
+                 "duration_years": "2.5", "credit_rating": "AAA",
+                 "maturity_date": "2028-11-27", "currency": "USD"}
+        if condition == "missing":
+            facts.pop("credit_rating")
+        return round_evidence(snapshot, asset_classes={"EXTRA": "EQUITY"}, bond_facts={"BOND": facts})
+
+    checks = entry(member_db, evidence)["checks"]["bond_review"]
+    if condition == "stocks_only":
+        assert checks["status"] == "NOT_APPLICABLE" and checks["items"] == []
+    else:
+        row, = checks["items"]
+        assert (row["duration_years"], row["currency"], row["maturity"], row["source_reference"]) == (
+            "2.5", "USD", "2028-11-27", "債券說明")
+        assert row["credit"] == ("AAA" if condition == "verified" else None)
+        assert row["missing"] == ([] if condition == "verified" else ["credit"])
+        assert checks["status"] == ("KNOWN" if condition == "verified" else "PENDING")
+
+
+@pytest.mark.parametrize("condition", ["valid", "retention_conflict", "scope_mismatch", "incorrect_total"])
+def test_t18_compares_all_three_allocations_and_rechecks_retained_weights(member_db, tmp_path, condition):
+    candidate = {}
+
+    def evidence(snapshot):
+        return round_evidence(snapshot, adjusted_allocation=candidate)
+    folder = tmp_path / "private"
+    folder.mkdir(mode=0o700)
+    menu, start = draft_menu(member_db, folder, valuation=evidence)
+    first = start["result"]["draft"]
+    second = menu.select(12, payload=answer(first, "更改股票與現金"))["result"]["draft"]
+    ready = menu.select(12, payload=answer(second, "保留債券權重"))["result"]["draft"]
+    weights = {"STOCK": 550000, "BOND": 300000, "CASH_TWD": 150000}
+    if condition == "retention_conflict":
+        weights.update(BOND=250000, CASH_TWD=200000)
+    if condition == "incorrect_total":
+        weights["STOCK"] += 1
+    candidate.update(
+        weights=weights, target_fingerprint=ready["original_target"]["fingerprint"],
+        as_of_utc=DATE, source_reference="候選配置",
+        retention={"review_id": ready["review_id"], "answer": ready["retained"],
+                   "keep_keys": ["BOND"], "source_reference": "本人保留事項對照"},
+    )
+    if condition == "scope_mismatch":
+        candidate["retention"]["review_id"] = first["review_id"] + "-wrong"
+    output = menu.select(12)["result"]
+    whole = output["checks"]["whole_allocation"]
+    expected = {"valid": "VERIFIED", "retention_conflict": "RETENTION_CONFLICT",
+                "scope_mismatch": "RETENTION_PENDING", "incorrect_total": "PENDING"}
+    assert whole["status"] == expected[condition]
+    assert whole["current_total_percent"] == "100%" and whole["original_total_units"] == 1000000
+    assert whole["adjusted_total_units"] == (None if condition == "incorrect_total" else 1000000)
+    if condition in ("valid", "retention_conflict"):
+        bond, = whole["retention"]
+        assert bond["unchanged"] is (condition == "valid")
+        assert "目前 | 原目標 | 調整後" in output["text"]

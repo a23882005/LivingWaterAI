@@ -165,7 +165,7 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
                 # Quotes are optional at entry. A provider failure must not hide targets.
                 pass
         overview = _overview(snapshot, selection, as_of, valuation)
-        checks = _holdings_checks(snapshot, selection, overview, valuation, as_of)
+        checks = _holdings_checks(snapshot, selection, overview, valuation, as_of, draft)
         result = {"status": "REVIEW_TARGET_READY", "target": selection,
                   "overview": overview, "checks": checks,
                   "text": _render_overview(selection, overview) + "\n\n" + _render_checks(checks)}
@@ -243,6 +243,8 @@ def _cash(tables):
             "account_key": account, "currency": currency, "as_of_utc": row["as_of_utc"],
             "reported_amount": reported, "comparable_amount": str(comparable) if comparable is not None else None, "reported_basis": row["reported_cash_basis"],
             "status": "VERIFIED" if valid else "PENDING",
+            "settled_amount": _minor_display(settled, scale) if valid else None,
+            "pending_payable": _minor_display(payable, scale) if valid else None,
             "source_reference": row.get("source_reference"),
         })
     return cash
@@ -771,7 +773,7 @@ def _concentration(positions, valuation):
                         "請補同輪市值與匯率，再比較跨帳戶集中度。"}
 
 
-def _holdings_checks(snapshot, target, overview, source, as_of):
+def _holdings_checks(snapshot, target, overview, source, as_of, draft=None):
     evidence = _review_evidence(snapshot, source, as_of)
     positions, valuation = overview["positions"], overview["valuation"]
     checks = {
@@ -781,6 +783,9 @@ def _holdings_checks(snapshot, target, overview, source, as_of):
         "overlap": _etf_overlap(positions, valuation, evidence, as_of.date()),
         "roles": _role_check(target, overview["comparison"], valuation, evidence),
         "portfolio_risk": _risk_check(evidence, as_of.date()),
+        "cash_review": _cash_review(snapshot["tables"], overview["cash"], as_of),
+        "bond_review": _bond_review(overview["comparison"], evidence, as_of.date()),
+        "whole_allocation": _whole_allocation(snapshot["tables"], target, overview, evidence, draft, as_of),
     }
     labels = {row["account_key"]: row["label"] for row in overview["accounts"]}
     for row in checks["holdings"]["items"]:
@@ -1040,4 +1045,204 @@ def _render_risk_checks(checks):
         period = (f"（{risk['start_date']} 至 {risk['end_date']}）"
                   if risk["start_date"] and risk["end_date"] else "")
         text.append(f"- 組合風險{period}待核對。{risk['reason']}")
+    return text + _render_whole_checks(checks)
+
+
+def _minor_display(amount, digits):
+    return str(Decimal(amount).scaleb(-digits)) if type(amount) is int and digits is not None else None
+
+
+def _cash_review(tables, cash, as_of):
+    """Display each ledger independently; planned funds are never cash."""
+    digits = {row["currency_code"]: row["minor_digits"] for row in tables["currency_registry"]
+              if row["data_state"] == "VERIFIED"}
+    settled = cash
+    planned = [{
+        "account_key": row["account_key"], "currency": row["currency_code"],
+        "amount": _minor_display(row["amount_minor"], digits.get(row["currency_code"])),
+        "as_of_utc": row["as_of_utc"], "source_reference": row["source_reference"],
+    } for row in tables.get("funding_source", [])
+        if row["source_kind"] == "PLANNED_CONTRIBUTION" and row["source_state"] == "PLANNED"
+        and row["evidence_state"] == "VERIFIED" and row["as_of_utc"]
+        and _date(row["as_of_utc"]) <= as_of]
+
+    confirmations = {
+        (row["protection_key"], row["version_no"]): row
+        for row in tables.get("protected_funding_confirmation", [])
+        if _date(row["confirmed_at_utc"]) <= as_of
+    }
+    latest = {}
+    for row in tables.get("protected_funding_claim", []):
+        key = row["protection_key"]
+        if ((key, row["version_no"]) in confirmations and _date(row["effective_at_utc"]) <= as_of
+                and (key not in latest or row["version_no"] > latest[key]["version_no"])):
+            latest[key] = row
+    protected = [{
+        "account_key": row["account_key"], "currency": row["currency_code"],
+        "amount": _minor_display(row["amount_minor"], digits.get(row["currency_code"]))
+        if row["evidence_state"] == "VERIFIED" and row["claim_action"] == "LOCK" else None,
+        "as_of_utc": row["effective_at_utc"], "cash_as_of_utc": row["cash_as_of_utc"],
+        "kind": row["protection_kind"], "overlap_mode": row["overlap_mode"],
+        "source_reference": confirmations[(key, row["version_no"])]["confirmation_source_reference"],
+    } for key, row in sorted(latest.items()) if row["claim_action"] != "RELEASE"]
+    return {"settled": settled, "planned": planned, "protected": protected,
+            "question": "近期有哪筆預定投入已入帳，或有哪筆現金要保留給生活費及其他用途？"}
+
+
+def _bond_review(comparison, evidence, cutoff):
+    raw_classes = evidence.get("asset_classes")
+    classes = raw_classes if isinstance(raw_classes, dict) else {}
+    metadata = evidence.get("bond_facts")
+    metadata = metadata if isinstance(metadata, dict) else {}
+    items, unclassified = [], set()
+    for group in comparison:
+        if group["kind"] in {"CASH", "CASH_HOLDING"}:
+            continue
+        rows = group["roles"] + group["current"]
+        bond_keys = set()
+        for row in rows:
+            key, kind = row["instrument_key"], row["asset_type"]
+            trusted = classes.get(key)
+            if kind in ("BOND", "債券", "債券ETF") or trusted == "BOND":
+                bond_keys.add(key)
+            elif kind not in _EQUITY_TYPES and kind not in _OTHER_TYPES and trusted not in (
+                    "EQUITY", "CASH", "OTHER"):
+                unclassified.add(key)
+        if not bond_keys:
+            continue
+        names = bond_keys | {row["instrument_key"] for row in group["current"]}
+        # If multiple records are offered, require the same approved facts.
+        facts = [metadata[key] for key in sorted(names) if isinstance(metadata.get(key), dict)]
+        fact = facts[0] if facts and all(row == facts[0] for row in facts) else {}
+        observed = _day(fact.get("as_of_date"))
+        if observed is None or observed > cutoff or not _reference(fact.get("source_reference")):
+            fact = {}
+        duration = _decimal(fact.get("duration_years"))
+        maturity = _day(fact.get("maturity_date"))
+        no_fixed_maturity = fact.get("maturity_kind") == "FUND_NO_FIXED_MATURITY"
+        reference = fact.get("source_reference")
+        currencies = {row["currency"] for row in rows if row.get("currency")}
+        known_currency = next(iter(currencies)) if len(currencies) == 1 else None
+        currency = fact.get("currency") or known_currency
+        if (not isinstance(currency, str) or len(currency) != 3 or not currency.isupper()
+                or not currency.isascii() or not currency.isalpha()
+                or len(currencies) > 1 or (known_currency and currency != known_currency)):
+            currency = None
+        values = {
+            "duration_years": str(duration) if duration is not None and duration >= 0 else None,
+            "credit": fact.get("credit_rating") if _reference(fact.get("credit_rating")) else None,
+            "maturity": maturity.isoformat() if maturity else "基金無固定到期日" if no_fixed_maturity else None,
+            "currency": currency,
+        }
+        items.append({"label": group["ticker"] or group["label"] or group["key"], **values,
+                      "missing": [key for key, value in values.items() if value is None],
+                      "source_reference": reference, "as_of_date": fact.get("as_of_date"),
+                      "currency_source": reference if fact.get("currency") else "本戶持倉或目標登錄"})
+    status = ("PENDING" if unclassified or any(row["missing"] for row in items) else
+              "KNOWN" if items else "NOT_APPLICABLE")
+    return {"status": status, "items": items, "unclassified": sorted(unclassified)}
+
+
+def _whole_allocation(tables, target, overview, evidence, draft, as_of):
+    candidate = evidence.get("adjusted_allocation")
+    weights = candidate.get("weights") if isinstance(candidate, dict) else None
+    original = {row["instrument_key"]: row["weight_units"] for row in target["lines"]}
+    names = {row["instrument_key"]: row for row in tables["portfolio_instrument"]}
+    options = original.keys() | names.keys()
+    stamp = None
+    if isinstance(candidate, dict):
+        try:
+            stamp = _date(candidate.get("as_of_utc"))
+        except (TypeError, ValueError, AttributeError):
+            pass
+    qualified = (stamp is not None and stamp <= as_of
+                 and _reference(candidate.get("source_reference"))
+                 and candidate.get("target_fingerprint") == _target_binding(target)["fingerprint"]
+                 and isinstance(weights, dict) and weights.keys() <= options
+                 and all(type(w) is int and 0 <= w <= 1_000_000 for w in weights.values())
+                 and sum(weights.values()) == 1_000_000)
+    retention = candidate.get("retention") if qualified else None
+    keys = retention.get("keep_keys") if isinstance(retention, dict) else None
+    retention_ready = (
+        bool(draft and draft.get("retained") and draft["stage"] == "READY_FOR_REVIEW"
+             and not draft["target_changed"])
+        and isinstance(keys, list) and all(isinstance(k, str) and k in original for k in keys)
+        and len(set(keys)) == len(keys)
+        and (keys or retention.get("no_constraints") is True)
+        and retention.get("review_id") == draft["review_id"]
+        and retention.get("answer") == draft["retained"]
+        and _reference(retention.get("source_reference"))
+    )
+    keep = [{"instrument_key": key, "original_weight_units": original[key],
+             "adjusted_weight_units": weights.get(key, 0),
+             "unchanged": original[key] == weights.get(key, 0)} for key in keys] if retention_ready else []
+    status = ("VERIFIED" if retention_ready and all(row["unchanged"] for row in keep)
+              else "RETENTION_CONFLICT" if retention_ready
+              else "RETENTION_PENDING" if qualified else "PENDING")
+    rows, accounted = [], set()
+    for group in overview["comparison"]:
+        keys = {row["instrument_key"] for row in group["roles"]}
+        if group["kind"] == "HOLDING":
+            keys.add(group["key"])
+        accounted.update(keys)
+        rows.append({"label": group["ticker"] or group["label"] or group["key"],
+                     "current_percent": group.get("current_percent"),
+                     "original_weight_units": group["weight_units"],
+                     "adjusted_weight_units": sum(weights.get(k, 0) for k in keys) if qualified else None})
+    if qualified:
+        for key in sorted(weights.keys() - accounted):
+            row = names[key]
+            rows.append({"label": row.get("ticker") or row.get("instrument_label") or key,
+                         "current_percent": None, "original_weight_units": 0,
+                         "adjusted_weight_units": weights[key]})
+    current = _decimal(overview["valuation"].get("total"))
+    return {"status": status, "basis": "整戶（含現金）", "rows": rows,
+            "current_total_percent": "100%" if current is not None and current > 0 else None,
+            "original_total_units": sum(original.values()),
+            "adjusted_total_units": sum(weights.values()) if qualified else None,
+            "source_reference": candidate.get("source_reference") if qualified else None,
+            "retention": keep, "retained_answer": draft.get("retained") if draft else None}
+
+
+def _render_whole_checks(checks):
+    cash, bond, whole = (checks[k] for k in ("cash_review", "bond_review", "whole_allocation"))
+    text = ["", "#### 現金、債券與調整後整戶"]
+    for category, label, value_key in (("settled", "帳本結算餘額", "settled_amount"),
+                                       ("planned", "預定投入", "amount"),
+                                       ("protected", "已確認保留現金", "amount")):
+        for row in cash[category]:
+            detail = f"，待付款 {_cell(row['pending_payable'])}" if row.get("pending_payable") is not None else ""
+            text.append(f"- {label}｜{_cell(row['account_key'])} {_cell(row['currency'])} "
+                        f"{_cell(row[value_key])}（{_cell(row['as_of_utc'])}，{_cell(row['source_reference'])}{detail}）。")
+    text.append("- " + cash["question"])
+    if bond["status"] == "NOT_APPLICABLE":
+        text.append("- 債券檢查：不適用。")
+    for row in bond["items"]:
+        text.append(f"- {_cell(row['label'])}｜期限 {_cell(row['duration_years'])} 年｜信用 {_cell(row['credit'])}"
+                    f"｜到期 {_cell(row['maturity'])}｜幣別 {_cell(row['currency'])}"
+                    f"（{_cell(row['as_of_date'])}，{_cell(row['source_reference'])}）。")
+    if bond["unclassified"]:
+        text.append("- 部分標的股債分類待核對。")
+    if whole["adjusted_total_units"] is not None:
+        text.extend(["", f"**整戶目前、原目標與調整後（{_cell(whole['source_reference'])}）**",
+                     "", "| 標的 | 目前 | 原目標 | 調整後 |", "| --- | ---: | ---: | ---: |"])
+        for row in whole["rows"]:
+            current = row["current_percent"]
+            present = f"{current}%" if current is not None else "待核對"
+            text.append(f"| {_cell(row['label'])} | {present} | {_percent(row['original_weight_units'])} "
+                        f"| {_percent(row['adjusted_weight_units'])} |")
+        text.append(f"| 整戶合計 | {_cell(whole['current_total_percent'])} | "
+                    f"{_percent(whole['original_total_units'])} | {_percent(whole['adjusted_total_units'])} |")
+    else:
+        text.append("- 調整後整戶比例待核對。")
+    if whole["retained_answer"] is not None:
+        text.append("- 本輪保留事項：" + _cell(whole["retained_answer"]))
+    for row in whole["retention"]:
+        text.append(f"  - {_cell(row['instrument_key'])}：原目標 {_percent(row['original_weight_units'])}，"
+                    f"調整後 {_percent(row['adjusted_weight_units'])}。")
+    messages = {"VERIFIED": "已核對本輪保留事項。",
+                "RETENTION_CONFLICT": "調整後比例與保留事項衝突，須重新核對。",
+                "RETENTION_PENDING": "保留事項與標的的對應待核對。"}
+    if whole["status"] in messages:
+        text.append("- " + messages[whole["status"]])
     return text

@@ -1,66 +1,66 @@
 {
   "schema": "V70.3/macro-feed-v1",
-  "asOf": "2026-11-29T20:19:26.447624+08:00",
+  "asOf": "2026-12-01T07:17:37.092500+08:00",
   "indicators": {
     "m07": {
-      "value": 26.8,
-      "dataDate": "2026-11-26",
+      "value": 23.81,
+      "dataDate": "2026-11-27",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m01": {
-      "value": 0.25,
-      "dataDate": "2026-11-27",
+      "value": 0.19,
+      "dataDate": "2026-11-30",
       "source": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
       "unit": "%",
       "method": "Treasury official daily_treasury_yield_curve daily CSV"
     },
     "m08": {
-      "value": 2.79,
-      "dataDate": "2026-11-27",
+      "value": 2.78,
+      "dataDate": "2026-11-30",
       "source": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
       "unit": "%",
       "method": "Treasury official daily_treasury_real_yield_curve daily CSV"
     },
     "m02": {
-      "value": 3.77,
-      "dataDate": "2026-11-26",
+      "value": 3.68,
+      "dataDate": "2026-11-27",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "%",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m09": {
-      "value": 104.010002,
-      "dataDate": "2026-11-27",
+      "value": 104.422997,
+      "dataDate": "2026-11-30",
       "source": "https://finance.yahoo.com/quote/DX-Y.NYB/",
       "unit": "",
       "method": "yfinance Yahoo Finance DX-Y.NYB 日K Close"
     },
     "m10": {
-      "value": 83.080002,
-      "dataDate": "2026-11-27",
+      "value": 82.419998,
+      "dataDate": "2026-11-30",
       "source": "https://finance.yahoo.com/quote/CL=F/",
       "unit": "USD/bbl",
       "method": "yfinance Yahoo Finance CL=F 日K Close"
     },
     "m12": {
-      "value": 95.300003,
-      "dataDate": "2026-11-27",
+      "value": 94.366798,
+      "dataDate": "2026-11-30",
       "source": "https://finance.yahoo.com/quote/%5EMOVE/",
       "unit": "",
       "method": "yfinance Yahoo Finance ^MOVE 日K Close"
     },
     "m13": {
-      "value": 2.16,
-      "dataDate": "2026-11-27",
+      "value": 2.17,
+      "dataDate": "2026-11-30",
       "source": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv | https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
       "unit": "%",
       "method": "Treasury derived five-year breakeven; not direct FRED T5YIE"
     },
     "m17": {
       "value": -0.29,
-      "dataDate": "2026-11-27",
+      "dataDate": "2026-11-30",
       "source": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv | https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
       "unit": "pp",
       "method": "Treasury derived five-year breakeven; not direct FRED T5YIE"

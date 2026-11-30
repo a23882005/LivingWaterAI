@@ -31,7 +31,8 @@ def member_db(tmp_path):
             ]
         ],
         "portfolio_position": [
-            {"account_key": account, "instrument_key": key, "quantity_decimal": quantity, "as_of_utc": DATE}
+            {"account_key": account, "instrument_key": key, "quantity_decimal": quantity, "as_of_utc": DATE,
+             "position_source_reference": f"帳本-{account}"}
             for account, key, quantity in [("TW", "STOCK", "5"), ("US", "EXTRA", "2")]
         ],
         "currency_registry": [{"currency_code": key, "minor_digits": 2, "data_state": "VERIFIED"}
@@ -94,7 +95,7 @@ def test_t06_all_targets_denominator_scope_and_dates(member_db):
 
 def test_t07_holdings_only_target_only_and_unknown(member_db):
     with sqlite3.connect(member_db) as db:
-        db.execute("INSERT INTO portfolio_position VALUES (?, 'US', 'UNKNOWN', NULL, ?)", (CLIENT, DATE))
+        db.execute("INSERT INTO portfolio_position VALUES (?, 'US', 'UNKNOWN', NULL, ?, '帳本-US')", (CLIENT, DATE))
     result = entry(member_db)
     comparison = {row["ticker"]: row for row in result["overview"]["comparison"] if row["ticker"]}
     assert comparison["EX"]["status"] == "HOLDING_ONLY"
@@ -232,3 +233,107 @@ def test_t09_preserves_original_target_after_update(member_db, tmp_path):
     assert resumed["target_changed"] is True
     assert resumed["answers"]["changes"] == "先保留這一輪"
     assert reopened["result"]["target"]["version"] == 5
+
+
+def round_evidence(snapshot, **extras):
+    return dict(
+        client_id=CLIENT, source_db_sha256=snapshot["source_sha256"],
+        source_reference="同輪行情與核准股債分類", as_of_utc=DATE,
+        base_currency="TWD", fx={"USD": "30"},
+        prices={"STOCK": {"amount": "200", "currency": "TWD"},
+                "EXTRA": {"amount": "50", "currency": "USD"}},
+        **extras,
+    )
+
+
+def test_t10_reports_discrepancies_with_both_dated_sources(member_db):
+    def evidence(snapshot):
+        return round_evidence(snapshot, holdings_comparison={
+            "source_reference": "截圖-01", "as_of_utc": "2026-11-26T08:00:00Z",
+            "positions": [{"account_key": "TW", "instrument_key": "STOCK", "quantity": "8"},
+                          {"account_key": "US", "instrument_key": "EXTRA", "quantity": "2"}],
+        })
+
+    result = entry(member_db, evidence)
+    check = result["checks"]["holdings"]
+    assert check["status"] == "DIFFERENT"
+    different, consistent = check["items"]
+    assert different["ledger"] == {"quantity": "5", "as_of_utc": DATE, "source_reference": "帳本-TW"}
+    assert different["screenshot"] == {
+        "quantity": "8", "as_of_utc": "2026-11-26T08:00:00Z", "source_reference": "截圖-01"}
+    assert consistent["status"] == "MATCH"
+    assert all(text in result["text"] for text in ("截圖-01", "帳本-TW", "台灣帳戶"))
+    assert "成交、轉倉" in check["question"]
+
+
+@pytest.mark.parametrize("uncertain", ["wrong_owner", "duplicate", "unknown_book_row"])
+def test_t10_missing_or_untrusted_proof_does_not_invent_positions(member_db, uncertain):
+    def evidence(snapshot):
+        row = {"account_key": "TW", "instrument_key": "STOCK", "quantity": "8"}
+        if uncertain == "unknown_book_row":
+            row["instrument_key"] = "UNKNOWN"
+        result = round_evidence(snapshot, holdings_comparison={
+            "source_reference": "截圖證據", "as_of_utc": DATE,
+            "positions": [row, row] if uncertain == "duplicate" else [row],
+        })
+        if uncertain == "wrong_owner":
+            result["client_id"] = "other-household"
+        return result
+
+    result = entry(member_db, evidence)
+    check = result["checks"]["holdings"]
+    assert check["status"] == "PENDING"
+    if uncertain == "unknown_book_row":
+        assert check["items"][0]["ledger"]["quantity"] is None
+    else:
+        assert check["items"] == []
+
+
+def test_t11_whole_account_and_equity_use_different_denominators(member_db):
+    result = entry(member_db, lambda source: round_evidence(source, asset_classes={"EXTRA": "EQUITY"}))
+    gap = result["checks"]["gap"]
+    assert gap["whole"]["basis"] == "整戶（含現金）"
+    assert gap["whole"]["denominator"] == "8000.00"
+    assert gap["equity"]["basis"] == "股票桶（各自按股票合計）"
+    assert gap["equity"]["current_denominator"] == "4000"
+    assert gap["equity"]["target_denominator_units"] == 600000
+    assert next(row for row in gap["whole"]["items"] if row["label"] == "ST")["difference_pp"] == "-47.50"
+    assert next(row for row in gap["equity"]["items"] if row["label"] == "ST") == {
+        "label": "ST", "current_percent": "25.00", "target_percent": "100.00", "difference_pp": "-75.00"}
+    assert "各自股票桶為分母" in result["text"]
+    assert gap["equity"]["classification_reference"] == "同輪行情與核准股債分類"
+
+
+@pytest.mark.parametrize("classes", [{}, {"EXTRA": {"invalid": "EQUITY"}}])
+def test_t11_an_etf_wrapper_does_not_imply_equity(member_db, classes):
+    result = entry(member_db, lambda source: round_evidence(source, asset_classes=classes))
+    gap = result["checks"]["gap"]
+    assert gap["whole"]["denominator"] == "8000.00"
+    assert gap["equity"]["items"] == [] and gap["equity"]["target_denominator_units"] is None
+    assert "股債分類" in gap["question"]
+
+
+@pytest.mark.parametrize("with_valuation", [True, False])
+def test_t12_combines_different_accounts_once_and_keeps_trace(member_db, with_valuation):
+    with sqlite3.connect(member_db) as db:
+        db.executemany("INSERT INTO portfolio_position VALUES (?, ?, 'STOCK', ?, ?, ?)", [
+            (CLIENT, "TW", "99", "2026-11-26T08:00:00Z", "歷史帳本"),
+            (CLIENT, "US", "2", DATE, "帳本-US"),
+        ])
+    result = entry(member_db, round_evidence if with_valuation else None)
+    check = result["checks"]["concentration"]
+    positions = [row for row in check["positions"] if row["instrument_key"] == "STOCK"]
+    assert len(positions) == 1
+    item = positions[0]
+    assert item["quantity"] == "7"
+    assert [(row["account_key"], row["source_reference"]) for row in item["accounts"]] == [
+        ("TW", "帳本-TW"), ("US", "帳本-US")]
+    assert all(row["as_of_utc"] == DATE for row in item["accounts"])
+    if with_valuation:
+        assert item["market_value"] == "1400" and item["portfolio_percent"] == "16.67"
+        assert check["denominator"] == "8400.00"
+        assert [row["label"] for row in check["largest"]] == ["EX", "ST"]
+        assert "ST 合計 7 股（台灣帳戶 5 股、美元帳戶 2 股）" in result["text"]
+    else:
+        assert check["largest"] == [] and item["portfolio_percent"] is None
+        assert "匯率" in check["question"]

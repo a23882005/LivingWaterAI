@@ -160,8 +160,10 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
                 # Quotes are optional at entry. A provider failure must not hide targets.
                 pass
         overview = _overview(snapshot, selection, as_of, valuation)
+        checks = _holdings_checks(snapshot, selection, overview, valuation, as_of)
         result = {"status": "REVIEW_TARGET_READY", "target": selection,
-                  "overview": overview, "text": _render_overview(selection, overview)}
+                  "overview": overview, "checks": checks,
+                  "text": _render_overview(selection, overview) + "\n\n" + _render_checks(checks)}
         if draft is not None:
             result["draft"] = draft
             result["text"] += "\n\n" + _render_draft(draft)
@@ -312,7 +314,9 @@ def _valuation(snapshot, positions, cash, accounts, source, as_of, groups):
     """Use optional trusted quotes and direct-to-base FX for a single dated run.
 
     The provider binds the run to the exact account snapshot and supplies
-    prices by instrument key and FX by source currency.
+    prices by instrument key and FX by source currency. The same bound
+    source can include asset_classes by key and dated holdings_comparison
+    data with a screenshot reference and normalized account/position rows.
     """
     def pending(reasons, stamp=None):
         return {"status": "PENDING", "as_of_utc": stamp, "currency": None,
@@ -381,6 +385,8 @@ def _valuation(snapshot, positions, cash, accounts, source, as_of, groups):
     if missing or not values:
         return pending(missing or {"缺估值部位"}, stamp)
     total = sum(values.values())
+    for row in positions:
+        row["market_value_base"] = str(values[id(row)])
     if total > 0:
         for group in groups:
             if group["status"] == "PENDING" or group["weight_units"] is None:
@@ -393,7 +399,7 @@ def _valuation(snapshot, positions, cash, accounts, source, as_of, groups):
             group["current_percent"] = str((ratio * 100).quantize(Decimal("0.01")))
             group["difference_pp"] = str(((ratio - target_ratio) * 100).quantize(Decimal("0.01")))
     return {"status": "VERIFIED", "as_of_utc": stamp, "currency": base,
-            "total": str(total), "missing": []}
+            "total": str(total), "missing": [], "source_reference": source["source_reference"]}
 
 
 def _overview(snapshot, target, as_of, valuation):
@@ -590,4 +596,227 @@ def _render_draft(draft):
         text.append("正式目標已更新，已保留本輪原目標及作答。")
     question = draft["next_question"]
     text.append(question["text"] if question else "已收齊本輪作答。")
+    return "\n".join(text)
+
+
+def _review_evidence(snapshot, source, as_of):
+    if (not isinstance(source, dict) or source.get("client_id") != snapshot["client_id"]
+            or source.get("source_db_sha256") != snapshot["source_sha256"]
+            or not isinstance(source.get("source_reference"), str) or not source["source_reference"].strip()):
+        return {}
+    try:
+        return source if _date(source.get("as_of_utc")) <= as_of else {}
+    except (TypeError, AttributeError, ValueError):
+        return {}
+
+
+def _position_check(positions, evidence, as_of):
+    screenshot = evidence.get("holdings_comparison")
+    if not isinstance(screenshot, dict):
+        return {"status": "PENDING", "items": [],
+                "question": "若要核對帳本差異，請提供含日期、帳戶及股數的持倉截圖。"}
+    reference = screenshot.get("source_reference")
+    stamp = screenshot.get("as_of_utc")
+    rows = screenshot.get("positions")
+    try:
+        if not isinstance(reference, str) or not reference.strip() or _date(stamp) > as_of:
+            raise ValueError("SCREENSHOT_EVIDENCE_NOT_READY")
+    except (TypeError, AttributeError, ValueError):
+        rows = None
+    if not isinstance(rows, list) or not rows:
+        return {"status": "PENDING", "items": [],
+                "question": "請補齊截圖的日期、來源、帳戶和持倉明細。"}
+
+    by_key = {(row["account_key"], row["instrument_key"]): row for row in positions}
+    used, results = set(), []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        key = row.get("account_key"), row.get("instrument_key")
+        quantity = _decimal(row.get("quantity"))
+        if (not all(isinstance(part, str) and part for part in key)
+                or key in used or quantity is None):
+            return {"status": "PENDING", "items": [],
+                    "question": "請先核對截圖上的帳戶、標的與股數是否唯一且完整。"}
+        used.add(key)
+        official = by_key.get(key, {})
+        expected = _decimal(official.get("quantity")) if official.get("status") == "HELD" else None
+        status = "PENDING" if expected is None else "MATCH" if expected == quantity else "DIFFERENT"
+        results.append({
+            "status": status, "account_key": key[0], "instrument_key": key[1],
+            "label": official.get("ticker") or official.get("label") or key[1],
+            "ledger": {"quantity": str(expected) if expected is not None else None,
+                       "as_of_utc": official.get("as_of_utc"), "source_reference": official.get("source_reference")},
+            "screenshot": {"quantity": str(quantity), "as_of_utc": stamp, "source_reference": reference},
+        })
+    if len(results) != len(rows):
+        return {"status": "PENDING", "items": [], "question": "請補齊截圖持倉明細。"}
+    status = ("DIFFERENT" if any(row["status"] == "DIFFERENT" for row in results)
+              else "PENDING" if any(row["status"] == "PENDING" for row in results) else "MATCH")
+    return {"status": status, "items": results, "question":
+            "請確認兩個時間點間是否有成交、轉倉或其他股數變動。" if status != "MATCH" else None}
+
+
+_EQUITY_TYPES = {"STOCK", "EQUITY", "股票", "股票ETF"}
+_OTHER_TYPES = {"BOND", "CASH", "債券", "債券ETF", "現金", "cash"}
+
+
+def _equity_group(group, classes):
+    if group["kind"] in {"CASH", "CASH_HOLDING"}:
+        return False
+
+    def classification(row):
+        kind = row["asset_type"]
+        if kind in _EQUITY_TYPES:
+            return True
+        if kind in _OTHER_TYPES:
+            return False
+        # An ETF wrapper alone does not establish its underlying asset class.
+        trusted = classes.get(row["instrument_key"])
+        return True if trusted == "EQUITY" else False if trusted in ("BOND", "CASH", "OTHER") else None
+
+    # Document roles govern its target weight, while booked positions govern
+    # the current bucket. Preserve the SGOV cash/bond split outside equities.
+    target = {classification(row) for row in group["roles"]}
+    current = {classification(row) for row in group["current"]}
+    return (next(iter(target)) if len(target) == 1 else False if not target else None,
+            next(iter(current)) if len(current) == 1 else False if not current else None)
+
+
+def _percent_of(numerator, denominator):
+    return (numerator / denominator * 100).quantize(Decimal("0.01"))
+
+
+def _gap_check(comparison, valuation, evidence, target):
+    rows = [{
+        "label": group["ticker"] or group["label"] or group["key"],
+        "current_percent": group.get("current_percent"),
+        "target_percent": _percent(group["weight_units"]),
+        "difference_pp": group.get("difference_pp"),
+    } for group in comparison]
+    whole = {"basis": "整戶（含現金）", "as_of_utc": valuation.get("as_of_utc"), "items": rows,
+             "source_reference": valuation.get("source_reference"), "denominator": valuation.get("total")}
+    source = evidence.get("asset_classes")
+    classes = source if isinstance(source, dict) else {}
+    candidates = []
+    question = None
+    for group in comparison:
+        if group["kind"] in {"CASH", "CASH_HOLDING"}:
+            continue
+        asset_target, asset_now = _equity_group(group, classes)
+        if (asset_target is None or asset_now is None or group["status"] == "PENDING"
+                or (group["roles"] and group["current"] and asset_target != asset_now)):
+            question = "請補齊標的的股債分類或持倉對應，再核對股票桶比例。"
+            break
+        if asset_target or asset_now:
+            candidates.append((group, asset_target, asset_now))
+    if any(asset_now and group.get("current_value") is None for group, _, asset_now in candidates):
+        question = question or "請補同輪價格、匯率與現金餘額，以核對股票桶比例。"
+
+    equity = {"basis": "股票桶（各自按股票合計）", "items": [], "current_denominator": None,
+              "target_denominator_units": None, "source_reference": valuation.get("source_reference"),
+              "classification_reference": evidence.get("source_reference") if classes else None}
+    if question is None:
+        current_total = sum((Decimal(g["current_value"]) for g, _, now in candidates if now), Decimal(0))
+        target_total = sum(g["weight_units"] for g, t, _ in candidates if t)
+        if current_total <= 0 or target_total <= 0:
+            question = "目前或目標沒有可比較的股票桶分母。"
+        else:
+            equity.update(current_denominator=str(current_total), target_denominator_units=target_total)
+            for group, t, now in candidates:
+                current = (Decimal(group["current_value"]) / current_total) if now else Decimal(0)
+                desired = Decimal(group["weight_units"] if t else 0) / Decimal(target_total)
+                equity["items"].append({"label": group["ticker"] or group["label"] or group["key"],
+                                        "current_percent": str(_percent_of(current, 1)),
+                                        "target_percent": str(_percent_of(desired, 1)),
+                                        "difference_pp": str(_percent_of(current - desired, 1))})
+    return {"whole": whole, "equity": equity, "question": question,
+            "target_reference": target.get("source_reference")}
+
+
+def _concentration(positions, valuation):
+    combined = {}
+    for row in positions:
+        key = row["instrument_key"]
+        entry = combined.setdefault(key, {"instrument_key": key, "label": row["ticker"] or row["label"] or key,
+                                          "accounts": [], "quantity": None, "market_value": None,
+                                          "portfolio_percent": None})
+        entry["accounts"].append({
+            "account_key": row["account_key"], "quantity": row["quantity"], "as_of_utc": row["as_of_utc"],
+            "source_reference": row["source_reference"], "currency": row["currency"],
+            "market_value": row.get("market_value_base"),
+        })
+    total = _decimal(valuation.get("total"))
+    ranked = []
+    for entry in combined.values():
+        accounts = entry["accounts"]
+        if all(row["quantity"] is not None for row in accounts):
+            entry["quantity"] = str(sum(Decimal(row["quantity"]) for row in accounts))
+        if total is not None and total > 0 and all(row["market_value"] is not None for row in accounts):
+            amount = sum(Decimal(row["market_value"]) for row in accounts)
+            entry["market_value"] = str(amount)
+            entry["portfolio_percent"] = str(_percent_of(amount, total))
+            ranked.append(entry)
+    ranked.sort(key=lambda row: (-Decimal(row["market_value"]), row["instrument_key"]))
+    return {"basis": "整戶（含現金）", "currency": valuation.get("currency"),
+            "denominator": valuation.get("total"), "as_of_utc": valuation.get("as_of_utc"),
+            "source_reference": valuation.get("source_reference"),
+            "positions": list(combined.values()), "largest": ranked[:3],
+            "question": "前三大持倉的比例符合您的安排嗎？" if ranked else
+                        "請補同輪市值與匯率，再比較跨帳戶集中度。"}
+
+
+def _holdings_checks(snapshot, target, overview, source, as_of):
+    evidence = _review_evidence(snapshot, source, as_of)
+    positions, valuation = overview["positions"], overview["valuation"]
+    checks = {
+        "holdings": _position_check(positions, evidence, as_of),
+        "gap": _gap_check(overview["comparison"], valuation, evidence, target),
+        "concentration": _concentration(positions, valuation),
+    }
+    labels = {row["account_key"]: row["label"] for row in overview["accounts"]}
+    for row in checks["holdings"]["items"]:
+        row["account_label"] = labels.get(row["account_key"]) or row["account_key"]
+    for position in checks["concentration"]["positions"]:
+        for account in position["accounts"]:
+            account["account_label"] = labels.get(account["account_key"]) or account["account_key"]
+    return checks
+
+
+def _render_checks(checks):
+    holding, gap, concentration = (checks[key] for key in ("holdings", "gap", "concentration"))
+    text = ["#### 持倉、差距與集中度"]
+    for item in holding["items"]:
+        if item["status"] == "MATCH":
+            continue
+        ledger, incoming = item["ledger"], item["screenshot"]
+        text.append(
+            f"- {_cell(item['label'])}（{_cell(item['account_label'])}）｜帳本 {_cell(ledger['quantity'])} 股"
+            f"（{_cell(ledger['as_of_utc'])}，{_cell(ledger['source_reference'])}），"
+            f"截圖 {_cell(incoming['quantity'])} 股（{_cell(incoming['as_of_utc'])}，{_cell(incoming['source_reference'])}）。"
+        )
+    if holding["question"]:
+        text.append("- 持倉：" + holding["question"])
+    elif holding["items"]:
+        text.append("- 已核對的截圖股數與帳本一致。")
+    equity = gap["equity"]
+    if equity["items"]:
+        text.extend(["", "**股票桶（目前及目標各以各自股票桶為分母）**",
+                     "", "| 標的 | 目前 | 目標 | 差距（百分點） |", "| --- | ---: | ---: | ---: |"])
+        text.extend(f"| {_cell(row['label'])} | {row['current_percent']}% | {row['target_percent']}% | {row['difference_pp']} |"
+                    for row in equity["items"])
+    elif gap["question"]:
+        text.append("- 股票桶：" + gap["question"])
+    if concentration["largest"]:
+        listing = "、".join(f"{_cell(x['label'])} {x['portfolio_percent']}%" for x in concentration["largest"])
+        text.append(f"- 整戶持倉集中度（含現金作分母）：{listing}。")
+        for item in concentration["largest"]:
+            if len(item["accounts"]) > 1:
+                account_shares = "、".join(
+                    f"{_cell(row['account_label'])} {_cell(row['quantity'])} 股"
+                    for row in item["accounts"]
+                )
+                text.append(f"  - {_cell(item['label'])} 合計 {_cell(item['quantity'])} 股（{account_shares}）。")
+    if concentration["question"]:
+        text.append("- 集中度：" + concentration["question"])
     return "\n".join(text)

@@ -684,6 +684,18 @@ def month_delta(f):
         print('FREE_BREAKEVEN_MONTH_FALLBACK',str(exc)[:180],flush=True)
     raise RuntimeError('Treasury primary and original FRED month baseline unavailable')
 
+def ism_reference_period(key, now_utc):
+    """Switch report month only at the verified publication time for this sector."""
+    today = now_utc.astimezone(dt.timezone(dt.timedelta(hours=8))).date()
+    nominal = pd.Period(today.strftime('%Y-%m'), freq='M') - 1
+    record = verified_monthly_calendar(today, now_utc).get(key)
+    if record and record["observation_month"] == str(nominal - 1):
+        upcoming = dt.datetime.fromisoformat(record["next_release_at_utc"].replace("Z", "+00:00"))
+        if now_utc < upcoming:
+            return nominal - 1
+    return nominal
+
+
 def ism_official(f, key):
     """Official ISM monthly headline PMI only; reject wrong month and subindex."""
     from html import unescape
@@ -691,11 +703,9 @@ def ism_official(f, key):
             'july','august','september','october','november','december')
     family='pmi' if key=='m04' else 'services'
     label='Manufacturing' if key=='m04' else 'Services'
-    now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
-    # Prefer this month's target. If that official report page is temporarily
-    # unavailable, check the SAME month's official newsroom roundup instead.
-    # Do not return last month's PMI as a newly fetched current headline.
-    target=(pd.Period(now.strftime('%Y-%m'),freq='M')-1)
+    # Select the latest published month first. Transport fallback must remain
+    # in that same month, even if a newer report fails after its release time.
+    target=ism_reference_period(key,dt.datetime.now(dt.timezone.utc))
     attempts=[]
     if key=='m04' and str(target)=='2026-10':
         url='https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/pmi/r4in202610pmi.pdf'

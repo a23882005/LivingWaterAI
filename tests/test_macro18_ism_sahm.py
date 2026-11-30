@@ -38,6 +38,26 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(r['observation_date'],'2026-09-01')
             self.assertEqual(fake.fredattempts['ISM_'+key][-1]['result'],'OK')
 
+    def test_each_ism_reference_month_changes_at_its_official_release(self):
+        calendar = {
+            'm04': {'observation_month': '2026-10', 'next_release_at_utc': '2026-12-01T15:00:00Z'},
+            'm15': {'observation_month': '2026-10', 'next_release_at_utc': '2026-12-03T15:00:00Z'},
+        }
+        with patch.object(macro, 'verified_monthly_calendar', return_value=calendar):
+            cases = [
+                ('2026-11-30T23:00:00+00:00', 'm04', '2026-10'),
+                ('2026-12-01T14:59:59+00:00', 'm04', '2026-10'),
+                ('2026-12-01T15:00:00+00:00', 'm04', '2026-11'),
+                ('2026-12-01T15:00:00+00:00', 'm15', '2026-10'),
+                ('2026-12-03T15:00:00+00:00', 'm15', '2026-11'),
+                ('2027-01-01T00:00:00+00:00', 'm15', '2026-12'),
+            ]
+            for stamp, key, expected in cases:
+                with self.subTest(stamp=stamp, key=key):
+                    self.assertEqual(str(macro.ism_reference_period(key, dt.datetime.fromisoformat(stamp))), expected)
+        with patch.object(macro, 'verified_monthly_calendar', return_value={}):
+            self.assertEqual(str(macro.ism_reference_period('m04', dt.datetime.fromisoformat(cases[0][0]))), '2026-11')
+
     def test_ism_rejects_wrong_month_after_release(self):
         fake=SimpleNamespace(timeout=10,s=SimpleNamespace(get=lambda *a,**k:FakeResponse(
             '<html><h1>August 2026 ISM® Manufacturing PMI® Report</h1>'

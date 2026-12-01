@@ -155,9 +155,9 @@ jobs:
         run: |
           # The scheduled release normally reuses the matching 09:00 intake.
           # A delayed release or a changed formal baseline needs a new batch.
-          if python - <<'PY'
+          if PYTHONPATH=scripts python - <<'PY'
           from datetime import datetime, timezone
-          from scripts.v70_family_pipeline import Drive, read_baseline, wait_intake
+          from v70_family_pipeline import Drive, read_baseline, wait_intake
 
           drive = Drive()
           _, parent, _, baseline = read_baseline(drive)

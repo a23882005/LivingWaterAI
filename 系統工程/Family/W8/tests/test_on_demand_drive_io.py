@@ -1,9 +1,49 @@
+from hashlib import sha256
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import shutil
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from on_demand_drive_io import Binding, OnDemandWriteback, inspect, seal_working_copy
+
+class ReviewBackend:
+    def __init__(self, file_id, data):
+        self.file_id = file_id
+        self.files = {file_id: data}
+        self.writes = 0
+        self.backups = 0
+        self.fail_write_ack = False
+        self.fail_backup = False
+        self.update_on_backup = None
+        self.readback_override = None
+
+    def read(self, file_id):
+        if file_id == self.file_id and self.writes and self.readback_override is not None:
+            return self.readback_override
+        return self.files[file_id]
+
+    def backup(self, file_id):
+        if self.fail_backup:
+            raise OSError('backup unavailable')
+        self.backups += 1
+        backup_id = f'backup-{self.backups}'
+        self.files[backup_id] = self.files[file_id]
+        if self.update_on_backup is not None:
+            self.files[file_id] = self.update_on_backup
+        return backup_id
+
+    def backup_info(self, file_id):
+        return {'source_id': self.file_id, 'sha256': sha256(self.files[file_id]).hexdigest()}
+
+    def write(self, file_id, data):
+        assert file_id == self.file_id
+        self.writes += 1
+        self.files[file_id] = data
+        if self.fail_write_ack:
+            raise OSError('response interrupted')
+
 
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -98,5 +138,79 @@ class Tests(unittest.TestCase):
     def test_bad_sqlite(self):
         self.remote.write_bytes(b'not sqlite')
         with self.assertRaises(ValueError):inspect(self.remote,self.binding)
+
+    def review_fixture(self):
+        self.plan['writeback_mode'] = 'SERIALIZED_REVIEW'
+        locks = self.root / 'resource-locks'
+        locks.mkdir(mode=0o700)
+        return ReviewBackend(self.binding.file_id, self.original.read_bytes()), locks
+
+    def test_t27_and_t28_retry_recovers_verified_commit_without_second_write(self):
+        backend, locks = self.review_fixture()
+        backend.fail_write_ack = True
+        pending = self.io.commit_review(self.plan, backend, locks, self.checks)
+        self.assertEqual((pending['status'], pending['stage']), ('REVIEW_WRITEBACK_PENDING', 'WRITE'))
+        result = self.io.commit_review(self.plan, backend, locks, self.checks)
+        self.assertEqual(result['status'], 'PERSISTED_REMOTE_VERIFIED')
+        self.assertTrue(result['recovered'])
+        self.assertEqual((backend.backups, backend.writes), (1, 1))
+
+    def test_t29_backup_failure_stops_write_and_allows_same_plan_to_resume(self):
+        backend, locks = self.review_fixture()
+        backend.fail_backup = True
+        pending = self.io.commit_review(self.plan, backend, locks, self.checks)
+        self.assertEqual((pending['status'], pending['stage']), ('REVIEW_WRITEBACK_PENDING', 'BACKUP'))
+        self.assertEqual(backend.writes, 0)
+        backend.fail_backup = False
+        self.assertEqual(self.io.commit_review(self.plan, backend, locks, self.checks)['status'],
+                         'PERSISTED_REMOTE_VERIFIED')
+
+    def test_t29_external_update_after_backup_blocks_old_candidate(self):
+        backend, locks = self.review_fixture()
+        with sqlite3.connect(self.fresh) as c:
+            c.execute('UPDATE values_test SET n=3')
+        backend.update_on_backup = self.fresh.read_bytes()
+        outcome = self.io.commit_review(self.plan, backend, locks, self.checks)
+        self.assertEqual((outcome['status'], outcome['stage']), ('REVIEW_WRITEBACK_CONFLICT', 'RECHECK_SOURCE'))
+        self.assertEqual(backend.read(self.binding.file_id), backend.update_on_backup)
+        self.assertEqual(backend.writes, 0)
+
+    def test_t30_failed_readback_does_not_report_commit_or_write_over_actual_data(self):
+        backend, locks = self.review_fixture()
+        backend.readback_override = self.original.read_bytes()
+        pending = self.io.commit_review(self.plan, backend, locks, self.checks)
+        self.assertEqual((pending['status'], pending['stage'], pending['issue']),
+                         ('REVIEW_WRITEBACK_PENDING', 'VERIFY_READBACK', 'REMOTE_BYTES_MISMATCH'))
+        backend.readback_override = None
+        repaired = self.io.commit_review(self.plan, backend, locks, self.checks)
+        self.assertEqual(repaired['status'], 'PERSISTED_REMOTE_VERIFIED')
+        self.assertEqual(backend.writes, 1)
+
+    def test_t31_parallel_updates_through_shared_writer_do_not_overwrite(self):
+        backend, locks = self.review_fixture()
+        with sqlite3.connect(self.fresh) as c:
+            c.execute('UPDATE values_test SET n=3')
+        other = self.io.prepare(self.original, self.fresh)
+        other['writeback_mode'] = 'SERIALIZED_REVIEW'
+        start = Barrier(2)
+        def apply(job):
+            plan, value = job
+            separate_writer = OnDemandWriteback(self.binding, lambda: 'AR')
+            start.wait(timeout=5)
+            return separate_writer.commit_review(plan, backend, locks, [('SELECT n FROM values_test', (), [(value,)])])
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            out = list(executor.map(apply, [(self.plan, 2), (other, 3)]))
+        self.assertCountEqual([r['status'] for r in out], ['PERSISTED_REMOTE_VERIFIED', 'REVIEW_WRITEBACK_CONFLICT'])
+        self.assertEqual((backend.backups, backend.writes), (1, 1))
+        winner = out.index(next(r for r in out if r['status'] == 'PERSISTED_REMOTE_VERIFIED'))
+        self.assertEqual(backend.files[self.binding.file_id], [self.candidate, self.fresh][winner].read_bytes())
+
+    def test_t31_direct_connector_cannot_bypass_serialized_writer(self):
+        self.review_fixture()
+        result = self.io.authorize_update(self.plan, self.fresh, self.backup, 'backup',
+                                          candidate_file_uri=str(self.candidate), local_upload_supported=True)
+        self.assertEqual(result, {'status': 'SHARED_REVIEW_WRITER_REQUIRED'})
+
 
 if __name__=='__main__':unittest.main()

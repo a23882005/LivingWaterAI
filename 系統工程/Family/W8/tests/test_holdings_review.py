@@ -134,7 +134,7 @@ def test_t08_multicurrency_requires_same_round_evidence(member_db, missing):
 
 
 def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file", valuation=None,
-               framework_producer=None, staging_dir=None):
+               framework_producer=None, staging_dir=None, review_backend=None, lock_dir=None):
     login = FakeFamilyLogin("AR", client_id)
     menu = M.build_project_menu(
         family_login=login, project_name="Arthur", family_alias="Arthur",
@@ -143,6 +143,7 @@ def draft_menu(db, draft_dir, *, client_id=CLIENT, file_id="fixture-file", valua
         official_drive_file_id=file_id, family12_downloaded_file_id=file_id,
         family12_draft_dir=draft_dir, family12_valuation_provider=valuation,
         family12_framework_source_producer=framework_producer, mutation_staging_dir=staging_dir,
+        review_writeback_backend=review_backend, review_writeback_lock_dir=lock_dir,
     )
     assert menu.select(12)["status"] == "LOGIN_REQUIRED"
     return menu, menu.login("synthetic-secret")
@@ -926,7 +927,7 @@ def test_t24_save_review_preserves_all_formal_targets(member_db, tmp_path, compl
     fresh = copyfile(member_db, tmp_path / "separate_fresh_read.db")
     allowed = writer.authorize_update(plan, fresh, backup, "distinct-backup-id",
                                       candidate_file_uri=plan["candidate"]["path"], local_upload_supported=True)
-    assert allowed["update_file_args"]["fileId"] == "fixture-file"
+    assert allowed == {"status": "SHARED_REVIEW_WRITER_REQUIRED"}
     downloaded = copyfile(Path(plan["candidate"]["path"]), tmp_path / "fresh_readback.db")
     verified = writer.verify_readback(plan, downloaded, "fixture-file", record["readback_checks"])
     assert verified["status"] == "PERSISTED_REMOTE_VERIFIED" and verified["field_checks"] == 3
@@ -961,8 +962,9 @@ def test_t26_resend_reads_official_receipt_without_original_draft(member_db, tmp
     bridge = M._load(M.ROOT / "on_demand_drive_io.py", "test_review_retry_writeback")
     writer = bridge.OnDemandWriteback(bridge.Binding("AR", CLIENT, "fixture-file", "Arthur"), lambda: "AR")
     backup = copyfile(member_db, tmp_path / "retry_backup.db")
-    with pytest.raises(RuntimeError, match="STALE_SOURCE_OR_BACKUP_MISMATCH"):
-        writer.authorize_update(repeat["writeback_plan"], downloaded, backup, "distinct-backup-id")
+    assert writer.authorize_update(repeat["writeback_plan"], downloaded, backup, "distinct-backup-id") == {
+        "status": "SHARED_REVIEW_WRITER_REQUIRED",
+    }
     # A reopened project has no old working files or even a staging directory.
     reopened, _ = draft_menu(downloaded, None)
     saved = reopened.select(12, payload=save)
@@ -1032,7 +1034,7 @@ def test_t25_explicit_adoption_adds_exactly_one_formal_target_version(member_db,
     remote = copyfile(member_db, tmp_path / "fresh_remote.db")
     permitted = writer.authorize_update(plan, remote, backup, "backup-id", candidate_file_uri=plan["candidate"]["path"],
                                         local_upload_supported=True)
-    assert permitted["update_file_args"]["fileId"] == "fixture-file"
+    assert permitted == {"status": "SHARED_REVIEW_WRITER_REQUIRED"}
     copyfile(plan["candidate"]["path"], remote)
     checked = writer.verify_readback(plan, remote, "fixture-file", business["readback_checks"])
     assert checked["status"] == "PERSISTED_REMOTE_VERIFIED" and checked["field_checks"] == 8
@@ -1096,3 +1098,31 @@ def test_t27_receipt_requires_the_matching_formal_target(member_db, tmp_path, ad
     result = fresh.select(12, payload=action)
     assert result["status"] == "REVIEW_SOURCE_PENDING"
     assert "receipt" not in result["result"]
+
+
+
+def test_t28_menu_recovers_adoption_after_commit_response_lost(member_db, tmp_path, adoption_round):
+    from test_on_demand_drive_io import ReviewBackend
+
+    _, folder, evidence, _, screen = adoption_round
+    lock_dir = tmp_path / "shared"
+    lock_dir.mkdir(mode=0o700)
+    backend = ReviewBackend("fixture-file", member_db.read_bytes())
+    backend.fail_write_ack = True
+    menu, _ = draft_menu(member_db, folder, valuation=evidence, staging_dir=folder,
+                         review_backend=backend, lock_dir=lock_dir)
+    action = screen["adopt_action"]
+    first = menu.select(12, payload=action)
+    assert first["status"] == "REVIEW_WRITEBACK_PENDING"
+    assert first["result"]["resume_action"] == action
+    assert "receipt" not in first["result"] and backend.writes == 1
+
+    remote = tmp_path / "actual_drive_fetch.db"
+    remote.write_bytes(backend.read("fixture-file"))
+    reopened, _ = draft_menu(remote, None)
+    replay = reopened.select(12, payload=action)
+    assert replay["status"] == "REVIEW_ADOPTED"
+    assert replay["result"]["receipt"]["version"] == 5
+    with sqlite3.connect(remote) as db:
+        assert db.execute("SELECT COUNT(*) FROM holdings_review_adoption").fetchone() == (1,)
+    assert backend.writes == 1

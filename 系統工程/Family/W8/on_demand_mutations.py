@@ -30,7 +30,7 @@ def _load(name, filename):
 class OnDemandMutationStager:
     def __init__(self, *, auth, login_account, client_id, family_alias,
                  official_drive_file_id, downloaded_db_path, verified_drive_sha256,
-                 staging_dir):
+                 staging_dir, review_writeback_backend=None, review_writeback_lock_dir=None):
         if (not hasattr(auth,"require_login") or not callable(auth.require_login)
                 or not isinstance(staging_dir,(str,Path))
                 or not re.fullmatch(r"[0-9a-f]{64}",str(verified_drive_sha256))):
@@ -49,6 +49,10 @@ class OnDemandMutationStager:
         self.binding=self.drive.Binding(
             login_account,client_id,official_drive_file_id,family_alias)
         self.writer=self.drive.OnDemandWriteback(self.binding,auth.require_login)
+        if (review_writeback_backend is None) != (review_writeback_lock_dir is None):
+            raise ValueError("SHARED_REVIEW_WRITER_BINDING_REQUIRED")
+        self.review_backend = review_writeback_backend
+        self.review_lock_dir = review_writeback_lock_dir
 
     def stage_holdings_review(self, record):
         """Receive the same-round record built by the authenticated review handler."""
@@ -125,11 +129,17 @@ class OnDemandMutationStager:
             self.drive.seal_working_copy(working,sealed)
             os.chmod(sealed,0o600)
             plan=self.writer.prepare(self.original,sealed)
-            return {"status":"STAGED_NOT_PERSISTED",
-                    "operation":operation,"request_id":request_id,
-                    "client_id":self.client_id,"source_sha256":self.source_sha,
-                    "business_result":result,"writeback_plan":plan,
-                    "trade_authorization":"NONE"}
+            staged = {"status":"STAGED_NOT_PERSISTED",
+                      "operation":operation,"request_id":request_id,
+                      "client_id":self.client_id,"source_sha256":self.source_sha,
+                      "business_result":result,"writeback_plan":plan,
+                      "trade_authorization":"NONE"}
+            if operation in ("save_holdings_review", "adopt_holdings_review"):
+                plan["writeback_mode"] = "SERIALIZED_REVIEW"
+                if self.review_backend is not None:
+                    staged["writeback_result"] = self.writer.commit_review(
+                        plan, self.review_backend, self.review_lock_dir, result["readback_checks"])
+            return staged
         except Exception:
             if sealed.exists():
                 sealed.unlink()

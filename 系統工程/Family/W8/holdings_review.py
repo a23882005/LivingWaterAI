@@ -268,9 +268,30 @@ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
             except (OSError, RuntimeError, ValueError, sqlite3.Error):
                 return {"status": "REVIEW_ADOPTION_UNAVAILABLE" if adopted else "REVIEW_SAVE_UNAVAILABLE",
                         "text": "請重新讀取本戶帳本後續辦。"}
+            writeback = staged.get("writeback_result")
+            if writeback is not None:
+                status = writeback["status"]
+                if status == "PERSISTED_REMOTE_VERIFIED":
+                    receipt = staged["business_result"].get("receipt", staged["business_result"])
+                    if not adopted:
+                        receipt = {key: receipt[key] for key in (
+                            "review_id", "operation_id", "receipt_id", "saved_at_utc", "adoption_status",
+                        )}
+                    return {"status": "REVIEW_ADOPTED" if adopted else "REVIEW_SAVED",
+                            "receipt": receipt, "writeback_result": writeback,
+                            "text": "已寫回本戶帳本並核對收據。"}
+                detail = {
+                    "BACKUP": "備份尚未核對完成，這一輪已保留。",
+                    "WRITE": "寫入回覆中斷，請先從原帳本查收據。",
+                    "VERIFY_READBACK": "帳本讀回尚未核對完成，請從原帳本查收據及目標版本。",
+                }.get(writeback["stage"], "本輪已保留，請先重讀原帳本。")
+                text = ("帳本已有更新，請從本輪重開並讀取最新版本。"
+                        if status == "REVIEW_WRITEBACK_CONFLICT" else detail)
+                return {"status": status, "writeback_result": writeback,
+                        "resume_action": payload, "text": text}
             return {**staged, "status": "DB_WRITEBACK_REQUIRED",
-                    "text": ("正式目標新版已備妥，完成帳本備份、寫入與讀回後才會回覆採用收據。" if adopted
-                             else "健檢已備妥，完成帳本備份、寫入與讀回後才會回覆收據。")}
+                    "text": ("正式目標新版已備妥，交由共用寫入流程備份並核對收據。" if adopted
+                             else "健檢已備妥，交由共用寫入流程備份並核對收據。")}
         if suggestion is not None and review_stager is not None:
             result["save_action"] = {"action": "save_review", "review_id": draft["review_id"]}
         if confirmation_result:

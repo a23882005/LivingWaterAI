@@ -7,6 +7,10 @@ serialized by the caller; source rechecking is not a distributed atomic lock.
 from dataclasses import dataclass
 from pathlib import Path
 import hashlib
+import fcntl
+import os
+from stat import S_ISREG
+from tempfile import TemporaryDirectory
 import re
 import sqlite3
 
@@ -110,6 +114,8 @@ class OnDemandWriteback:
         This check remains a preflight, not a distributed compare-and-swap.
         """
         self._plan(plan)
+        if plan.get('writeback_mode') == 'SERIALIZED_REVIEW':
+            return {'status': 'SHARED_REVIEW_WRITER_REQUIRED'}
         if not backup_file_id or backup_file_id == self.binding.file_id:
             raise ValueError('DISTINCT_REMOTE_BACKUP_REQUIRED')
         for path in (fresh_remote, backup_remote):
@@ -136,6 +142,74 @@ class OnDemandWriteback:
                 'update_file_args': {'fileId': self.binding.file_id,
                     'file_uri': candidate_file_uri,
                     'mime_type': 'application/vnd.sqlite3'}}
+
+    def commit_review(self, plan, backend, lock_dir, checks):
+        """Use the B06 single-writer lock and backend contract for a review commit.
+
+        Lock storage must be the same trusted private directory used by all
+        writers for this file. The backend must freshly read the supplied ID.
+        A connector with only naked file updates cannot be used as another writer.
+        """
+        self._plan(plan)
+        if plan.get('writeback_mode') != 'SERIALIZED_REVIEW' or not checks:
+            raise ValueError('SERIALIZED_REVIEW_PLAN_REQUIRED')
+        folder = Path(lock_dir)
+        if folder.is_symlink() or not folder.is_dir() or folder.stat().st_mode & 0o077:
+            raise PermissionError('PRIVATE_SHARED_WRITER_DIRECTORY_REQUIRED')
+        file_id = self.binding.file_id
+        key = hashlib.sha256(file_id.encode()).hexdigest() + '.lock'
+        fd = os.open(folder / key, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'a+b') as lock, TemporaryDirectory(prefix='family-review-commit-') as work:
+            if not S_ISREG(os.fstat(lock.fileno()).st_mode):
+                raise PermissionError('INVALID_SHARED_WRITER_LOCK')
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self._plan(plan)
+            return self._commit_locked_review(plan, backend, Path(work), checks)
+
+    def _commit_locked_review(self, plan, backend, work, checks):
+        file_id = self.binding.file_id
+        context = {'file_id': file_id, 'client_id': self.binding.client_id}
+        stage = 'READ_SOURCE'
+        backup_id = None
+        try:
+            original = backend.read(file_id)
+            remote = work / 'readback.db'
+            remote.write_bytes(original)
+            actual = inspect(remote, self.binding)['sha256']
+            if actual == plan['candidate']['sha256']:
+                stage = 'VERIFY_READBACK'
+                return {**self.verify_readback(plan, remote, file_id, checks), 'recovered': True}
+            if actual != plan['source']['sha256']:
+                return {**context, 'status': 'REVIEW_WRITEBACK_CONFLICT', 'stage': stage}
+            stage = 'BACKUP'
+            copied_id = backend.backup(file_id)
+            if not copied_id or copied_id == file_id:
+                raise RuntimeError('DISTINCT_REMOTE_BACKUP_REQUIRED')
+            proof = backend.backup_info(copied_id)
+            if (proof['source_id'] != file_id or proof['sha256'] != actual
+                    or backend.read(copied_id) != original):
+                raise RuntimeError('STALE_SOURCE_OR_BACKUP_MISMATCH')
+            backup_id = copied_id
+            stage = 'RECHECK_SOURCE'
+            if backend.read(file_id) != original:
+                return {**context, 'status': 'REVIEW_WRITEBACK_CONFLICT', 'stage': stage}
+            self._plan(plan)
+            candidate = Path(plan['candidate']['path']).read_bytes()
+            if hashlib.sha256(candidate).hexdigest() != plan['candidate']['sha256']:
+                raise RuntimeError('LOCAL_FILE_CHANGED')
+            stage = 'WRITE'
+            backend.write(file_id, candidate)
+            stage = 'VERIFY_READBACK'
+            remote.write_bytes(backend.read(file_id))
+            verified = self.verify_readback(plan, remote, file_id, checks)
+            return {**verified, 'backup_file_id': backup_id, 'recovered': False}
+        except (OSError, RuntimeError, ValueError, KeyError, sqlite3.Error) as error:
+            known = {'REMOTE_BYTES_MISMATCH', 'REMOTE_FIELD_MISMATCH', 'STALE_SOURCE_OR_BACKUP_MISMATCH',
+                     'DISTINCT_REMOTE_BACKUP_REQUIRED', 'FAMILY_IDENTITY_MISMATCH', 'LOCAL_FILE_CHANGED'}
+            detail = str(error)
+            return {**context, 'status': 'REVIEW_WRITEBACK_PENDING', 'stage': stage,
+                    'issue': detail if detail in known else 'REVIEW_TRANSPORT_OR_CHECK_FAILED',
+                    'verified_backup_file_id': backup_id}
 
     def verify_readback(self, plan, remote, remote_file_id, checks):
         """checks are trusted developer SELECT statements and exact expected rows.

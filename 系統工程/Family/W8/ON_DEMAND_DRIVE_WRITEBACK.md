@@ -23,6 +23,14 @@
 7. `update_file` 明確成功後，再 `fetch` 同一原 ID，物化到另一個全新路徑。`writer.verify_readback(plan, 新下載遠端路徑, 原FileID, checks)` 比對 SHA-256、SQLite integrity_check、foreign_key_check、本人身分與此次修改逐欄值。`checks` 是可信業務程式產生的 SELECT／參數／精確預期列；不得接受使用者提供任意 SQL。
 8. 僅 PERSISTED_REMOTE_VERIFIED 才回報完成。記錄原／後 SHA、備份 ID、原 File ID、欄位驗證、時間及 request 來源，私人資料證據留在核定 Drive 位置。
 
+## 選單 12 健檢保存及採用
+
+從本戶正式來源重新下載帳本後續辦，沿用同一個保存或採用操作。選單 12 的工作副本標為 `SERIALIZED_REVIEW`。執行端以共同寫入設定掛接 `review_writeback_backend` 及 `review_writeback_lock_dir`。同戶同檔的寫入者共用同一私有目錄和固定鎖檔。這套設定需要同一個可在所有參與者間共用的鎖環境；獨立對話的暫存目錄不符合。
+
+`commit_review` 在鎖內先讀原件。候選已寫入時核對原候選及收據；來源已變時保留現有帳本、回本輪重開。初次寫入驗證備份的原檔 ID、內容及 SHA，再讀原件，之後才原 ID 寫入並獨立讀回。中斷或核對失敗時，畫面保留本輪及原操作，列出停在哪一步。重新開啟時需先讀最新原帳本，再取原收據，或依原流程重新檢閱。
+
+單獨的 Drive `update_file` 介面不提供原子條件更新。共用寫入設定尚未掛接時，選單 12 工作副本會保留待寫回，`authorize_update` 回傳 `SHARED_REVIEW_WRITER_REQUIRED`。正式換版須核實同戶的其他寫入入口也遵循同一個寫入協調來源。既有 B06 journal 的帳本要經同一個 B06 寫入方處理，讓 journal 一起更新。
+
 ## 錯誤、重試與並發
 
 更新回覆遺失或不確定時，先重讀原 ID。若遠端 hash 等於候選，完成驗證，不重複業務交易；等於原檔才可重新進行寫前檢查；兩者皆否則停下保護現況。不得無條件重試。

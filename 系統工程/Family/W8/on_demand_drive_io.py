@@ -108,9 +108,12 @@ class OnDemandWriteback:
 
     def docs_writeback(self, staged, document_id, *, checks=()):
         """Bind a staged menu result, including the original 03 receipt format."""
-        if staged.get('status') == 'DB_WRITEBACK_REQUIRED':
+        if staged.get('status') == 'DB_WRITEBACK_REQUIRED' and 'result' in staged:
             staged = staged['result']
-        if staged.get('status') != 'STAGED_NOT_PERSISTED':
+        status = staged.get('status')
+        review = (status == 'DB_WRITEBACK_REQUIRED' and staged.get('operation') in
+                  ('save_holdings_review', 'adopt_holdings_review'))
+        if status != 'STAGED_NOT_PERSISTED' and not review:
             raise ValueError('DOCS_WRITEBACK_REQUIRES_STAGED_RESULT')
         plan = dict(staged['writeback_plan'])
         self._plan(plan)

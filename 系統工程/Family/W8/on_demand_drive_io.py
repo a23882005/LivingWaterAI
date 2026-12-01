@@ -7,6 +7,7 @@ serialized by the caller; source rechecking is not a distributed atomic lock.
 from dataclasses import dataclass
 from pathlib import Path
 import hashlib
+import json
 import fcntl
 import os
 from stat import S_ISREG
@@ -104,6 +105,35 @@ class OnDemandWriteback:
             current = inspect(plan[part]['path'], self.binding)
             if current != plan[part]:
                 raise ValueError('LOCAL_FILE_CHANGED')
+
+    def docs_writeback(self, staged, document_id, *, checks=()):
+        """Bind a staged menu result, including the original 03 receipt format."""
+        if staged.get('status') == 'DB_WRITEBACK_REQUIRED':
+            staged = staged['result']
+        if staged.get('status') != 'STAGED_NOT_PERSISTED':
+            raise ValueError('DOCS_WRITEBACK_REQUIRES_STAGED_RESULT')
+        plan = dict(staged['writeback_plan'])
+        self._plan(plan)
+        mode = plan.get('writeback_mode')
+        if mode == 'DOCS_SERIALIZED' and plan.get('writeback_document_id') != document_id:
+            raise PermissionError('WRONG_WRITEBACK_DOCUMENT')
+        if mode not in (None, 'DOCS_SERIALIZED'):
+            raise ValueError('INCOMPATIBLE_STAGED_WRITEBACK_MODE')
+        plan.update(writeback_mode='DOCS_SERIALIZED', writeback_document_id=document_id)
+        readback_checks = [*staged.get('readback_checks', ()), *checks]
+        key = staged.get('receipt_key')
+        if key is not None:
+            if (key['client_id'], key['file_id'], key['operation'], key['request_id']) != (
+                    self.binding.client_id, self.binding.file_id, staged['operation'], staged['request_id']):
+                raise PermissionError('RECEIPT_BINDING_MISMATCH')
+            sql = 'SELECT fingerprint,result FROM _family_io_receipts WHERE subject=? AND request_id=?'
+            params = ('account:' + self.binding.account, key['request_id'])
+            with sqlite3.connect(Path(plan['candidate']['path']).as_uri() + '?mode=ro', uri=True) as db:
+                row = db.execute(sql, params).fetchone()
+            if row is None or row[0] != key['fingerprint'] or json.loads(row[1]) != staged['business_result']:
+                raise ValueError('MUTATION_RECEIPT_MISMATCH')
+            readback_checks.append((sql, params, [row]))
+        return DocsWriteback(self, plan, readback_checks, document_id)
 
     def authorize_update(self, plan, fresh_remote, backup_remote, backup_file_id,
                          *, candidate_file_uri=None, local_upload_supported=False):

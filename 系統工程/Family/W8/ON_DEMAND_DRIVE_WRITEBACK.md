@@ -35,7 +35,7 @@
 
 各入口由可信設定傳入同一個 `writeback_document_id`。協調文件只放 `DocsWriteback.initial_line(file_id)` 一行，固定一個分頁。此設定適用於選單 01、03、06、10、11、12 的 SQLite 寫回。若同帳本仍有使用舊版本直接寫入的入口，先完成切換及核對再啟用。
 
-1. 用 `build_project_menu` 準備候選，保留 `writeback_plan` 與 `readback_checks`。以同戶 `OnDemandWriteback` 和固定協調文件 ID 建立一個 `DocsWriteback`。保留同一物件直到結束。
+1. 用原選單準備候選，保留 `writeback_plan`、業務收據與逐欄核對條件。呼叫新版 `writer.docs_writeback(staged, 固定協調文件ID, checks=原入口提供的核對條件)`。舊版 03 回件保留原 `receipt_key`，新版寫入器把候選內的同戶收據加入核對，原版 03 業務及續答路徑照舊。已有遠端收據則沿原程式讀回，不另取得寫入權。保留同一物件直到結束。
 2. 讀原生 Docs 文件與 `revisionId`，送出 `acquire_args` 的條件更新。再讀同一文件，確認取得本次寫入權。競爭失敗者重新下載帳本後再準備，不能沿用舊候選。
 3. 在持有寫入權期間，下載原件、備份並下載備份、重讀協調文件。`authorize` 核對後只發出一次原 ID 更新。使用實際工具結果，重新下載原 ID 並呼叫 `verify`。成功後用 `release_args` 釋放，最後讀回文件確認。
 4. 若已發出更新而結果不明，只以原操作讀回核對，不重送。中途執行環境遺失時保留文件中的持有人與兩個 SHA，不自動逾期釋放。確認原操作已停止並查清 Drive 原 ID 結果後，再由維護者復原。

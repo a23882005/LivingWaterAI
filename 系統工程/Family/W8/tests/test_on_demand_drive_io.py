@@ -1,4 +1,5 @@
 from hashlib import sha256
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 import shutil
@@ -249,6 +250,27 @@ class Tests(unittest.TestCase):
         release = attempt.release_args(owned)
         self.assertEqual(release['write_control'], {'requiredRevisionId': 'held-rev'})
         self.assertEqual(release['requests'][0]['replaceAllText']['replaceText'], attempt.free)
+
+    def test_docs_writeback_keeps_original_menu_receipt(self):
+        result = {'status': 'STORED', 'operation': 'adjust_target', 'version': 2}
+        key = {'request_id': 'confirmed-03', 'fingerprint': 'a' * 64, 'operation': 'adjust_target',
+               'client_id': self.binding.client_id, 'file_id': self.binding.file_id}
+        with sqlite3.connect(self.candidate) as db:
+            db.execute('CREATE TABLE _family_io_receipts(subject,request_id,fingerprint,result)')
+            db.execute('INSERT INTO _family_io_receipts VALUES(?,?,?,?)',
+                       ('account:AR', key['request_id'], key['fingerprint'], json.dumps(result)))
+        staged = {'status': 'STAGED_NOT_PERSISTED', 'operation': 'adjust_target',
+                  'request_id': key['request_id'], 'receipt_key': key, 'business_result': result,
+                  'writeback_plan': self.io.prepare(self.original, self.candidate)}
+        attempt = self.io.docs_writeback({'status': 'DB_WRITEBACK_REQUIRED', 'result': staged}, 'doc-1')
+        self.assertEqual(attempt.plan['writeback_mode'], 'DOCS_SERIALIZED')
+        self.assertEqual(attempt.checks[0][2], [(key['fingerprint'], json.dumps(result))])
+        self.assertNotIn('writeback_mode', staged['writeback_plan'])
+        source = dict(staged, receipt_key={**key, 'file_id': 'wrong-ledger'})
+        with self.assertRaisesRegex(PermissionError, 'RECEIPT_BINDING_MISMATCH'):
+            self.io.docs_writeback(source, 'doc-1')
+        with self.assertRaisesRegex(ValueError, 'MUTATION_RECEIPT_MISMATCH'):
+            self.io.docs_writeback(dict(staged, business_result={**result, 'version': 3}), 'doc-1')
 
 
 if __name__=='__main__':unittest.main()

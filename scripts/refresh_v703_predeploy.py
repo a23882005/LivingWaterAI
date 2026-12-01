@@ -4,6 +4,7 @@ import datetime as dt
 import argparse
 import base64
 import copy
+import csv
 import gzip
 import hashlib
 import html
@@ -11,6 +12,8 @@ import json
 import re
 import sys
 import time
+from decimal import Decimal, InvalidOperation
+from io import StringIO
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -294,6 +297,50 @@ def fetch(session,url):
     return r.content
 
 
+def refresh_bond_yield_evidence(session, curve):
+    """Attach the Treasury's same-date nominal legs to a verified m01 spread."""
+    import requests
+
+    if curve.get('status') not in ('OK', 'USABLE'):
+        return
+    observed = dt.date.fromisoformat(curve['observation_date'])
+    spread = Decimal(str(curve['value']))
+    base = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/'
+    paths = (
+        'current-month/par-yield-curve/csv/current-month.csv',
+        f'daily-treasury-rate-archives/par-yield-curve-rates-{observed.year}.csv',
+    )
+    for path in paths:
+        url = base + path
+        try:
+            raw = fetch(session, url)
+            csv_rows = csv.DictReader(StringIO(raw.decode('utf-8-sig')))
+            headers = csv_rows.fieldnames or []
+            if any(headers.count(name) != 1 for name in ('Date', '10 Yr', '2 Yr')):
+                raise ValueError('Treasury CSV does not identify both nominal maturities')
+            date_keys = {observed.isoformat(), observed.strftime('%m/%d/%Y')}
+            same_date = [entry for entry in csv_rows if (entry.get('Date') or '').strip() in date_keys]
+            if len(same_date) != 1:
+                raise ValueError('Treasury CSV must contain exactly one matching date')
+            y10 = Decimal(same_date[0]['10 Yr'])
+            y2 = Decimal(same_date[0]['2 Yr'])
+            if not (y10.is_finite() and y2.is_finite() and
+                    abs(y10 - y2 - spread) < Decimal('0.000001')):
+                raise ValueError('Treasury nominal legs do not reconcile to m01')
+        except (requests.RequestException, csv.Error, ValueError, InvalidOperation, TypeError) as exc:
+            print('BOND_YIELD_SOURCE_UNAVAILABLE', path, type(exc).__name__, str(exc)[:150], flush=True)
+            continue
+        evidence = dict(curve.get('source_evidence') or {})
+        evidence['nominal_yield'] = {
+            'provider': 'US_TREASURY_DIRECT', 'date': observed.isoformat(), 'url': url,
+            'nominal_10y': float(y10), 'nominal_2y': float(y2),
+            'response_sha256': hashlib.sha256(raw).hexdigest(),
+        }
+        curve['source_evidence'] = evidence
+        print('BOND_YIELD_EVIDENCE_PASS', observed, y10, y2, flush=True)
+        return
+
+
 # Match the existing official macro collector's successful transport settings.
 CPI_OFFICIAL_HEADERS = {
     'User-Agent':'LivingWaterAI-MacroCollector/1.3 (+GitHub Actions; official data research)',
@@ -495,6 +542,7 @@ def main(calendar_only=False):
         return
     now_local=dt.datetime.now(TPE)
     refresh_hlw_for_publication(a, now_local)
+    refresh_bond_yield_evidence(session, b['items']['m01'])
     stamp=now_local.isoformat(timespec='seconds')
     fed=fetch(session,FED)
     content=clean(fed)

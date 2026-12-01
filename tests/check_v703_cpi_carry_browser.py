@@ -1,11 +1,34 @@
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+
+
+def verify_bond_cards(page, feed):
+    curve = feed['indicators']['m01']
+    evidence = curve.get('sourceEvidence', {})
+    nominal = (evidence or {}).get('nominal_yield')
+    if nominal is None:
+        return
+    real = nominal['nominal_10y'] - feed['indicators']['m05']['value']
+    expected_score = max(0, min(10, (real + 1) / 1.5 * 5))
+    observed = []
+    for edition in ('site', 'engineering'):
+        page.goto('http://repair.test/' + edition)
+        page.wait_for_function('window.v703BondInputsQualified === true')
+        assert f"{nominal['nominal_10y']}%" in page.locator('#bond-nominal-yield').text_content()
+        assert abs(float(page.locator('#bond-raw').input_value()) - real) < 0.000001
+        assert abs(float(page.locator('#bond-score-display').text_content()) - expected_score) < 0.051
+        observed.append((edition, page.locator('#bond-raw').input_value(),
+                         page.locator('#bond-score-display').text_content()))
+    print('V703_BOND_CARDS_PASS', json.dumps(observed))
+
+
 with sync_playwright() as p:
  b=p.chromium.launch(headless=True,executable_path=__import__('os').environ.get('V703_CHROMIUM'));page=b.new_page(viewport={'width':960,'height':1440},locale='zh-TW',timezone_id='Asia/Taipei'); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
  html=Path('build/site/index.html').read_text();feed=json.loads(Path('build/site/V70_macro_latest.json').read_text())
  def route(r):
-  if r.request.url=='http://repair.test/':r.fulfill(content_type='text/html',body=html)
+  if r.request.url in ('http://repair.test/','http://repair.test/site'):r.fulfill(content_type='text/html',body=html)
+  elif r.request.url=='http://repair.test/engineering':r.fulfill(content_type='text/html',body=Path('build/engineering/index.html').read_text())
   elif r.request.url=='http://repair.test/V70_macro_latest.json':r.fulfill(json=feed)
   else:r.abort()
  page.route('**/*',route);page.goto('http://repair.test/');page.wait_for_timeout(700)
@@ -28,4 +51,5 @@ with sync_playwright() as p:
   page.evaluate('window.v703ReloadFeed()');page.wait_for_timeout(400)
   assert page.evaluate('window.v703CanPublishFormalAllocation()') is False,field
   feed['indicators']['m05'][field]=original
+ verify_bond_cards(page, feed)
  b.close()

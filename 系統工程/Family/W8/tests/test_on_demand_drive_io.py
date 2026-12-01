@@ -81,6 +81,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(ready['update_file_args']['file_uri'],str(self.candidate))
         self.assertEqual(ready['update_file_args']['fileId'],self.binding.file_id)
         self.assertEqual(ready['status'],'READY_NOT_PERSISTED')
+    def test_docs_writeback_accepts_project_menu_review_result(self):
+        for operation in ('save_holdings_review', 'adopt_holdings_review'):
+            with self.subTest(operation=operation):
+                result = {'status': 'DB_WRITEBACK_REQUIRED', 'operation': operation,
+                          'writeback_plan': self.plan, 'readback_checks': self.checks}
+                response = {'status': 'DB_WRITEBACK_REQUIRED', 'result': result}
+                attempt = self.io.docs_writeback(response, 'review-coordination')
+                self.assertEqual(attempt.plan['writeback_mode'], 'DOCS_SERIALIZED')
+                self.assertEqual(attempt.document_id, 'review-coordination')
+                self.assertEqual(attempt.checks, self.checks)
+
     def test_host_upload_rejects_another_file_even_identical_bytes(self):
         for path in (self.remote,Path('candidate.db')):
             with self.assertRaisesRegex(ValueError,'VALID_CONNECTOR_FILE_URI_REQUIRED'):

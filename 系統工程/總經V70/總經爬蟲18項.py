@@ -696,6 +696,64 @@ def ism_reference_period(key, now_utc):
     return nominal
 
 
+def ism_manufacturing_pdf(f, period):
+    """Find and verify the dated manufacturing PDF on the official reports index."""
+    import io
+    from pypdf import PdfReader
+
+    base = 'https://www.ismworld.org'
+    index = base + '/supply-management-news-and-reports/reports/ism-pmi-reports/'
+    if time.monotonic() - D009_RUN_STARTED >= D009_FETCH_DEADLINE_SECONDS:
+        raise TimeoutError('ISM PDF discovery deadline exceeded')
+    response = f.s.get(index, timeout=(5, f.timeout))
+    response.raise_for_status()
+    target_path = (
+        rf'/globalassets/pub/research-and-surveys/rob/pmi/'
+        rf'[a-z0-9_-]*{period.year:04d}{period.month:02d}pmi\.pdf'
+    )
+    paths = set(re.findall(rf"""\bhref=["']({target_path})["']""", response.text, re.I))
+    if len(paths) != 1:
+        raise ValueError('ISM reports index lacks a unique target-month manufacturing PDF')
+    url = base + paths.pop()
+    if time.monotonic() - D009_RUN_STARTED >= D009_FETCH_DEADLINE_SECONDS:
+        raise TimeoutError('ISM PDF fetch deadline exceeded')
+    response = f.s.get(url, timeout=(5, f.timeout))
+    response.raise_for_status()
+    final = urlparse(getattr(response, 'url', url))
+    if final.scheme != 'https' or final.netloc != 'www.ismworld.org' or final.path != urlparse(url).path:
+        raise ValueError('ISM PDF redirected away from the official report')
+    raw = response.content
+    if not raw.startswith(b'%PDF-') or len(raw) > 2 * 1024 * 1024:
+        raise ValueError('ISM official PDF format or size invalid')
+
+    pdf = PdfReader(io.BytesIO(raw))
+    if not 1 <= len(pdf.pages) <= 6:
+        raise ValueError('ISM official PDF page limit exceeded')
+    content = re.sub(r'\s+', ' ', pdf.pages[0].extract_text() or '')
+    month = period.strftime('%B')
+    identity = (
+        r'Institute for Supply Management\s*®?\s+ISM\s*®?\s+'
+        rf'Manufacturing PMI\s*®?\s+Report\s+{month}\s+{period.year}\b'
+    )
+    if not re.search(identity, content, re.I):
+        raise ValueError('ISM official PDF issuer, sector or report month mismatch')
+    short_month = period.strftime('%b')
+    previous_month = (period - 1).strftime('%b')
+    headline = re.search(
+        rf'Manufacturing at a Glance\s+INDEX\s+{short_month}\s+Index\s+'
+        rf'{previous_month}\s+Index\s+% Point Change\b.{{0,120}}?'
+        r'Manufacturing PMI\s*®?\s+(\d{1,3}(?:\.\d+)?)\s+'
+        r'(\d{1,3}(?:\.\d+)?)\s+([+\-−]?\d+(?:\.\d+)?)\b',
+        content, re.I,
+    )
+    if not headline:
+        raise ValueError('ISM official PDF manufacturing headline table missing')
+    value, prior, change = (Decimal(part.replace('−', '-')) for part in headline.groups())
+    if not 0 <= value <= 100 or not 0 <= prior <= 100 or value - prior != change:
+        raise ValueError('ISM official PDF headline table values disagree')
+    return float(value), url, hashlib.sha256(raw).hexdigest()
+
+
 def ism_official(f, key):
     """Official ISM monthly headline PMI only; reject wrong month and subindex."""
     from html import unescape
@@ -767,7 +825,26 @@ def ism_official(f, key):
                 'attempted_at':dt.datetime.now(dt.timezone.utc).isoformat(),
                 'error':str(exc)[:220]})
             attempts.append(slug+': '+str(exc)[:150])
-    # Official dated roundup is a second source when the main report layout differs.
+    # The official index can carry the verified PDF before the monthly HTML is usable.
+    if key == 'm04' and str(target) != '2026-10':
+        series = 'ISM_' + key
+        try:
+            value, url, digest = ism_manufacturing_pdf(f, target)
+        except Exception as exc:
+            attempts.append('official PDF from reports index: ' + str(exc)[:150])
+            f.fredattempts.setdefault(series, []).append({
+                'provider': 'ISM_OFFICIAL_PDF', 'result': 'FAILED',
+                'attempted_at': dt.datetime.now(dt.timezone.utc).isoformat(), 'error': str(exc)[:220],
+            })
+        else:
+            observed = target.start_time.date().isoformat()
+            f.fredattempts.setdefault(series, []).append({
+                'provider': 'ISM_OFFICIAL_PDF', 'result': 'OK',
+                'verified_at': dt.datetime.now(dt.timezone.utc).isoformat(),
+                'observation_date': observed, 'response_sha256': digest, 'source_url': url,
+            })
+            return row(key, value, observed, url, 'ISM official monthly PDF manufacturing headline table')
+    # Keep the official dated roundup as a final manufacturing source.
     if key=='m04':
         period=target
         released=period+1

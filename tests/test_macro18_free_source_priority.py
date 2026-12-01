@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import TestCase,main
 from unittest.mock import patch
 import pandas as pd
@@ -116,5 +117,44 @@ class FreePriority(TestCase):
         f,s=self.fetcher(lambda u:Response('',403) if u.endswith('.pdf') else Response(body));f.job_series=set()
         with patch.object(m.dt,'datetime',Clock):
             r=m.ism_official(f,'m04');self.assertEqual(r['value'],55.5);self.assertTrue(s.calls[0].endswith('.pdf'));self.assertIn('/ism-pmi-reports/pmi/october/',s.calls[1])
+
+    def test_ism_manufacturing_discovers_current_official_pdf_when_html_lags(self):
+        path = '/globalassets/pub/research-and-surveys/rob/pmi/turk202611pmi.pdf'
+        index = (
+            '<a href="/globalassets/pub/research-and-surveys/rob/pmi/r4in202610pmi.pdf">October</a>'
+            f'<a href="{path}">View Charts</a>'
+        )
+        old_html = '<h1>October 2026 ISM Manufacturing PMI Report</h1>' + ' ' * 400
+
+        def respond(url):
+            if url.endswith('/pmi/november/'):
+                return Response(old_html)
+            if url.endswith('/ism-pmi-reports/'):
+                return Response(index)
+            if url.endswith(path):
+                return Response('%PDF-fixture')
+            return Response('', 400)
+
+        table = (
+            'Manufacturing at a Glance INDEX Nov Index Oct Index % Point Change Direction '
+            'Manufacturing PMI® 55.4 55.5 -0.1 Growing Imports 55.4 52.9 +2.5 '
+            'Institute for Supply Management® ISM® Manufacturing PMI® Report '
+        )
+        for report_month in ('NOVEMBER 2026', 'OCTOBER 2026'):
+            with self.subTest(report_month=report_month):
+                fetcher, session = self.fetcher(respond)
+                fetcher.job_series = set()
+                page = SimpleNamespace(extract_text=lambda: table + report_month)
+                with patch.object(m, 'ism_reference_period', return_value=pd.Period('2026-11')), \
+                     patch('pypdf.PdfReader', return_value=SimpleNamespace(pages=[page])):
+                    if report_month == 'OCTOBER 2026':
+                        with self.assertRaisesRegex(RuntimeError, 'report month mismatch'):
+                            m.ism_official(fetcher, 'm04')
+                    else:
+                        result = m.ism_official(fetcher, 'm04')
+                        self.assertEqual(result['value'], 55.4)
+                        self.assertEqual(result['observation_date'], '2026-11-01')
+                        self.assertTrue(session.calls[-1].endswith(path))
+                        self.assertTrue(fetcher.fredattempts['ISM_m04'][-1]['response_sha256'])
 
 if __name__=='__main__':main()

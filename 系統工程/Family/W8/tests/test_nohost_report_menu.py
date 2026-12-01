@@ -25,6 +25,7 @@ PROJECT=load(W8/"on_demand_project.py","w8_no_host_project")
 READER=load(FAMILY/"W5"/"family_input.py","w5_reader_no_host")
 W6=load(W8/"w6_member_render.py","w6_report_block_test")
 W6_FIXTURE=load(HERE/"test_on_demand_w6.py","w6_report_fixture")
+DELIVERY = load(W8/"on_demand_report_delivery.py", "w8_report_delivery")
 
 CLIENT="fam_"+"a"*32
 
@@ -316,10 +317,11 @@ class NoHostReportMenus(unittest.TestCase):
         self.assertEqual(outcome["status"],"REPORT_UPLOAD_REQUIRED")
         self.assertEqual(self.db.read_bytes(),original)
         self.assertEqual(len(rendered),1)
-        return rendered[0]
+        current, overview = rendered[0]
+        return current, overview, outcome["result"]
 
     def test_t34_uses_formal_target_and_states_suggestion_not_adopted(self):
-        data, html = self.current_report_with_reviews(adopted=False)
+        data, html, _ = self.current_report_with_reviews(adopted=False)
         self.assertEqual(data["target_version"],5)
         self.assertEqual(data["target"][0]["權重"],"1")
         summary=data["latest_review_summary"]
@@ -330,7 +332,7 @@ class NoHostReportMenus(unittest.TestCase):
         self.assertIn("未採用",html)
 
     def test_t35_displays_original_adopted_and_report_target_versions(self):
-        data, html = self.current_report_with_reviews(adopted=True)
+        data, html, _ = self.current_report_with_reviews(adopted=True)
         self.assertEqual(data["target_version"],7)
         summary=data["latest_review_summary"]
         self.assertEqual(summary["original_target"]["version"],5)
@@ -338,6 +340,57 @@ class NoHostReportMenus(unittest.TestCase):
         self.assertEqual(summary["adoption_status"],"ADOPTED")
         self.assertIn("LONG_TERM｜帳本第 7 版",html)
         self.assertIn("當輪目標依據為帳本第 5 版｜已採用，寫入帳本第 6 版",html)
+
+    def test_t36_pending_delivery_preserves_review_and_archived_report(self):
+        _, _, plan = self.current_report_with_reviews(adopted=True)
+        prior_store = OldReportStore()
+        prior_files = dict(prior_store.contents)
+        original_db = self.db.read_bytes()
+        receipts = [
+            {"success": True, "id": f"artifact-{i}", "file_name": row["name"],
+             "parent_id": plan["receipt"]["folder_id"]}
+            for i, row in enumerate(plan["uploads"])
+        ]
+        readbacks = {
+            proof["id"]: Path(row["path"]).read_bytes()
+            for proof, row in zip(receipts, plan["uploads"], strict=True)
+        }
+        first_id = receipts[0]["id"]
+        manifest = DELIVERY.prepare_verified_manifest(plan, receipts, readbacks)
+        receipt = {"success": True, "id": "new-manifest", "file_name": manifest["manifest_filename"],
+                   "parent_id": manifest["folder_id"]}
+        cases = (
+            ("artifact-upload", lambda: DELIVERY.prepare_verified_manifest(
+                plan, receipts[1:], readbacks), ValueError, "REPORT_UPLOAD_RECEIPTS_INCOMPLETE"),
+            ("artifact-readback", lambda: DELIVERY.prepare_verified_manifest(
+                plan, receipts, {**readbacks, first_id: None}), RuntimeError,
+             "REPORT_REMOTE_ARTIFACT_READBACK_FAILED"),
+            ("manifest-upload", lambda: DELIVERY.verify_published_manifest(
+                manifest, {"success": False}, None), PermissionError,
+             "REPORT_MANIFEST_REMOTE_RECEIPT_MISMATCH"),
+            ("manifest-readback", lambda: DELIVERY.verify_published_manifest(
+                manifest, receipt, b"{}"), RuntimeError, "REPORT_MANIFEST_REMOTE_READBACK_FAILED"),
+        )
+        menu = self.menu(report_store=prior_store)
+        for name, attempt, error, expected in cases:
+            with self.subTest(failed_stage=name):
+                with self.assertRaisesRegex(error, expected):
+                    attempt()
+                self.assertEqual(plan["status"], "STAGED_NOT_PERSISTED")
+                self.assertEqual(manifest["status"], "ARTIFACTS_REMOTE_VERIFIED__MANIFEST_PENDING")
+                previous = menu.select(13, payload={"date": "2026-11-20"})
+                self.assertEqual(previous["result"], prior_store.report)
+                self.assertEqual(prior_store.contents, prior_files)
+                self.assertEqual(self.db.read_bytes(), original_db)
+                review = previous["latest_review_summary"]
+                self.assertEqual(review["review_id"], "new")
+                self.assertEqual(review["original_target"]["version"], 5)
+                self.assertEqual(review["adopted_target_version"], 6)
+
+        publication = DELIVERY.verify_published_manifest(
+            manifest, receipt, manifest["manifest_bytes"])
+        self.assertEqual(publication["status"], "PERSISTED_REMOTE_VERIFIED")
+        self.assertEqual(publication["manifest_file_id"], receipt["id"])
 
 
 if __name__=="__main__":

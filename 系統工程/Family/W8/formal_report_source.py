@@ -5,6 +5,7 @@ Never converts historical prices or provisional values into live NAV or executab
 funding. This is an input to approved W6 rendering, not a new 30-page renderer.
 """
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
@@ -13,6 +14,43 @@ import json
 def _digest(value):
     return sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,
                     separators=(",",":"),allow_nan=False).encode("utf-8")).hexdigest()
+
+
+def latest_review_summary(snapshot, *, file_id):
+    """Select a saved review independently of the archived report date or target."""
+    records = [row for row in snapshot.get("holdings_reviews", {}).values()
+               if row["record"].get("file_id") == file_id]
+    if not records:
+        return None
+
+    def dated(value):
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if stamp.utcoffset() is None:
+            raise ValueError("REVIEW_TIMEZONE_REQUIRED")
+        return stamp
+
+    saved = max(records, key=lambda row: (dated(row["record"]["checked_at_utc"]),
+                                         dated(row["saved_at_utc"]), row["review_id"]))
+    record = saved["record"]
+    target = record["original_target"]
+    moment = dated(record["checked_at_utc"]).astimezone(timezone(timedelta(hours=8)))
+    adoption = snapshot.get("holdings_review_adoptions", {}).get(saved["review_id"])
+    if adoption and (adoption["file_id"] != file_id or adoption["adoption_status"] != "ADOPTED"):
+        raise ValueError("REVIEW_ADOPTION_RECEIPT_MISMATCH")
+    target_label = {
+        "SQLITE": f"帳本第 {target['version']} 版",
+        "DOCUMENT": f"核准文件 {target['version']}",
+    }[target["source"]]
+    status = "已採用" if adoption else "未採用"
+    return {
+        "review_id": saved["review_id"], "checked_at_taipei": moment.isoformat(),
+        "original_target": {name: target[name] for name in ("source", "target_key", "version")},
+        "adoption_status": "ADOPTED" if adoption else "NOT_ADOPTED",
+        "adopted_target_version": adoption["version"] if adoption else None,
+        "text": (f"最近一次健檢（{moment:%Y-%m-%d}，台灣時間）｜"
+                 f"當輪目標依據為{target_label}｜{status}"
+                 + (f"，寫入帳本第 {adoption['version']} 版" if adoption else "")),
+    }
 
 
 def _known(row):

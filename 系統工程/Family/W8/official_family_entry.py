@@ -8,6 +8,7 @@ Google Drive remains the sole official customer-record store.
 import hashlib
 import json
 import importlib.util
+import sqlite3
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -23,14 +24,14 @@ RESOURCE_BY_ACCOUNT = {
 
 
 
-def _read_existing_w5(db_path, expected_client_id):
+def _read_existing_w5(db_path, expected_client_id, include_reviews=True):
     path = FAMILY / "W5" / "family_input.py"
     spec = importlib.util.spec_from_file_location("official_family_w5_reader", path)
     if spec is None or spec.loader is None:
         raise RuntimeError("W5_READER_NOT_FOUND")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.read_snapshot(db_path, expected_client_id=expected_client_id)
+    return module.read_snapshot(db_path, expected_client_id=expected_client_id, include_reviews=include_reviews)
 
 
 class OfficialFamilyEntry:
@@ -67,7 +68,7 @@ class OfficialFamilyEntry:
         # Coordinator performs the durable session revocation/ACL check again.
         return principal
 
-    def current_snapshot(self):
+    def current_snapshot(self, *, include_reviews=True):
         principal = self._principal()
         # The server-owned B06 resource table binds "personal" to exactly the
         # authorized member's official Google Drive SQLite ID.
@@ -80,7 +81,7 @@ class OfficialFamilyEntry:
         with TemporaryDirectory(prefix="family-official-reader-") as folder:
             db = Path(folder) / "current.db"
             db.write_bytes(raw)
-            snapshot = _read_existing_w5(db, self.client_id)
+            snapshot = _read_existing_w5(db, self.client_id, include_reviews)
         if snapshot.get("source_sha256") != sha or snapshot.get("client_id") != self.client_id:
             raise PermissionError("OFFICIAL_CLIENT_SNAPSHOT_MISMATCH")
         # Project the latest sealed owner-confirmed post-trade quantities,
@@ -290,7 +291,7 @@ def build_official_family_menu(*, auth, project_name, login_account, client_id,
                     key in payload for key in ("client_id", "file_id", "db_path", "source_db")
                 ):
                     raise PermissionError("REPORT_SOURCE_OVERRIDE_REJECTED")
-                snapshot = official.current_snapshot()
+                snapshot = official.current_snapshot(include_reviews=False)
                 source_path = FAMILY / "W8" / "formal_report_source.py"
                 source_spec = importlib.util.spec_from_file_location(
                     "family_w8_formal_report_source", source_path)
@@ -308,12 +309,29 @@ def build_official_family_menu(*, auth, project_name, login_account, client_id,
                     raise PermissionError("REPORT_OUTPUT_SOURCE_MISMATCH")
                 return output
         handlers.update(module.report_handlers(auth, report_store, renderer=checked_renderer))
+    def previous_report_supplement():
+        # An optional ledger read must never obstruct the old report path.
+        try:
+            file_id = coordinator.headers[official.resource_key].get("file_id") or getattr(coordinator, "file_id", None)
+            if not file_id:
+                return None
+            path = FAMILY / "W8" / "formal_report_source.py"
+            spec = importlib.util.spec_from_file_location("family_w8_previous_review_source", path)
+            if spec is None or spec.loader is None:
+                return None
+            source_module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(source_module)
+            return source_module.latest_review_summary(official.current_snapshot(), file_id=file_id)
+        except (OSError, RuntimeError, ValueError, LookupError, TypeError, AttributeError, sqlite3.Error):
+            return None
+
     # Reserved operations always use the official resource, not external caller
     # supplied handlers. Other options remain under existing operator routing.
     handlers.update(official.handlers())
     return module.FamilyMenu(
         auth, project_name=project_name, login_account=login_account,
-        handlers=handlers, completion_checks=completion_checks)
+        handlers=handlers, completion_checks=completion_checks,
+        previous_report_supplement=previous_report_supplement)
 
 
 def handle_stock_question(menu, question):

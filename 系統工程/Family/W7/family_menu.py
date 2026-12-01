@@ -76,7 +76,8 @@ def report_handlers(auth, store, renderer=None):
 
 
 class FamilyMenu:
-    def __init__(self, auth, *, project_name, login_account, handlers=None, completion_checks=None):
+    def __init__(self, auth, *, project_name, login_account, handlers=None, completion_checks=None,
+                 previous_report_supplement=None):
         self.auth = auth
         self.project_name = project_name
         self.login_account = login_account
@@ -85,6 +86,7 @@ class FamilyMenu:
         # Long-term targets and Loop 2 deployment are separate menu workflows.
         self.completion_checks = dict(completion_checks or {})
         self.pending = None
+        self.previous_report_supplement = previous_report_supplement
 
     def _require_own_session(self):
         """An authenticated session must belong to this exact Family project."""
@@ -169,12 +171,17 @@ class FamilyMenu:
             return {'status': 'REPORT_UPLOAD_REQUIRED', 'result': result,
                     'pending_operation': 'generate_report',
                     'menu': render_menu(self.project_name)}
-        if (choice['operation'] == 'previous_report'
-            and isinstance(result, dict)
-            and result.get('status') == 'DRIVE_LOOKUP_REQUIRED'):
-            return {'status': 'REPORT_LOOKUP_REQUIRED', 'result': result,
-                    'pending_operation': 'previous_report',
-                    'menu': render_menu(self.project_name)}
+        if choice['operation'] == 'previous_report':
+            if isinstance(result, dict) and result.get('status') == 'DRIVE_LOOKUP_REQUIRED':
+                response = {'status': 'REPORT_LOOKUP_REQUIRED', 'result': result,
+                            'pending_operation': 'previous_report', 'menu': render_menu(self.project_name)}
+            else:
+                response = complete_work(result, self.project_name)
+            if result is not None and self.previous_report_supplement is not None:
+                summary = self.previous_report_supplement()
+                if summary is not None:
+                    response['latest_review_summary'] = summary
+            return response
         # For ChatGPT one-shot execution, a locally written SQLite candidate
         # is not the authoritative Google Drive database. Never call it saved
         # until the original remote file was updated and read back.

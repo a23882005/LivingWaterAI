@@ -225,7 +225,7 @@ def build_project_menu(*, family_login, project_name, login_account,
                 approved_w6_archive=approved_w6_archive)
 
             def stage_latest_report(payload):
-                snapshot=entry.current_snapshot()
+                snapshot=entry.current_snapshot(include_reviews=False)
                 source=source_module.build_report_source(
                     snapshot,account=login_account,expected_client_id=client_id)
                 rendered=renderer(source,payload)

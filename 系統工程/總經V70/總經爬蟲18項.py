@@ -705,7 +705,8 @@ def ism_official(f, key):
     label='Manufacturing' if key=='m04' else 'Services'
     # Select the latest published month first. Transport fallback must remain
     # in that same month, even if a newer report fails after its release time.
-    target=ism_reference_period(key,dt.datetime.now(dt.timezone.utc))
+    now=dt.datetime.now(dt.timezone.utc)
+    target=ism_reference_period(key,now)
     attempts=[]
     if key=='m04' and str(target)=='2026-10':
         url='https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/pmi/r4in202610pmi.pdf'
@@ -813,7 +814,7 @@ def ism_official(f, key):
             final=urlparse(getattr(response,'url',url))
             if final.hostname not in ('tradingeconomics.com','www.tradingeconomics.com') or final.path.rstrip('/')!='/united-states/non-manufacturing-pmi':
                 raise ValueError('ISM backup redirected away from the registered source')
-            value,observed,published,evidence=parse_services_pmi(response.content,str(target),now)
+            value,observed,published,evidence=parse_services_pmi(response.content,str(target),now.astimezone(dt.timezone(dt.timedelta(hours=8))).date())
             stamp=dt.datetime.now(dt.timezone.utc).isoformat()
             digest=hashlib.sha256(response.content).hexdigest()
             f.fredattempts.setdefault(series,[]).append({'provider':'ISM_TRADINGECONOMICS','result':'OK',

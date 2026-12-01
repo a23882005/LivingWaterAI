@@ -1,6 +1,6 @@
 {
   "schema": "V70.3/family-macro-feed-v3",
-  "asOf": "2026-12-01T18:29:29.750357Z",
+  "asOf": "2026-12-01T19:04:32.353937Z",
   "verification": {
     "ready": true,
     "publicationReady": true,
@@ -80,6 +80,14 @@
               "observation_date": "2026-11-30"
             }
           ]
+        },
+        "nominal_yield": {
+          "provider": "US_TREASURY_DIRECT",
+          "date": "2026-11-30",
+          "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/current-month/par-yield-curve/csv/current-month.csv",
+          "nominal_10y": 4.93,
+          "nominal_2y": 4.74,
+          "response_sha256": "2f9494b3b24861a201f991d8391e9e5d35e912c2e8d46b713c05a163cb1535d6"
         }
       }
     },
@@ -165,7 +173,7 @@
       "method": "CPILFESL 2026-09 / 2025-09 同序列年增率；2026-11-16 指揮官核准沿用",
       "status": "USABLE",
       "detail": "10月同比基期缺失，沿用2026年9月核心CPI年增率 2.565841%；維持原權重。",
-      "lastVerifiedAt": "2026-12-01T18:29:18.141952+00:00",
+      "lastVerifiedAt": "2026-12-01T19:04:26.373143+00:00",
       "carryForward": {
         "policy": "CPI_PREVIOUS_VALID_YOY_OWNER_20261116",
         "observationDate": "2026-09-01",
@@ -182,7 +190,7 @@
           "baseIndex": null,
           "publicationDate": "2026-11-10",
           "nextReleaseAtUtc": "2026-12-10T13:30:00+00:00",
-          "verifiedAtUtc": "2026-12-01T18:29:18.141952+00:00",
+          "verifiedAtUtc": "2026-12-01T19:04:26.373143+00:00",
           "sourceUrl": "https://www.bls.gov/news.release/cpi.htm",
           "seriesUrl": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPILFESL",
           "sourceSha256": "8047d83b52b7839d27240ab2b5607bf84b1408baefc60ca61f806098aec3f268",
@@ -194,7 +202,7 @@
             "sourceSha256": "8047d83b52b7839d27240ab2b5607bf84b1408baefc60ca61f806098aec3f268",
             "publicationDate": "2026-11-10"
           },
-          "seriesRetrievedAtUtc": "2026-12-01T18:29:18.141952+00:00"
+          "seriesRetrievedAtUtc": "2026-12-01T19:04:26.373143+00:00"
         }
       }
     },
@@ -517,7 +525,7 @@
       "unit": "%",
       "method": "Federal Reserve官方政策頁現行目標區間3.75%–4.00%之算術中點；並以FRED/ALFRED 2026-11-06每日序列交叉核對；未使用有效聯邦基金利率",
       "status": "OK",
-      "detail": "Fed官方當期目標3.75–4.00%，真實HTTP原文SHA256=5c854221955bcd8386252d3361ade53674cc8e770cfbc83910444554521df081，稽核檔data/audit/fed_target_evidence_20261201T182917Z.html.gz",
+      "detail": "Fed官方當期目標3.75–4.00%，真實HTTP原文SHA256=3e49fa83182c018e61a710065e067ee25380ca6f9ae11607fd92d21c66fcd3b7，稽核檔data/audit/fed_target_evidence_20261201T190425Z.html.gz",
       "policySchema": "fed-target-evidence-v1",
       "effectiveDate": "2026-09-17",
       "lowerBound": {
@@ -528,13 +536,13 @@
         "value": 4,
         "effective_date": "2026-09-17"
       },
-      "lastVerifiedAt": "2026-12-02T02:29:17+08:00",
+      "lastVerifiedAt": "2026-12-02T03:04:25+08:00",
       "sourceEvidence": {
         "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
-        "checked_at": "2026-12-02T02:29:17+08:00",
+        "checked_at": "2026-12-02T03:04:25+08:00",
         "result": "CURRENT_CONFIRMED",
         "excerpt": "2026 official current target: September 17 3.75-4.00; original response archived",
-        "response_sha256": "5c854221955bcd8386252d3361ade53674cc8e770cfbc83910444554521df081",
+        "response_sha256": "3e49fa83182c018e61a710065e067ee25380ca6f9ae11607fd92d21c66fcd3b7",
         "effective_date": "2026-09-17",
         "publication_date": "2026-09-16",
         "lower_bound": {
@@ -553,7 +561,7 @@
           "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-12-02T02:29:17+08:00",
+          "checked_at": "2026-12-02T03:04:25+08:00",
           "value": "3.75-4.00",
           "unit": "%",
           "observation_date": "2026-09-17",
@@ -593,7 +601,7 @@
           "notes": "HTTP 200; SHA256 79fd5e9c53cd22dbd808ccb228bd15b2f23abde2c37fc9e337e9f6c93cc912eb；顯示 4.00%，無相應已核實的目標區間下限"
         }
       ],
-      "retrievalTime": "2026-12-02T02:29:17+08:00",
+      "retrievalTime": "2026-12-02T03:04:25+08:00",
       "publicationDate": "2026-09-16",
       "vintage": "current target range effective 2026-09-17; maintained by FOMC 2026-10-28; FRED/ALFRED corroboration through 2026-11-10"
     },
@@ -817,7 +825,7 @@
       "unit": "%",
       "method": "EODData INDEX/MMFI：NYSE 50日廣度之最近完整交易日收盤",
       "status": "USABLE",
-      "detail": "INDEX/MMFI 日期2026-11-30收盤41.18%，採EOD收盤非盤中LAST；來源SHA256=6514b59ae2ab61bf14d06f267bebd5ace3ecd875e16da36a909c8fea300bd037",
+      "detail": "INDEX/MMFI 日期2026-11-30收盤41.18%，採EOD收盤非盤中LAST；來源SHA256=d07aa3f571b782408cb0c5eda216faea5699f2c9516c6f5921b8cbe6c0fe38f7",
       "lastVerifiedAt": "2026-11-18T13:42:13.485930+00:00",
       "candidateChecks": [
         {
@@ -825,11 +833,11 @@
           "url": "https://www.eoddata.com/stockquote/INDEX/MMFI.htm",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
           "status": "FOUND",
-          "checked_at": "2026-12-02T02:29:17+08:00",
+          "checked_at": "2026-12-02T03:04:25+08:00",
           "value": 41.18,
           "unit": "%",
           "observation_date": "2026-11-30",
-          "notes": "INDEX/MMFI End-of-Day OHLC 的 Close，非盤中Last；SHA256=6514b59ae2ab61bf14d06f267bebd5ace3ecd875e16da36a909c8fea300bd037"
+          "notes": "INDEX/MMFI End-of-Day OHLC 的 Close，非盤中Last；SHA256=d07aa3f571b782408cb0c5eda216faea5699f2c9516c6f5921b8cbe6c0fe38f7"
         },
         {
           "site": "macroaxis.com",
@@ -865,22 +873,22 @@
           "notes": "HTTP 200; SHA256 51d8d7e43dd3e093e5247db88923dc0038dc33bdf204fcc3ddd66a69ac01f49b；頁面未核實同期間、同口徑數值"
         }
       ],
-      "retrievalTime": "2026-12-02T02:29:17+08:00",
+      "retrievalTime": "2026-12-02T03:04:25+08:00",
       "publicationDate": "2026-11-30",
       "vintage": "EODData INDEX/MMFI retrieved 2026-11-11; observation 2026-11-10"
     },
     "m03_qqq": {
-      "value": 19.11,
-      "dataDate": "2026-12-01",
+      "value": 19.1,
+      "dataDate": "2026-11-30",
       "source": "https://stockanalysis.com/etf/qqq/",
       "unit": "倍 Forward",
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
-      "detail": "QQQ Forward PE 19.11，頁面資料日2026-12-01",
-      "lastVerifiedAt": "2026-12-02T02:29:17+08:00",
+      "detail": "QQQ Forward PE 19.1，頁面資料日2026-11-30",
+      "lastVerifiedAt": "2026-12-02T03:04:25+08:00",
       "sourceEvidence": {
         "label": "Forward P/E",
-        "value": 19.11,
+        "value": 19.1,
         "source_url": "https://stockanalysis.com/etf/qqq/"
       },
       "candidateChecks": [
@@ -889,10 +897,10 @@
           "url": "https://stockanalysis.com/etf/qqq/",
           "metric_or_horizon": "Forward P/E",
           "status": "FOUND",
-          "checked_at": "2026-12-02T02:29:17+08:00",
-          "value": 19.11,
+          "checked_at": "2026-12-02T03:04:25+08:00",
+          "value": 19.1,
           "unit": "倍 Forward",
-          "observation_date": "2026-12-01",
+          "observation_date": "2026-11-30",
           "notes": "真實網頁明示Forward PE；TTM未採用"
         },
         {
@@ -929,22 +937,22 @@
           "notes": "HTTP 200; SHA256 6ed4dba4af744f2bc279f129fad22a32e8ed3786e27a6bb2201e264c04cebef7；頁面未核實同期間、同口徑數值"
         }
       ],
-      "retrievalTime": "2026-12-02T02:29:17+08:00",
-      "publicationDate": "2026-12-01",
+      "retrievalTime": "2026-12-02T03:04:25+08:00",
+      "publicationDate": "2026-11-30",
       "vintage": "Forward PE page observation 2026-11-17"
     },
     "m03_spy": {
-      "value": 18.34,
+      "value": 18.16,
       "dataDate": "2026-12-01",
       "source": "https://stockanalysis.com/etf/spy/",
       "unit": "倍 Forward",
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
-      "detail": "SPY Forward PE 18.34，頁面資料日2026-12-01",
-      "lastVerifiedAt": "2026-12-02T02:29:17+08:00",
+      "detail": "SPY Forward PE 18.16，頁面資料日2026-12-01",
+      "lastVerifiedAt": "2026-12-02T03:04:25+08:00",
       "sourceEvidence": {
         "label": "Forward P/E",
-        "value": 18.34,
+        "value": 18.16,
         "source_url": "https://stockanalysis.com/etf/spy/"
       },
       "candidateChecks": [
@@ -953,8 +961,8 @@
           "url": "https://stockanalysis.com/etf/spy/",
           "metric_or_horizon": "Forward P/E",
           "status": "FOUND",
-          "checked_at": "2026-12-02T02:29:17+08:00",
-          "value": 18.34,
+          "checked_at": "2026-12-02T03:04:25+08:00",
+          "value": 18.16,
           "unit": "倍 Forward",
           "observation_date": "2026-12-01",
           "notes": "真實網頁明示Forward PE；TTM未採用"
@@ -993,7 +1001,7 @@
           "notes": "HTTP 200; SHA256 39047e78d02ee7204e275a5294d71eecc48b20d590d4efbeec50c410376a3e59；頁面未核實同期間、同口徑數值"
         }
       ],
-      "retrievalTime": "2026-12-02T02:29:17+08:00",
+      "retrievalTime": "2026-12-02T03:04:25+08:00",
       "publicationDate": "2026-12-01",
       "vintage": "Forward PE page observation 2026-11-17"
     },
@@ -1005,7 +1013,7 @@
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
       "detail": "VT Forward PE 14.76，頁面資料日2026-11-30",
-      "lastVerifiedAt": "2026-12-02T02:29:17+08:00",
+      "lastVerifiedAt": "2026-12-02T03:04:25+08:00",
       "sourceEvidence": {
         "label": "Forward P/E",
         "value": 14.76,
@@ -1017,7 +1025,7 @@
           "url": "https://stockanalysis.com/etf/vt/",
           "metric_or_horizon": "Forward P/E",
           "status": "FOUND",
-          "checked_at": "2026-12-02T02:29:17+08:00",
+          "checked_at": "2026-12-02T03:04:25+08:00",
           "value": 14.76,
           "unit": "倍 Forward",
           "observation_date": "2026-11-30",
@@ -1057,7 +1065,7 @@
           "notes": "HTTP 200; SHA256 a4876b2881ef75d3a3bf1057fb5dfe7e0f3782162abf7779712342e27928916a；頁面未核實同期間、同口徑數值"
         }
       ],
-      "retrievalTime": "2026-12-02T02:29:17+08:00",
+      "retrievalTime": "2026-12-02T03:04:25+08:00",
       "publicationDate": "2026-11-30",
       "vintage": "Forward PE page observation 2026-11-17"
     },
@@ -1135,15 +1143,15 @@
             "url": "https://www.prnewswire.com/news-releases/services-pmi-at-54-5-october-2026-ism-services-pmi-report-302928112.html",
             "final_url": "https://www.prnewswire.com/news-releases/services-pmi-at-54-5-october-2026-ism-services-pmi-report-302928112.html",
             "http_status": 200,
-            "fetched_at_utc": "2026-12-01T18:29:18.294408+00:00",
-            "response_sha256": "a5b2852207873dc73c8537f84b031f18f89b17f6bae052213d343d63da90a077",
+            "fetched_at_utc": "2026-12-01T19:04:26.505686+00:00",
+            "response_sha256": "8fcb9c475d9537c8367f567e3b1c29e5769e5b5055b982ffbffe63915954275f",
             "response_bytes": 273323,
-            "archive_path": "data/audit/monthly_calendar_facts_10db8ba1a4b16a452b1060bea44d3fd2f918810e5e379379ff1b6cd37274f684.json",
+            "archive_path": "data/audit/monthly_calendar_facts_387e2dd1cd91501a073fbe78fc174f9dc962a3e2951fe16deed9f2caf0516f8c.json",
             "archive_kind": "EXTRACTED_CALENDAR_FACTS_JSON",
-            "archive_sha256": "10db8ba1a4b16a452b1060bea44d3fd2f918810e5e379379ff1b6cd37274f684"
+            "archive_sha256": "387e2dd1cd91501a073fbe78fc174f9dc962a3e2951fe16deed9f2caf0516f8c"
           }
         ],
-        "last_verified_at_utc": "2026-12-01T18:29:18.294408+00:00"
+        "last_verified_at_utc": "2026-12-01T19:04:26.505686+00:00"
       },
       "m18": {
         "observation_month": "2026-10",
@@ -1341,13 +1349,13 @@
       "independentIndicator": false
     }
   },
-  "dataUpdatedAt": "2026-12-02T02:29:29+08:00",
+  "dataUpdatedAt": "2026-12-02T03:04:32+08:00",
   "sourceSnapshot": {
-    "macro18": "887868d9b87b857c9fe6180971c6ddb353cfce95",
-    "macro8": "4468bf7d90dfdaa771e77f189da46e48fb07c774",
-    "officialReleaseCalendar": "bf455b76f27aeffa3448317b403d75677a573314",
+    "macro18": "443ad35eecc5566a7f555c9005355c7a22e8b9a4",
+    "macro8": "12446c5d2b50c567234072e2d75070e1abc3e20a",
+    "officialReleaseCalendar": "7b90b6787724bc48232dd9877bb1e04538d96068",
     "wallstreet5": "df5ab4b3384826fcf0200476aa6627f883cf867e",
     "macro18GeneratedAt": "2026-12-02T02:13:58.991217+08:00",
-    "macro8GeneratedAt": "2026-12-02T02:29:17+08:00"
+    "macro8GeneratedAt": "2026-12-02T03:04:25+08:00"
   }
 }

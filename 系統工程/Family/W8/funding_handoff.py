@@ -10,7 +10,7 @@ MENU04_REMINDER = (
 
 def _business_result(staged, operation):
     """Accept the staged result directly or the envelope returned by FamilyMenu."""
-    if staged.get("status") == "DB_WRITEBACK_REQUIRED":
+    if staged.get("status") in ("DB_WRITEBACK_REQUIRED", "DB_WRITEBACK_VERIFIED"):
         staged = staged["result"]
     if staged.get("operation") != operation or staged.get("status") != "STAGED_NOT_PERSISTED":
         raise ValueError("FAMILY_HANDOFF_WRONG_OPERATION")

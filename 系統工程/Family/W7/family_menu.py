@@ -191,9 +191,22 @@ class FamilyMenu:
             and result.get('status') in ('STAGED_NOT_PERSISTED',
                                           'READY_NOT_PERSISTED',
                                           'CONNECTOR_FILE_REFERENCE_REQUIRED')):
-            return {'status':'DB_WRITEBACK_REQUIRED','result':result,
-                    'pending_operation':choice['operation'],
-                    'menu':render_menu(self.project_name)}
+            writeback = result.get('writeback_result')
+            if writeback is None:
+                status = 'DB_WRITEBACK_REQUIRED'
+            elif writeback['status'] == 'PERSISTED_REMOTE_VERIFIED':
+                status = 'DB_WRITEBACK_VERIFIED'
+            elif writeback['status'] == 'REVIEW_WRITEBACK_CONFLICT':
+                status = 'DB_WRITEBACK_CONFLICT'
+            else:
+                status = 'DB_WRITEBACK_PENDING'
+            if status != 'DB_WRITEBACK_VERIFIED':
+                return {'status': status, 'result': result,
+                        'pending_operation': choice['operation'],
+                        'menu': render_menu(self.project_name)}
+            if choice['operation'] != 'first_allocation':
+                return {'status': status, 'result': result,
+                        'menu': render_menu(self.project_name)}
         # Public research and news require current web evidence from
         # ChatGPT's available tools; do not label an outstanding lookup as
         # completed. Likewise a password change is pending until the shared

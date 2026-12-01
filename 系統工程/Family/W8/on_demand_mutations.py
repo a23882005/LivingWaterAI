@@ -18,6 +18,16 @@ import sqlite3
 OPERATIONS=("first_allocation","adjust_target","new_funding",
             "update_profile","record_event")
 
+# The staged image is checked byte for byte. These queries additionally
+# confirm the business record identified by the trusted mutation result.
+_READBACK_QUERY = {
+    "first_allocation": ("SELECT * FROM portfolio_snapshot_run WHERE client_id=? AND run_id=?", "run_id"),
+    "adjust_target": ("SELECT * FROM final_target_version WHERE client_id=? AND version_no=? AND target_key=?", "version"),
+    "new_funding": ("SELECT * FROM funding_source WHERE client_id=? AND source_id=?", "source_id"),
+    "update_profile": ("SELECT * FROM personal_profile_attribute WHERE client_id=? AND field_key=?", "field_key"),
+    "record_event": ("SELECT * FROM portfolio_event WHERE client_id=? AND event_id=?", "event_id"),
+}
+
 def _load(name, filename):
     path=Path(__file__).with_name(filename)
     spec=importlib.util.spec_from_file_location(name,path)
@@ -94,7 +104,8 @@ class OnDemandMutationStager:
         sealed=self.staging_dir/("w8-candidate-"+nonce+".db")
         if self.original in (working,sealed):
             raise PermissionError("OFFICIAL_ORIGINAL_IMMUTABLE")
-        result=None
+        is_review = operation in ("save_holdings_review", "adopt_holdings_review")
+        checks = None
         try:
             # SQLite backup is read-only on source, so no WAL data are lost.
             with sqlite3.connect(self.original.as_uri()+"?mode=ro",uri=True) as src:
@@ -123,6 +134,18 @@ class OnDemandMutationStager:
                     raise RuntimeError("HOLDINGS_REVIEW_CHANGED_FORMAL_TARGET")
                 if protected:
                     result["readback_checks"].extend(protected)
+                if self.review_backend is not None:
+                    if is_review:
+                        checks = result["readback_checks"]
+                    else:
+                        sql, result_key = _READBACK_QUERY[operation]
+                        params = (self.client_id, result[result_key])
+                        if operation == "adjust_target":
+                            params += (record.get("target_key", "MAIN").strip(),)
+                        rows = db.execute(sql, params).fetchall()
+                        if len(rows) != 1:
+                            raise RuntimeError("MUTATION_READBACK_ROW_REQUIRED")
+                        checks = [(sql, params, rows)]
                 db.commit()
                 if db.execute("PRAGMA foreign_key_check").fetchone():
                     raise RuntimeError("CANDIDATE_FOREIGN_KEY_INVALID")
@@ -134,11 +157,14 @@ class OnDemandMutationStager:
                       "client_id":self.client_id,"source_sha256":self.source_sha,
                       "business_result":result,"writeback_plan":plan,
                       "trade_authorization":"NONE"}
-            if operation in ("save_holdings_review", "adopt_holdings_review"):
+            if is_review:
                 plan["writeback_mode"] = "SERIALIZED_REVIEW"
-                if self.review_backend is not None:
-                    staged["writeback_result"] = self.writer.commit_review(
-                        plan, self.review_backend, self.review_lock_dir, result["readback_checks"])
+            elif self.review_backend is not None:
+                plan["writeback_mode"] = "SERIALIZED_MUTATION"
+            if self.review_backend is not None:
+                staged["readback_checks"] = checks
+                staged["writeback_result"] = self.writer.commit_shared(
+                    plan, self.review_backend, self.review_lock_dir, checks)
             return staged
         except Exception:
             if sealed.exists():

@@ -3,8 +3,12 @@ import hashlib
 import importlib.util
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import sqlite3
 import unittest
+
+from test_on_demand_drive_io import ReviewBackend
 
 FAMILY=Path(__file__).resolve().parents[2]
 W8=FAMILY/"W8"
@@ -108,6 +112,78 @@ class MutationStageTests(unittest.TestCase):
 
     def test_all_five_mutation_routes_are_bound(self):
         self.assertEqual(set(MUT.mutation_handlers(self.stager)),set(MUT.OPERATIONS))
+
+    def test_target_funding_and_review_share_the_same_write_lock(self):
+        with sqlite3.connect(self.source) as db:
+            db.executescript("""
+                CREATE TABLE cash_account_scope(client_id, account_key, currency_code);
+                CREATE TABLE funding_source(client_id,source_id,source_kind,source_state,
+                    account_key,currency_code,amount_minor,source_reference,as_of_utc,
+                    evidence_state,created_at_utc);
+            """)
+            db.execute("INSERT INTO cash_account_scope VALUES (?, 'cash', 'TWD')", (CLIENT,))
+        file_id = self.stager.file_id
+        original = self.source.read_bytes()
+        backend = ReviewBackend(file_id, original)
+        locks = Path(self.temp.name) / 'locks'
+        locks.mkdir(mode=0o700)
+        review_id = 'a' * 32
+
+        def save(kind):
+            stager = MUT.OnDemandMutationStager(
+                auth=Auth(), login_account='JO', client_id=CLIENT, family_alias='Joseph',
+                official_drive_file_id=file_id, downloaded_db_path=self.source,
+                verified_drive_sha256=hashlib.sha256(self.source.read_bytes()).hexdigest(),
+                staging_dir=self.temp.name, review_writeback_backend=backend,
+                review_writeback_lock_dir=locks)
+            menu = MENU.FamilyMenu(Auth(), project_name='Joseph', login_account='JO',
+                                   handlers=MUT.mutation_handlers(stager))
+            if kind == 'review':
+                return stager.stage_holdings_review({
+                    'file_id': file_id, 'snapshot_sha256': stager.source_sha,
+                    'review_id': review_id, 'adoption_status': 'NOT_ADOPTED',
+                    'suggestion': {'review_id': review_id, 'adoption_status': 'NOT_ADOPTED'},
+                })
+            if kind == 'target':
+                return menu.select(3, payload=self.payload())
+            return menu.select(6, payload={
+                'request_id': 'funding', 'owner_confirmed': True,
+                'record': {'source_id': 'funding', 'source_reference': 'owner',
+                           'account_key': 'cash', 'currency': 'TWD', 'amount': '100',
+                           'as_of_utc': '2026-12-01T00:00:00Z'},
+            })
+
+        start = Barrier(3)
+        def race(kind):
+            start.wait(timeout=5)
+            return save(kind)
+
+        kinds = ('target', 'funding', 'review')
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = dict(zip(kinds, pool.map(race, kinds), strict=True))
+        def outcome(kind, response):
+            return (response if kind == 'review' else response['result'])['writeback_result']['status']
+
+        statuses = [outcome(kind, response) for kind, response in results.items()]
+        self.assertCountEqual(statuses, ['PERSISTED_REMOTE_VERIFIED',
+                                         'REVIEW_WRITEBACK_CONFLICT', 'REVIEW_WRITEBACK_CONFLICT'])
+        self.assertEqual((backend.backups, backend.writes), (1, 1))
+        self.assertEqual(backend.files['backup-1'], original)
+        self.assertEqual(self.source.read_bytes(), original)
+        for kind, response in results.items():
+            if kind != 'review':
+                verified = outcome(kind, response) == 'PERSISTED_REMOTE_VERIFIED'
+                self.assertEqual(response['status'], 'DB_WRITEBACK_VERIFIED' if verified else 'DB_WRITEBACK_CONFLICT')
+            if outcome(kind, response) == 'REVIEW_WRITEBACK_CONFLICT':
+                self.source.write_bytes(backend.files[file_id])
+                self.assertEqual(outcome(kind, save(kind)), 'PERSISTED_REMOTE_VERIFIED')
+
+        self.assertEqual((backend.backups, backend.writes), (3, 3))
+        self.source.write_bytes(backend.files[file_id])
+        with sqlite3.connect(self.source) as db:
+            self.assertEqual(db.execute('SELECT version_no FROM final_target_version').fetchall(), [(1,)])
+            self.assertEqual(db.execute('SELECT amount_minor FROM funding_source').fetchall(), [(10000,)])
+            self.assertEqual(db.execute('SELECT review_id FROM holdings_review_record').fetchall(), [(review_id,)])
 
 if __name__ == "__main__":
     unittest.main()

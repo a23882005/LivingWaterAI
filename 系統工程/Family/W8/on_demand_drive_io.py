@@ -116,6 +116,8 @@ class OnDemandWriteback:
         self._plan(plan)
         if plan.get('writeback_mode') == 'SERIALIZED_REVIEW':
             return {'status': 'SHARED_REVIEW_WRITER_REQUIRED'}
+        if plan.get('writeback_mode') == 'SERIALIZED_MUTATION':
+            return {'status': 'SHARED_DB_WRITER_REQUIRED'}
         if not backup_file_id or backup_file_id == self.binding.file_id:
             raise ValueError('DISTINCT_REMOTE_BACKUP_REQUIRED')
         for path in (fresh_remote, backup_remote):
@@ -144,15 +146,20 @@ class OnDemandWriteback:
                     'mime_type': 'application/vnd.sqlite3'}}
 
     def commit_review(self, plan, backend, lock_dir, checks):
-        """Use the B06 single-writer lock and backend contract for a review commit.
+        if plan.get('writeback_mode') != 'SERIALIZED_REVIEW':
+            raise ValueError('SERIALIZED_REVIEW_PLAN_REQUIRED')
+        return self.commit_shared(plan, backend, lock_dir, checks)
+
+    def commit_shared(self, plan, backend, lock_dir, checks):
+        """Commit a staged operation using the same lock for all writes to its file.
 
         Lock storage must be the same trusted private directory used by all
         writers for this file. The backend must freshly read the supplied ID.
         A connector with only naked file updates cannot be used as another writer.
         """
         self._plan(plan)
-        if plan.get('writeback_mode') != 'SERIALIZED_REVIEW' or not checks:
-            raise ValueError('SERIALIZED_REVIEW_PLAN_REQUIRED')
+        if plan.get('writeback_mode') not in ('SERIALIZED_REVIEW', 'SERIALIZED_MUTATION') or not checks:
+            raise ValueError('SERIALIZED_WRITEBACK_PLAN_AND_CHECKS_REQUIRED')
         folder = Path(lock_dir)
         if folder.is_symlink() or not folder.is_dir() or folder.stat().st_mode & 0o077:
             raise PermissionError('PRIVATE_SHARED_WRITER_DIRECTORY_REQUIRED')
@@ -164,9 +171,9 @@ class OnDemandWriteback:
                 raise PermissionError('INVALID_SHARED_WRITER_LOCK')
             fcntl.flock(lock, fcntl.LOCK_EX)
             self._plan(plan)
-            return self._commit_locked_review(plan, backend, Path(work), checks)
+            return self._commit_locked(plan, backend, Path(work), checks)
 
-    def _commit_locked_review(self, plan, backend, work, checks):
+    def _commit_locked(self, plan, backend, work, checks):
         file_id = self.binding.file_id
         context = {'file_id': file_id, 'client_id': self.binding.client_id}
         stage = 'READ_SOURCE'

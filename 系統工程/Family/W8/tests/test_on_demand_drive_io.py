@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from on_demand_drive_io import Binding, OnDemandWriteback, inspect, seal_working_copy
+from on_demand_drive_io import Binding, DocsWriteback, OnDemandWriteback, inspect, seal_working_copy
 
 class ReviewBackend:
     def __init__(self, file_id, data):
@@ -211,6 +211,44 @@ class Tests(unittest.TestCase):
         result = self.io.authorize_update(self.plan, self.fresh, self.backup, 'backup',
                                           candidate_file_uri=str(self.candidate), local_upload_supported=True)
         self.assertEqual(result, {'status': 'SHARED_REVIEW_WRITER_REQUIRED'})
+
+    def test_docs_writeback_requires_fresh_claim_and_verified_readback(self):
+        self.plan.update(writeback_mode='DOCS_SERIALIZED', writeback_document_id='doc-1')
+        attempt = DocsWriteback(self.io, self.plan, self.checks, 'doc-1')
+
+        def document(rev, line, doc_id='doc-1'):
+            return {'documentId': doc_id, 'revisionId': rev, 'tabs': [{'tabId': 't.0',
+                'body': {'content': [{'paragraph': {'elements': [{'textRun': {'content': line + '\n'}}]}}]}}]}
+
+        claim = attempt.acquire_args(document('free-rev', attempt.free))
+        replacement = claim['requests'][0]['replaceAllText']
+        self.assertEqual(claim['write_control'], {'requiredRevisionId': 'free-rev'})
+        self.assertEqual(replacement['tabsCriteria'], {'tabIds': ['t.0']})
+        held_line = replacement['replaceText']
+        with self.assertRaises(PermissionError):
+            attempt.authorize(document('free-rev', held_line), self.fresh, self.backup, 'backup')
+        with self.assertRaises(PermissionError):
+            attempt.authorize(document('held-rev', held_line, 'another-doc'), self.fresh, self.backup, 'backup')
+        other = DocsWriteback(self.io, self.plan, self.checks, 'doc-1')
+        with self.assertRaisesRegex(RuntimeError, 'SHARED_WRITEBACK_BUSY'):
+            other.acquire_args(document('held-rev', held_line))
+        self.assertEqual(self.io.authorize_update(self.plan, self.fresh, self.backup, 'backup'),
+                         {'status': 'SHARED_DOCS_WRITER_REQUIRED'})
+        owned = document('held-rev', held_line)
+        ready = attempt.authorize(owned, self.fresh, self.backup, 'backup',
+                                  candidate_file_uri=str(self.candidate), local_upload_supported=True)
+        self.assertEqual(ready['update_file_args']['fileId'], self.binding.file_id)
+        with self.assertRaisesRegex(RuntimeError, 'WRITEBACK_ATTEMPT_REQUIRES_READBACK'):
+            attempt.authorize(owned, self.fresh, self.backup, 'backup')
+        with self.assertRaisesRegex(RuntimeError, 'WRITEBACK_RESULT_UNRESOLVED'):
+            attempt.release_args(owned)
+        with self.assertRaisesRegex(RuntimeError, 'REMOTE_BYTES_MISMATCH'):
+            attempt.verify(owned, self.fresh, self.binding.file_id)
+        result = attempt.verify(owned, self.remote, self.binding.file_id)
+        self.assertEqual(result['status'], 'PERSISTED_REMOTE_VERIFIED')
+        release = attempt.release_args(owned)
+        self.assertEqual(release['write_control'], {'requiredRevisionId': 'held-rev'})
+        self.assertEqual(release['requests'][0]['replaceAllText']['replaceText'], attempt.free)
 
 
 if __name__=='__main__':unittest.main()

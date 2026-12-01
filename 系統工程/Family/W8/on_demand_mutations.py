@@ -40,7 +40,8 @@ def _load(name, filename):
 class OnDemandMutationStager:
     def __init__(self, *, auth, login_account, client_id, family_alias,
                  official_drive_file_id, downloaded_db_path, verified_drive_sha256,
-                 staging_dir, review_writeback_backend=None, review_writeback_lock_dir=None):
+                 staging_dir, review_writeback_backend=None, review_writeback_lock_dir=None,
+                 writeback_document_id=None):
         if (not hasattr(auth,"require_login") or not callable(auth.require_login)
                 or not isinstance(staging_dir,(str,Path))
                 or not re.fullmatch(r"[0-9a-f]{64}",str(verified_drive_sha256))):
@@ -61,8 +62,15 @@ class OnDemandMutationStager:
         self.writer=self.drive.OnDemandWriteback(self.binding,auth.require_login)
         if (review_writeback_backend is None) != (review_writeback_lock_dir is None):
             raise ValueError("SHARED_REVIEW_WRITER_BINDING_REQUIRED")
+        if writeback_document_id is not None and (
+            review_writeback_backend is not None
+            or not isinstance(writeback_document_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", writeback_document_id)
+        ):
+            raise ValueError("INVALID_DOCS_WRITEBACK_BINDING")
         self.review_backend = review_writeback_backend
         self.review_lock_dir = review_writeback_lock_dir
+        self.writeback_document_id = writeback_document_id
 
     def stage_holdings_review(self, record):
         """Receive the same-round record built by the authenticated review handler."""
@@ -134,7 +142,7 @@ class OnDemandMutationStager:
                     raise RuntimeError("HOLDINGS_REVIEW_CHANGED_FORMAL_TARGET")
                 if protected:
                     result["readback_checks"].extend(protected)
-                if self.review_backend is not None:
+                if self.review_backend is not None or self.writeback_document_id is not None:
                     if is_review:
                         checks = result["readback_checks"]
                     else:
@@ -157,7 +165,11 @@ class OnDemandMutationStager:
                       "client_id":self.client_id,"source_sha256":self.source_sha,
                       "business_result":result,"writeback_plan":plan,
                       "trade_authorization":"NONE"}
-            if is_review:
+            if self.writeback_document_id is not None:
+                plan["writeback_mode"] = "DOCS_SERIALIZED"
+                plan["writeback_document_id"] = self.writeback_document_id
+                staged["readback_checks"] = checks
+            elif is_review:
                 plan["writeback_mode"] = "SERIALIZED_REVIEW"
             elif self.review_backend is not None:
                 plan["writeback_mode"] = "SERIALIZED_MUTATION"

@@ -114,7 +114,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                        family12_downloaded_file_id=None, family12_approved_target_source=None,
                        family12_valuation_provider=None, family12_draft_dir=None,
                        family12_framework_source_producer=None,
-                       review_writeback_backend=None, review_writeback_lock_dir=None):
+                       review_writeback_backend=None, review_writeback_lock_dir=None,
+                       writeback_document_id=None):
     """Return the existing W7 menu without using a permanent Python host.
 
     For menu 12 confirmation, the trusted executor supplies a freshly read
@@ -169,6 +170,8 @@ def build_project_menu(*, family_login, project_name, login_account,
         engine = _load(w5 / "c7_engine.py", "family_w8_review_c7")
         return engine.run_c7_engine(ROOT.parents[2], source)
 
+    if writeback_document_id is not None and mutation_staging_dir is None:
+        raise ValueError("DOCS_WRITEBACK_REQUIRES_MUTATION_STAGING")
     stager = None
     if mutation_staging_dir is not None:
         mutations=_load(ROOT/"on_demand_mutations.py",
@@ -179,7 +182,8 @@ def build_project_menu(*, family_login, project_name, login_account,
             downloaded_db_path=downloaded_db_path,
             verified_drive_sha256=verified_drive_sha256,
             staging_dir=mutation_staging_dir, review_writeback_backend=review_writeback_backend,
-            review_writeback_lock_dir=review_writeback_lock_dir)
+            review_writeback_lock_dir=review_writeback_lock_dir,
+            writeback_document_id=writeback_document_id)
         writes=mutations.mutation_handlers(stager)
         if set(writes)&set(handlers):
             raise ValueError("CONFLICTING_FAMILY_MUTATION_HANDLERS")

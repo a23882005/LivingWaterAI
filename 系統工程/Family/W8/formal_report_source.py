@@ -198,20 +198,38 @@ def _confirmed_target_details(tables):
         candidate={"target_key":key[0],"version_no":key[1],
                    "confirmed_at_utc":version.get("confirmed_at_utc"),
                    "confirmation_source_reference":version.get("confirmation_source_ref"),
-                   "allocations":[{
-                       "instrument_key":row["instrument_key"],
-                       "ticker":instruments[row["instrument_key"]].get("ticker"),
-                       "label":instruments[row["instrument_key"]].get("instrument_label"),
-                       "weight_units":row["weight_units"],
-                       "weight_fraction":str(Decimal(row["weight_units"])/Decimal(1000000))
-                   } for row in sorted(rows,key=lambda r:r["instrument_key"])]}
+                   "allocations":[_allocation(row, instruments[row["instrument_key"]])
+                                  for row in sorted(rows,key=lambda r:r["instrument_key"])]}
         prior=latest.get(key[0])
         if prior is None or candidate["version_no"]>prior["version_no"]:
             latest[key[0]]=candidate
     return [latest[key] for key in sorted(latest)]
 
 
-def build_report_source(snapshot, *, account, expected_client_id):
+def _allocation(row, instrument):
+    key = row["instrument_key"]
+    ticker = instrument.get("ticker")
+    return {
+        "instrument_key": key, "ticker": ticker,
+        "label": instrument.get("instrument_label"),
+        "weight_units": row["weight_units"],
+        "weight_fraction": str(Decimal(row["weight_units"])/Decimal(1000000)),
+    }
+
+
+def _document_details(target):
+    return {
+        "target_key": target["target_key"], "version_no": target["version"],
+        "target_source": "DOCUMENT", "confirmed_at_utc": target["confirmed_at_utc"],
+        "confirmation_source_reference": target["source_reference"],
+        "target_hash": target["target_hash"],
+        "allocations": [_allocation(row, {"ticker": row["ticker"], "instrument_label": row["label"]})
+                        for row in target["lines"]],
+    }
+
+
+def build_report_source(snapshot, *, account, expected_client_id, file_id=None,
+                        approved_document_target=None):
     if not isinstance(snapshot,dict) or snapshot.get("schema_version")!="Family.W5.W1Snapshot.v1":
         raise ValueError("VERIFIED_W5_SNAPSHOT_REQUIRED")
     if snapshot.get("client_id")!=expected_client_id or not isinstance(expected_client_id,str):
@@ -246,6 +264,9 @@ def build_report_source(snapshot, *, account, expected_client_id):
                                 "confirmed_at_utc":row.get("confirmed_at_utc"),
                                 "allocation_count":len(weights)}
     target_details=_confirmed_target_details(tables)
+    if (account == "JO" and approved_document_target is not None
+            and not any(row["target_key"] == "LONG_TERM" for row in versions)):
+        target_details.append(_document_details(approved_document_target(snapshot)))
     available=bool(target_details)
     latest_cash=_latest_cash_by_account(tables)
     snapshot_cash=tables.get("cash_balance_snapshot",[])
@@ -273,5 +294,15 @@ def build_report_source(snapshot, *, account, expected_client_id):
                 "deployable_cash_certified":False,
                 "w6_v16_renderer_data_complete":False},
             "trade_authorization":"NONE"}
+    if file_id:
+        try:
+            summary = latest_review_summary(snapshot, file_id=file_id)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            summary = None
+            source["review_summary_status"] = "UNAVAILABLE"
+        if summary is not None:
+            source["latest_review_summary"] = summary
+        elif snapshot.get("holdings_review_read_status") == "UNAVAILABLE":
+            source["review_summary_status"] = "UNAVAILABLE"
     source["digest"]=_digest(source)
     return source

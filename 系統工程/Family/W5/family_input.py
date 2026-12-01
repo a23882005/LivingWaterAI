@@ -31,7 +31,43 @@ def digest(value):
         separators=(',', ':'), allow_nan=False).encode()).hexdigest()
 
 
-def read_snapshot(db_path, *, expected_client_id, include_reviews=True):
+def _read_reviews(conn, expected_client_id, payload):
+    review_records, review_adoptions = {}, {}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='holdings_review_record'").fetchone():
+        rows = conn.execute("""SELECT client_id, review_id, operation_id, receipt_id,
+            saved_at_utc, record_json FROM holdings_review_record""")
+        for row in rows:
+            if row['client_id'] != expected_client_id:
+                raise InputError('CROSS_CLIENT_ROWS:holdings_review_record')
+            record = json.loads(row['record_json'])
+            if record['review_id'] != row['review_id'] or row['review_id'] in review_records:
+                raise InputError('INVALID_HOLDINGS_REVIEW_RECORD')
+            review_records[row['review_id']] = {key: row[key] for key in (
+                'review_id', 'operation_id', 'receipt_id', 'saved_at_utc',
+            )} | {'record': record}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='holdings_review_adoption'").fetchone():
+        for row in conn.execute("SELECT client_id,review_id,receipt_json FROM holdings_review_adoption"):
+            receipt = json.loads(row['receipt_json'])
+            if (row['client_id'] != expected_client_id or receipt['binding']['review_id'] != row['review_id']
+                    or row['review_id'] not in review_records):
+                raise InputError('INVALID_HOLDINGS_ADOPTION_RECEIPT')
+            key, version = receipt['target_key'], receipt['version']
+            prior = receipt['previous_version']
+            versions = {item['version_no']: item for item in payload['final_target_version']
+                        if item['target_key'] == key and item['lifecycle_state'] == 'CONFIRMED'}
+            weights = {item['instrument_key']: item['weight_units']
+                       for item in payload['final_target_allocation']
+                       if item['target_key'] == key and item['version_no'] == version
+                       and item['allocation_state'] == 'ACCEPTED'}
+            if (version not in versions or versions[version]['previous_version_no'] != prior
+                    or (prior is not None and prior not in versions)
+                    or weights != {key: value for key, value in receipt['adopted_weight_units'].items() if value}):
+                raise InputError('INVALID_HOLDINGS_ADOPTION_TARGET')
+            review_adoptions[row['review_id']] = receipt
+    return review_records, review_adoptions
+
+
+def read_snapshot(db_path, *, expected_client_id, include_reviews=True, reviews_optional=False):
     if not isinstance(expected_client_id, str) or not expected_client_id.strip():
         raise InputError('CLIENT_REQUIRED')
     path = Path(db_path).resolve(strict=True)
@@ -58,38 +94,14 @@ def read_snapshot(db_path, *, expected_client_id, include_reviews=True):
                 rows = conn.execute('SELECT * FROM ' + table)
             payload[table] = sorted((dict(r) for r in rows), key=lambda r: json.dumps(r, sort_keys=True))
         review_records, review_adoptions = {}, {}
+        review_status = 'AVAILABLE' if include_reviews else 'NOT_REQUESTED'
         if include_reviews:
-            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='holdings_review_record'").fetchone():
-                rows = conn.execute("""SELECT client_id, review_id, operation_id, receipt_id,
-                    saved_at_utc, record_json FROM holdings_review_record""")
-                for row in rows:
-                    if row['client_id'] != expected_client_id:
-                        raise InputError('CROSS_CLIENT_ROWS:holdings_review_record')
-                    record = json.loads(row['record_json'])
-                    if record['review_id'] != row['review_id'] or row['review_id'] in review_records:
-                        raise InputError('INVALID_HOLDINGS_REVIEW_RECORD')
-                    review_records[row['review_id']] = {key: row[key] for key in (
-                        'review_id', 'operation_id', 'receipt_id', 'saved_at_utc',
-                    )} | {'record': record}
-            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='holdings_review_adoption'").fetchone():
-                for row in conn.execute("SELECT client_id,review_id,receipt_json FROM holdings_review_adoption"):
-                    receipt = json.loads(row['receipt_json'])
-                    if (row['client_id'] != expected_client_id or receipt['binding']['review_id'] != row['review_id']
-                            or row['review_id'] not in review_records):
-                        raise InputError('INVALID_HOLDINGS_ADOPTION_RECEIPT')
-                    key, version = receipt['target_key'], receipt['version']
-                    prior = receipt['previous_version']
-                    versions = {item['version_no']: item for item in payload['final_target_version']
-                                if item['target_key'] == key and item['lifecycle_state'] == 'CONFIRMED'}
-                    weights = {item['instrument_key']: item['weight_units']
-                               for item in payload['final_target_allocation']
-                               if item['target_key'] == key and item['version_no'] == version
-                               and item['allocation_state'] == 'ACCEPTED'}
-                    if (version not in versions or versions[version]['previous_version_no'] != prior
-                            or (prior is not None and prior not in versions)
-                            or weights != {key: value for key, value in receipt['adopted_weight_units'].items() if value}):
-                        raise InputError('INVALID_HOLDINGS_ADOPTION_TARGET')
-                    review_adoptions[row['review_id']] = receipt
+            try:
+                review_records, review_adoptions = _read_reviews(conn, expected_client_id, payload)
+            except (ValueError, KeyError, TypeError, AttributeError, IndexError, sqlite3.Error):
+                if not reviews_optional:
+                    raise
+                review_status = 'UNAVAILABLE'
         conn.rollback()
     if hashlib.sha256(path.read_bytes()).hexdigest() != before:
         raise InputError('SNAPSHOT_CHANGED_DURING_READ')
@@ -99,4 +111,5 @@ def read_snapshot(db_path, *, expected_client_id, include_reviews=True):
             'source_sha256': before, 'data_provenance': 'SOURCE_BACKED',
             'identity': identities[0], 'tables': payload, 'payload_digest': digest(payload),
             'holdings_reviews': review_records, 'holdings_review_adoptions': review_adoptions,
+            'holdings_review_read_status': review_status,
             'trade_authorization': 'NONE', 'trade_action': 'NO_TRADE'}

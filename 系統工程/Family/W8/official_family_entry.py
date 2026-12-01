@@ -24,14 +24,15 @@ RESOURCE_BY_ACCOUNT = {
 
 
 
-def _read_existing_w5(db_path, expected_client_id, include_reviews=True):
+def _read_existing_w5(db_path, expected_client_id, include_reviews=True, reviews_optional=False):
     path = FAMILY / "W5" / "family_input.py"
     spec = importlib.util.spec_from_file_location("official_family_w5_reader", path)
     if spec is None or spec.loader is None:
         raise RuntimeError("W5_READER_NOT_FOUND")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.read_snapshot(db_path, expected_client_id=expected_client_id, include_reviews=include_reviews)
+    return module.read_snapshot(db_path, expected_client_id=expected_client_id,
+                                include_reviews=include_reviews, reviews_optional=reviews_optional)
 
 
 class OfficialFamilyEntry:
@@ -68,7 +69,7 @@ class OfficialFamilyEntry:
         # Coordinator performs the durable session revocation/ACL check again.
         return principal
 
-    def current_snapshot(self, *, include_reviews=True):
+    def current_snapshot(self, *, include_reviews=True, reviews_optional=False):
         principal = self._principal()
         # The server-owned B06 resource table binds "personal" to exactly the
         # authorized member's official Google Drive SQLite ID.
@@ -81,7 +82,7 @@ class OfficialFamilyEntry:
         with TemporaryDirectory(prefix="family-official-reader-") as folder:
             db = Path(folder) / "current.db"
             db.write_bytes(raw)
-            snapshot = _read_existing_w5(db, self.client_id, include_reviews)
+            snapshot = _read_existing_w5(db, self.client_id, include_reviews, reviews_optional)
         if snapshot.get("source_sha256") != sha or snapshot.get("client_id") != self.client_id:
             raise PermissionError("OFFICIAL_CLIENT_SNAPSHOT_MISMATCH")
         # Project the latest sealed owner-confirmed post-trade quantities,
@@ -223,6 +224,19 @@ class OfficialFamilyEntry:
                 "data_provenance": "SOURCE_BACKED",
                 "analysis": decision, "trade_authorization": "NONE"}
 
+    def current_report_source(self, *, approved_document_target=None):
+        path = FAMILY / "W8" / "formal_report_source.py"
+        spec = importlib.util.spec_from_file_location("family_w8_formal_report_source", path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError("OFFICIAL_REPORT_SOURCE_NOT_FOUND")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        file_id = self.coordinator.headers[self.resource_key].get("file_id") or getattr(self.coordinator, "file_id", None)
+        return module.build_report_source(
+            self.current_snapshot(reviews_optional=True),
+            account=self.login_account, expected_client_id=self.client_id, file_id=file_id,
+            approved_document_target=approved_document_target)
+
     def handlers(self):
         return {"read_portfolio": self.read_portfolio,
                 "deployment_pace": self.deployment_pace}
@@ -233,7 +247,8 @@ def build_official_family_menu(*, auth, project_name, login_account, client_id,
                                other_handlers=None, completion_checks=None, report_store=None, report_renderer=None,
                                trusted_analysis_source_producer=None,
                                trusted_w6_current_input_producer=None, approved_w6_renderer=None,
-                               approved_w6_archive=None, current_source_provider=None):
+                               approved_w6_archive=None, current_source_provider=None,
+                               approved_document_target=None):
     """Wire official 02/04 handlers into the existing fourteen-item W7 menu."""
     path = FAMILY / "W7" / "family_menu.py"
     spec = importlib.util.spec_from_file_location("official_family_menu", path)
@@ -291,21 +306,12 @@ def build_official_family_menu(*, auth, project_name, login_account, client_id,
                     key in payload for key in ("client_id", "file_id", "db_path", "source_db")
                 ):
                     raise PermissionError("REPORT_SOURCE_OVERRIDE_REJECTED")
-                snapshot = official.current_snapshot(include_reviews=False)
-                source_path = FAMILY / "W8" / "formal_report_source.py"
-                source_spec = importlib.util.spec_from_file_location(
-                    "family_w8_formal_report_source", source_path)
-                if source_spec is None or source_spec.loader is None:
-                    raise RuntimeError("OFFICIAL_REPORT_SOURCE_NOT_FOUND")
-                source_module = importlib.util.module_from_spec(source_spec)
-                source_spec.loader.exec_module(source_module)
-                source = source_module.build_report_source(
-                    snapshot, account=login_account, expected_client_id=client_id)
+                source = official.current_report_source(approved_document_target=approved_document_target)
                 output = report_renderer(source, dict(payload))
                 if (not isinstance(output, dict)
                     or output.get("client_id") != client_id
                     or output.get("source_digest") != source["digest"]
-                    or output.get("source_db_sha256") != snapshot["source_sha256"]):
+                    or output.get("source_db_sha256") != source["source_db_sha256"]):
                     raise PermissionError("REPORT_OUTPUT_SOURCE_MISMATCH")
                 return output
         handlers.update(module.report_handlers(auth, report_store, renderer=checked_renderer))

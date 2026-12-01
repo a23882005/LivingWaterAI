@@ -23,6 +23,8 @@ def load(path,name):
 MENU=load(FAMILY/"W7"/"family_menu.py","w7_no_host_menu")
 PROJECT=load(W8/"on_demand_project.py","w8_no_host_project")
 READER=load(FAMILY/"W5"/"family_input.py","w5_reader_no_host")
+W6=load(W8/"w6_member_render.py","w6_report_block_test")
+W6_FIXTURE=load(HERE/"test_on_demand_w6.py","w6_report_fixture")
 
 CLIENT="fam_"+"a"*32
 
@@ -206,6 +208,8 @@ class NoHostReportMenus(unittest.TestCase):
                 class MockW6:
                     def __init__(self,*a,**kw):pass
                     def __call__(self,src,payload):
+                        self_test.assertEqual(src["review_summary_status"],"UNAVAILABLE")
+                        self_test.assertNotIn("latest_review_summary",src)
                         return {"qa_passed":True,
                             "renderer_contract":"Family.W6.v16.parameterized",
                             "client_id":CLIENT,"run_id":"r001",
@@ -217,6 +221,7 @@ class NoHostReportMenus(unittest.TestCase):
                                          "index.html":b"<!doctype html>test"}}
                 return SimpleNamespace(OnDemandW6Renderer=MockW6)
             return actual_load(path,name)
+        self_test = self
         with patch.object(PROJECT,"_load",side_effect=fake_load):
             menu=self.menu(
                 trusted_w6_current_input_producer=lambda *a: None,
@@ -237,6 +242,102 @@ class NoHostReportMenus(unittest.TestCase):
         self.assertTrue(Path(html_plan["import_args"]["source_file"]).is_file())
         self.assertNotIn("report.pdf",result["result"]["html_imports"])
         self.assertNotEqual(result["result"]["status"],"PERSISTED_REMOTE_VERIFIED")
+
+    def current_report_with_reviews(self, adopted):
+        self.create_reviews()
+        with sqlite3.connect(self.db) as db:
+            db.executescript("""
+                DROP TABLE final_target_version;
+                CREATE TABLE final_target_version(
+                    target_key TEXT, version_no INT, lifecycle_state TEXT,
+                    completeness_state TEXT, previous_version_no INT);
+                INSERT INTO final_target_version VALUES ('LONG_TERM', 5, 'CONFIRMED', 'COMPLETE', 4);
+                DROP TABLE final_target_allocation;
+                CREATE TABLE final_target_allocation(
+                    target_key TEXT, version_no INT, instrument_key TEXT,
+                    weight_units INT, allocation_state TEXT);
+                INSERT INTO final_target_allocation VALUES ('LONG_TERM', 5, 'VT', 1000000, 'ACCEPTED');
+                DROP TABLE portfolio_instrument;
+                CREATE TABLE portfolio_instrument(instrument_key TEXT, ticker TEXT, instrument_label TEXT);
+                INSERT INTO portfolio_instrument VALUES ('VT', 'VT', 'VT');
+                DROP TABLE portfolio_account;
+                CREATE TABLE portfolio_account(account_key TEXT);
+                INSERT INTO portfolio_account VALUES ('IB');
+                DROP TABLE portfolio_position;
+                CREATE TABLE portfolio_position(account_key TEXT, instrument_key TEXT, as_of_utc TEXT, quantity_decimal TEXT);
+                INSERT INTO portfolio_position VALUES ('IB', 'VT', '2026-11-30T02:00:00Z', '1');
+            """)
+            # A suggestion is extra data; adoption is proved by its own receipt.
+            record = json.loads(db.execute("SELECT record_json FROM holdings_review_record WHERE review_id='new'").fetchone()[0])
+            record["suggestion"] = {"weight_units": {"VT": 1}, "adoption_status": "ADOPTED"}
+            db.execute("UPDATE holdings_review_record SET record_json=? WHERE review_id='new'", (json.dumps(record),))
+            if adopted:
+                for version in (6, 7):
+                    db.execute("INSERT INTO final_target_version VALUES ('LONG_TERM', ?, 'CONFIRMED', 'COMPLETE', ?)",
+                               (version,version-1))
+                    db.execute("INSERT INTO final_target_allocation VALUES ('LONG_TERM', ?, 'VT', 1000000, 'ACCEPTED')",
+                               (version,))
+                db.execute("CREATE TABLE holdings_review_adoption (client_id TEXT, review_id TEXT, receipt_json TEXT)")
+                receipt = {"binding": {"review_id": "new"}, "file_id": "unit_approved_id",
+                           "target_key": "LONG_TERM", "adoption_status": "ADOPTED", "version": 6,
+                           "previous_version": 5, "adopted_weight_units": {"VT": 1000000}}
+                db.execute("INSERT INTO holdings_review_adoption VALUES (?,?,?)", (CLIENT,"new",json.dumps(receipt)))
+        original = self.db.read_bytes()
+        self.sha = hashlib.sha256(original).hexdigest()
+        rendered = []
+
+        def produce(source, payload):
+            _, market, engine = W6_FIXTURE.fixture.baseline()
+            for item in (market,engine):
+                item["source_db_sha256"] = self.sha
+            market.update(market_as_of="2026-11-30T06:00:00Z", included_cash_accounts=[])
+            engine["evaluation_at"] = "2026-11-30T07:00:00Z"
+            engine["approved_w6_section_content"] = {
+                k: [{"heading": "合成測試", "body": "測試章節", "source_reference": "unit"}]
+                for k in W6.CONTENTS.values()
+            }
+            engine["approved_report_radar"] = {
+                "source_reference": "unit", "data_provenance": "SOURCE_BACKED",
+                "views": {k: {"levels": [1,2,3,4,5,6]} for k in (
+                    "current_defense","current_attack","target_defense","target_attack")},
+            }
+            return {"market":market, "engine":engine}
+
+        def render(current):
+            overview = "".join(W6._build_blocks(current)[1]["parts"])
+            rendered.append((current,overview))
+            return W6_FIXTURE.output(current, artifacts={"report.pdf": b"%PDF-1.4 test",
+                                                        "index.html": overview.encode()})
+
+        menu = self.menu(trusted_w6_current_input_producer=produce, approved_w6_renderer=render,
+                         report_staging_dir=self.temp.name)
+        self.assertEqual(menu.select(14)["status"],"LOGIN_REQUIRED")
+        outcome = menu.login("testpass")
+        self.assertEqual(outcome["status"],"REPORT_UPLOAD_REQUIRED")
+        self.assertEqual(self.db.read_bytes(),original)
+        self.assertEqual(len(rendered),1)
+        return rendered[0]
+
+    def test_t34_uses_formal_target_and_states_suggestion_not_adopted(self):
+        data, html = self.current_report_with_reviews(adopted=False)
+        self.assertEqual(data["target_version"],5)
+        self.assertEqual(data["target"][0]["權重"],"1")
+        summary=data["latest_review_summary"]
+        self.assertEqual(summary["adoption_status"],"NOT_ADOPTED")
+        self.assertNotIn("suggestion",summary)
+        self.assertIn("LONG_TERM｜帳本第 5 版",html)
+        self.assertIn("2026-11-29，台灣時間",html)
+        self.assertIn("未採用",html)
+
+    def test_t35_displays_original_adopted_and_report_target_versions(self):
+        data, html = self.current_report_with_reviews(adopted=True)
+        self.assertEqual(data["target_version"],7)
+        summary=data["latest_review_summary"]
+        self.assertEqual(summary["original_target"]["version"],5)
+        self.assertEqual(summary["adopted_target_version"],6)
+        self.assertEqual(summary["adoption_status"],"ADOPTED")
+        self.assertIn("LONG_TERM｜帳本第 7 版",html)
+        self.assertIn("當輪目標依據為帳本第 5 版｜已採用，寫入帳本第 6 版",html)
 
 
 if __name__=="__main__":

@@ -8,6 +8,7 @@ reuse the separately approved on_demand_drive_io staged/backup/readback flow.
 """
 from hashlib import sha256
 from pathlib import Path
+from datetime import datetime, timezone
 from types import SimpleNamespace
 import importlib.util
 import re
@@ -155,6 +156,12 @@ def build_project_menu(*, family_login, project_name, login_account,
     approved_review_source = (family12_approved_target_source
                               if family12_approved_target_source is not None
                               else None)
+    approved_document_target = None
+    if login_account == "JO" and approved_review_source is not None:
+        def approved_document_target(snapshot):
+            return review._document_target(
+                approved_review_source, snapshot["client_id"], datetime.now(timezone.utc), _load)
+
     def run_original_framework(source):
         w5 = ROOT.parent / "W5"
         if str(w5) not in sys.path:
@@ -214,8 +221,6 @@ def build_project_menu(*, family_login, project_name, login_account,
             entry=official.OfficialFamilyEntry(
                 auth=auth, login_account=login_account, client_id=client_id,
                 coordinator=coordinator, principal_provider=coordinator.principal)
-            source_module=_load(ROOT/"formal_report_source.py",
-                                "family_w8_nohost_formal_source")
             report_module=_load(ROOT/"on_demand_w6.py",
                                 "family_w8_nohost_current_report")
             delivery_module=_load(ROOT/"on_demand_report_delivery.py",
@@ -225,9 +230,7 @@ def build_project_menu(*, family_login, project_name, login_account,
                 approved_w6_archive=approved_w6_archive)
 
             def stage_latest_report(payload):
-                snapshot=entry.current_snapshot(include_reviews=False)
-                source=source_module.build_report_source(
-                    snapshot,account=login_account,expected_client_id=client_id)
+                source=entry.current_report_source(approved_document_target=approved_document_target)
                 rendered=renderer(source,payload)
                 plan=delivery_module.prepare_report_delivery(
                     rendered,account=login_account,client_id=client_id,
@@ -260,5 +263,6 @@ def build_project_menu(*, family_login, project_name, login_account,
         approved_w6_renderer=approved_w6_renderer,
         report_store=report_store,
         current_source_provider=current_source_provider,
+        approved_document_target=approved_document_target,
         other_handlers=handlers,
         completion_checks=completion_checks)

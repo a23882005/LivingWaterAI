@@ -137,11 +137,19 @@ def _build_blocks(data):
         raise ValueError("W6_UNSUPPORTED_REPORT_SIZE")
     parts={i:[] for i in range(1,15)}
     parts[1]=['<div id="toc"></div>']
+    version=data.get("target_version","待核對")
+    target_label = (f"核准文件 {version}" if data.get("target_source") == "DOCUMENT"
+                    else f"帳本第 {version} 版")
     parts[2]=[_card("投資池目前已確認市值（新台幣）", "NT$"+_format_money(data["current_total_twd"])),
-              _card("長期目標配置", "依本人正式確認的 Final Target v"+_safe(data.get("target_version","待核對"))),
+              _card("本報告正式目標", f"{data.get('target_key','')}｜{target_label}"),
               _card("本次投資分析", "同輪 W5／V70／V82／債券V75／Mentor 結果；僅供投資教育，交易由本人決定。"),
               _card("行情資料日期",data["market_as_of"]),
               _card("本人正式來源", "客戶別"+data["member_alias"]+"；DB摘要已綁定，完整來源存本輪檔案紀錄。")]
+    review = data.get("latest_review_summary")
+    if review:
+        parts[2].append(_card("持倉健檢與建議採用狀態", review["text"]))
+    elif data.get("review_summary_status") == "UNAVAILABLE":
+        parts[2].append(_card("持倉健檢與建議採用狀態", "健檢摘要暫無法核對。"))
     parts[3]=['<div class="piegrid"><div>'+_pie(actual)+'</div><div>'+_table(
         ["編號","代碼／標的","目前比例","新台幣市值"],[[i+1,row["代碼"],_format_pct(row["權重"]),_format_money(row["市值TWD"])] for i,row in enumerate(actual)])+'</div></div>']
     parts[4]=['<div class="bars">'+''.join(
@@ -261,12 +269,12 @@ def render_current_w6(data, w6_zip, *, executable=None):
     if not executable: raise RuntimeError("W6_ON_DEMAND_CHROMIUM_MISSING")
     with tempfile.TemporaryDirectory(prefix="w6-on-demand-") as folder:
         out=Path(folder)
-        (out/"report.html").write_text(_source_html(data,css,images,blocks),encoding="utf-8")
+        source_html = _source_html(data,css,images,blocks)
         (out/"pages").mkdir()
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=str(executable),headless=True,args=["--no-sandbox"])
             page=browser.new_page(viewport={"width":1135,"height":1600},device_scale_factor=1)
-            page.set_content((out/"report.html").read_text(encoding="utf-8"),wait_until="load");page.evaluate("document.fonts.ready")
+            page.set_content(source_html,wait_until="load");page.evaluate("document.fonts.ready")
             result=page.evaluate(PAGINATION_SCRIPT,{"client":data["member_alias"]})
             if result["physical_pages"]>45 or len(result["chapters"])!=14:
                 raise ValueError("W6_PAGE_MAP_INVALID")
@@ -274,6 +282,7 @@ def render_current_w6(data, w6_zip, *, executable=None):
                overflow:[...document.querySelectorAll('.page')].filter(p=>[...p.querySelectorAll('.part')].some(x=>x.getBoundingClientRect().bottom>p.getBoundingClientRect().top+1400)).length})""")
             if qa["broken"] or qa["overflow"]:
                 raise ValueError("W6_VISUAL_CONTENT_QA_FAILED")
+            html_bytes = page.content().encode("utf-8")
             page.pdf(path=str(out/"report.pdf"),print_background=True,prefer_css_page_size=True)
             pngs={}
             for i in range(result["physical_pages"]):
@@ -284,7 +293,6 @@ def render_current_w6(data, w6_zip, *, executable=None):
         pdf=(out/"report.pdf").read_bytes()
         if not pdf.startswith(b"%PDF-") or not pdf:
             raise ValueError("W6_PDF_INVALID")
-        html_bytes=(out/"report.html").read_bytes()
         if data["member_alias"]!="Joseph" and b"Joseph" in html_bytes:
             raise ValueError("W6_OTHER_FAMILY_CONTENT_LEAK")
         zipmem=io.BytesIO()

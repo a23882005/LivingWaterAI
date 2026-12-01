@@ -33,6 +33,15 @@ def _sha(value):
     return sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,
                              separators=(",",":"),allow_nan=False).encode()).hexdigest()
 
+
+def _display_key(row):
+    instrument, ticker = row["instrument_key"], row.get("ticker")
+    if instrument in ("SGOV_BOND", "SGOV_DRY") and ticker == "SGOV":
+        return instrument
+    if ticker is None and instrument.startswith("CASH_") and len(instrument) == 8:
+        return instrument[5:] + "_CASH"
+    return ticker
+
 def build_w6_current_data(source, market, engine):
     """Input from official_family_entry.checked_renderer's authorized source.
 
@@ -79,7 +88,8 @@ def build_w6_current_data(source, market, engine):
         raise ValueError("W6_FINAL_TARGET_NOT_CONFIRMED")
     if len(target)!=1:
         raise ValueError("W6_MULTIPLE_CONFIRMED_TARGETS_REQUIRE_KEY")
-    allocations=target[0].get("allocations",[])
+    selected_target=target[0]
+    allocations=selected_target.get("allocations",[])
     if not allocations or sum(int(x["weight_units"]) for x in allocations)!=1000000:
         raise ValueError("W6_FINAL_TARGET_NOT_COMPLETE")
     positions=source.get("actual_position_records",[])
@@ -102,7 +112,7 @@ def build_w6_current_data(source, market, engine):
     current={}
     for row in positions:
         key=(row["account_key"],row["instrument_key"])
-        code=row.get("ticker")
+        code=_display_key(row)
         if not isinstance(code,str) or not code:
             raise ValueError("W6_INSTRUMENT_IDENTITY_REQUIRED")
         label=row.get("label") or code
@@ -159,7 +169,7 @@ def build_w6_current_data(source, market, engine):
         units=row["weight_units"]
         if type(units) is not int or units<=0:
             raise ValueError("W6_TARGET_WEIGHT_INVALID")
-        code=row.get("ticker")
+        code=_display_key(row)
         if not isinstance(code,str) or not code:
             raise ValueError("W6_TARGET_IDENTITY_MISSING")
         target_rows.append({"代碼":code,"顯示名稱":row.get("label") or code,
@@ -190,10 +200,14 @@ def build_w6_current_data(source, market, engine):
         # Four-panel six-stage radar belongs to approved C/Mentor output only.
         "approved_radar":engine.get("approved_report_radar"),
         "verified_sections":engine.get("approved_w6_section_content"),
-        "target_key":target[0]["target_key"],
-        "target_version":target[0]["version_no"],
+        "target_key":selected_target["target_key"],
+        "target_version":selected_target["version_no"],
+        "target_source":selected_target.get("target_source","SQLITE"),
         "data_provenance":"SOURCE_BACKED",
         "report_content_state":"CALCULATION_READY__W6_RENDER_AND_QA_REQUIRED",
         "trade_authorization":"NONE"}
+    for field in ("latest_review_summary", "review_summary_status"):
+        if field in source:
+            out[field] = source[field]
     out["digest"]=_sha(out)
     return out

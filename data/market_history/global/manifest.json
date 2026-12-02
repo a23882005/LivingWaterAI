@@ -1,134 +1,134 @@
 {
   "region": "global",
-  "generated_utc": "2026-12-01T11:26:11.978076+00:00",
+  "generated_utc": "2026-12-02T17:58:17.718557+00:00",
   "universe_source": "config/ib_global_symbols.txt",
   "data_source": "Yahoo Finance via yfinance",
   "items": {
     "VOO": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 4081,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 4083,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "VT": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 4636,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 4638,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "QQQ": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 6768,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 6770,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "SGOV": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 1634,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 1636,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "TLT": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 6124,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 6126,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "IEF": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 6124,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 6126,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "SPLB": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 4459,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 4461,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "SPSB": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 4253,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 4255,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "SOXX": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 6383,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 6385,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "PPH": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 6748,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 6750,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "NVDA": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 6768,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 6770,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "MSFT": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 6768,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 6770,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "GOOGL": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 5606,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 5608,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "VALL.L": {
       "status": "OK",
-      "latest_observation": "2026-12-01",
-      "rows": 74,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 75,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "VWRA.L": {
       "status": "OK",
-      "latest_observation": "2026-12-01",
-      "rows": 1860,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 1861,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "NATO.CN": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 1264,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 1266,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "DRAM": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 167,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 169,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "GOOG": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 5606,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 5608,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "SMH": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 6662,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 6664,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "ZTS": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 3478,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 3480,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     },
     "IBKR": {
       "status": "OK",
-      "latest_observation": "2026-11-30",
-      "rows": 4925,
-      "last_verified_utc": "2026-12-01T11:26:11.978076+00:00"
+      "latest_observation": "2026-12-02",
+      "rows": 4927,
+      "last_verified_utc": "2026-12-02T17:58:17.718557+00:00"
     }
   }
 }

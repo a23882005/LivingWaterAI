@@ -1,6 +1,6 @@
 {
   "schema": "D009-alert-state-v1",
-  "updated_at": "2026-12-02",
+  "updated_at": "2026-12-03",
   "indicators": {
     "m07": {
       "consecutive_failures": 0,

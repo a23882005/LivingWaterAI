@@ -24,6 +24,17 @@ QUICK_ROUTES = (GREET, MENU, HELP, MACRO, HOLDINGS)
 _BY_TEXT = {command.casefold(): route for route in QUICK_ROUTES for command in route.commands}
 
 
+class TemporaryReadError(Exception):
+    """The provider classified this read failure as transient."""
+
+
+def _read_once_more(provider):
+    try:
+        return provider()
+    except TemporaryReadError:
+        return provider()
+
+
 def select_route(text):
     """Return no new selection for text such as a stock ticker or a reply."""
     command = text.strip().casefold()
@@ -51,11 +62,11 @@ def run_fast_route(route, *, read_login, verify_login, read_ledger, query_holdin
         return help_text
     if route not in (MACRO, HOLDINGS):
         raise ValueError('Selection belongs to the original menu')
-    registration = read_login()
+    registration = _read_once_more(read_login)
     verify_login(registration)
     if route == MACRO:
         return MACRO.reply
-    return query_holdings(registration, read_ledger())
+    return query_holdings(registration, _read_once_more(read_ledger))
 
 
 def project_route_table():

@@ -1,6 +1,6 @@
 {
   "schema": "V70.3/macro-feed-v1",
-  "asOf": "2026-12-04T07:27:24.575067+08:00",
+  "asOf": "2026-12-04T07:44:47.849881+08:00",
   "indicators": {
     "m07": {
       "value": 18.38,
@@ -38,7 +38,7 @@
       "method": "yfinance Yahoo Finance DX-Y.NYB 日K Close"
     },
     "m10": {
-      "value": 84.419998,
+      "value": 84.349998,
       "dataDate": "2026-12-03",
       "source": "https://finance.yahoo.com/quote/CL=F/",
       "unit": "USD/bbl",

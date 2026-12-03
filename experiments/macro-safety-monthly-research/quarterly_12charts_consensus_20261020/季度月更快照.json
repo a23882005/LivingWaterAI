@@ -31,6 +31,7 @@
       "target_date": "2027-12-31"
     }
   },
+  "chart_layout_version": 2,
   "macro": {
     "date": "2026-10-01",
     "kind": "last_verified_quarter",

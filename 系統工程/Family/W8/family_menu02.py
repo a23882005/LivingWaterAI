@@ -3,150 +3,16 @@
 
 from __future__ import annotations
 
-from base64 import b64decode
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
 import re
 import sqlite3
-from urllib.parse import unquote, urlsplit
 
-
-@dataclass(frozen=True)
-class ArthurLoginRecord:
-    key: str
-    status: str
-
-    @classmethod
-    def parse(cls, markdown):
-        match = re.fullmatch(r"Key (Arthur[0-9]{14})\nStatus (登入|登出)\n?", markdown)
-        if match is None:
-            raise ValueError("ARTHUR_RECORD_FORMAT")
-        return cls(*match.groups())
-
-    def markdown(self):
-        return f"Key {self.key}\nStatus {self.status}\n"
-
-
-_TAIPEI = timezone(timedelta(hours=8))
-
-LOGIN_VALIDITY = timedelta(hours=24)
-
-_STATUSES = frozenset(("登入", "登出", "逾時", "未啟用"))
-
-_FIELDS = ("Key ", "起始時間 ", "結束時間 ", "Status ")
-
-def _parse_time(value, digits):
-    if not re.fullmatch(f"[0-9]{{{digits}}}", value):
-        raise ValueError("登入檔時間格式不符")
-    form = "%Y%m%d%H%M%S" if digits == 14 else "%Y%m%d%H%M"
-    return datetime.strptime(value, form).replace(tzinfo=_TAIPEI)
-
-@dataclass(frozen=True)
-class LoginRecord:
-    key: str
-    start: str
-    end: str
-    status: str
-
-    @classmethod
-    def from_verified_at(cls, verified_at: datetime):
-        """Create a login after the caller has verified the current person."""
-        if verified_at.utcoffset() is None:
-            raise ValueError("驗證時間須包含時區")
-        start = verified_at.astimezone(_TAIPEI)
-        return cls(
-            start.strftime("%Y%m%d%H%M%S"),
-            start.strftime("%Y%m%d%H%M"),
-            (start + LOGIN_VALIDITY).strftime("%Y%m%d%H%M"),
-            "登入",
-        )
-
-    def has_standard_duration(self):
-        return _parse_time(self.end, 12) - _parse_time(self.start, 12) == LOGIN_VALIDITY
-
-    def effective_deadline(self):
-        return _parse_time(self.end, 12)
-
-    @classmethod
-    def parse(cls, markdown):
-        lines = markdown.splitlines()
-        if len(lines) != len(_FIELDS):
-            raise ValueError("登入檔必須是指定四行")
-        if not all(line.startswith(field) for line, field in zip(lines, _FIELDS)):
-            raise ValueError("登入檔欄位或順序不符")
-        record = cls(*(line[len(field):] for line, field in zip(lines, _FIELDS)))
-        if record.status not in _STATUSES:
-            raise ValueError("登入檔 Status 不符")
-        if record.status == "未啟用" and not any((record.key, record.start, record.end)):
-            return record
-        _parse_time(record.key, 14)
-        start = _parse_time(record.start, 12)
-        end = _parse_time(record.end, 12)
-        if record.key[:12] != record.start or end <= start:
-            raise ValueError("登入檔 Key 或起訖時間不一致")
-        return record
-
-    def render(self):
-        return (
-            f"Key {self.key}\n起始時間 {self.start}\n"
-            f"結束時間 {self.end}\nStatus {self.status}\n"
-        )
-
-
-_RECEIPT_HEADER = "登入成功｜本次登入編號："
-
-_LOGIN_REPO = "/a23882005/livingwaterai-family-login-public/"
-
-def _record(household, payload):
-    """Read the supplied GitHub connector result. This makes no network call."""
-    if not isinstance(payload, dict):
-        raise ValueError("GitHub 登入檔未讀取成功")
-    payload = payload.get("structuredContent", payload)
-    source = payload.get("display_url")
-    if source:
-        url = urlsplit(source)
-        path = unquote(url.path)
-        if (url.hostname != "github.com" or not path.startswith(_LOGIN_REPO)
-                or not path.endswith(f"/login/{household}登入檔.md")):
-            raise PermissionError("登入檔的戶別不符")
-    version = payload.get("sha")
-    encoding = payload.get("encoding")
-    markdown = payload.get("content")
-    if not version or not isinstance(markdown, str) or encoding not in ("utf-8", "base64"):
-        raise ValueError("GitHub 登入檔未讀取成功")
-    if encoding == "base64":
-        markdown = b64decode("".join(markdown.split()), validate=True).decode("utf-8")
-    record_type = ArthurLoginRecord if household == "Arthur" else LoginRecord
-    return version, record_type.parse(markdown)
-
-def check_menu_login(household, latest_receipt, github_login, *, now=None):
-    """The caller supplies the genuine successful receipt from this conversation.
-
-    The GitHub record compares the conversation's existing registration. The
-    project's existing connectors independently enforce private file permissions.
-    """
-    lines = latest_receipt.splitlines() if isinstance(latest_receipt, str) else []
-    key_format = r"Arthur[0-9]{14}" if household == "Arthur" else r"[0-9]{14}"
-    if (len(lines) < 2 or lines[0].rstrip() != _RECEIPT_HEADER
-            or not re.fullmatch(key_format, lines[1])):
-        raise PermissionError("本對話尚無已驗證的登入回件")
-    version, record = _record(household, github_login)
-    if record.key != lines[1]:
-        raise PermissionError("本對話的登入編號與 GitHub 不符")
-    if record.status != "登入":
-        raise PermissionError(f"本對話的登入狀態為{record.status}")
-    if household != "Arthur":
-        moment = now if now is not None else datetime.now(timezone.utc)
-        if moment.utcoffset() is None:
-            raise ValueError("登入核對時間須含時區")
-        if moment >= record.effective_deadline():
-            raise PermissionError("本對話的登入已到期")
-    return None
+from family_conversation_lease import VerifiedWork, check_menu_login
 
 
 FAMILY_NAMES={"MOU":"mou","JO":"Joseph","AR":"Arthur","LI":"Lilian"}
@@ -349,7 +215,8 @@ def _project_positions(snapshot):
 
 
 def read_menu02(*, account, client_id, official_file_id, downloaded_file_id,
-                db_path, drive_sha256, latest_receipt, github_login, payload=None, now=None):
+                db_path, drive_sha256, latest_receipt=None, github_login=None,
+                payload=None, now=None, verified_work=None):
     """Read the materialized official file after the conversation's current login check.
 
     Binding parameters and the receipt come from the project's private trusted
@@ -364,7 +231,10 @@ def read_menu02(*, account, client_id, official_file_id, downloaded_file_id,
     household = HOUSEHOLD_NAMES.get(account)
     if household is None or not re.fullmatch(r"fam_[0-9a-f]{32}", client_id or ""):
         raise ValueError("FAMILY_VERIFIED_DRIVE_BINDING_REQUIRED")
-    check_menu_login(household, latest_receipt, github_login, now=now)
+    if verified_work is None:
+        check_menu_login(household, latest_receipt, github_login, now=now)
+    elif verified_work != VerifiedWork(household, 2):
+        raise PermissionError("FAMILY_MENU02_WORK_MISMATCH")
     if not official_file_id or official_file_id != downloaded_file_id:
         raise PermissionError("FAMILY_WRONG_MEMBER_RESOURCE")
     if not isinstance(drive_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", drive_sha256):

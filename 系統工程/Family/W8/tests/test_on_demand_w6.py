@@ -1,7 +1,8 @@
-"""W8 13 approved W6 render adapter. Synthetic only, no personal DB."""
+"""W8 14 approved W6 render adapter. Synthetic only, no personal DB."""
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest import mock
 
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("test_w8_w6_data_fixture",HERE/"test_w6_current_data.py")
@@ -35,6 +36,33 @@ class W6AdapterTest(unittest.TestCase):
         r=wrapped(self.s,{})
         self.assertEqual(r["run_id"],"ok-01")
         self.assertTrue(r["qa_passed"])
+
+    def test_completed_review_is_rendered_as_advice(self):
+        review={"created_at_utc":"2026-11-30T00:00:00+00:00",
+                "questions":["集中度是否過高？"],
+                "allocation_suggestions":["重新評估 <配置>"],
+                "source_references":["測試資料"],"state":"ADVISORY"}
+        self.s["latest_holdings_review"]=review
+        self.s["digest"]=fixture.M._sha({k:v for k,v in self.s.items() if k!="digest"})
+        spec=importlib.util.spec_from_file_location(
+            "w6_member_renderer_test",HERE.parent/"w6_member_render.py")
+        member_render=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(member_render)
+
+        def renderer(current):
+            self.assertEqual(current["latest_holdings_review"],review)
+            self.assertTrue(current["target"])
+            with mock.patch.object(member_render, "_verified_sections", return_value={
+                    name:[] for name in member_render.CONTENTS.values()}), mock.patch.object(
+                        member_render, "_radar_panels", return_value=""):
+                chapter=member_render._build_blocks(current)[5]
+            html="".join(chapter["parts"])
+            self.assertIn("待本人確認",html)
+            self.assertIn("集中度是否過高？",html)
+            self.assertIn("重新評估 &lt;配置&gt;",html)
+            return output(current)
+
+        self.assertTrue(mod.OnDemandW6Renderer(self.source_producer,renderer)(self.s,{})["qa_passed"])
 
     def test_wrong_rendered_source_blocked(self):
         wrapped=mod.OnDemandW6Renderer(self.source_producer,

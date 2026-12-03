@@ -63,10 +63,41 @@ class NoHostReportMenus(unittest.TestCase):
             **options
         )
 
+    def test_holdings_review_round_trip_feeds_report_options(self):
+        menu=self.menu(mutation_staging_dir=self.temp.name)
+        self.assertEqual(menu.select(12)["status"],"LOGIN_REQUIRED")
+        self.assertEqual(menu.login("testpass")["status"],"REVIEW_ANALYSIS_REQUIRED")
+        payload={"request_id":"review-test","record":{
+            "source_db_sha256":self.sha,
+            "questions":["目前持倉是否需要分散？"],
+            "allocation_suggestions":["先與本人確認分散配置目標。"],
+            "source_references":["合成帳本測試"]}}
+        out=menu.select(12,payload=payload)
+        self.assertEqual(out["status"],"DB_WRITEBACK_REQUIRED")
+        result=out["result"]
+        self.assertFalse(result["business_result"]["formal_target_changed"])
+        with sqlite3.connect(self.db) as db:
+            self.assertIsNone(db.execute(
+                "SELECT name FROM sqlite_master WHERE name='holdings_review'").fetchone())
+        import shutil
+        target=self.db
+        shutil.copyfile(result["writeback_plan"]["candidate"]["path"], target)
+        self.sha=hashlib.sha256(target.read_bytes()).hexdigest()
+        fresh=self.menu(mutation_staging_dir=self.temp.name)
+        self.assertEqual(fresh.select(12,payload=payload)["result"]["status"],
+                         "ALREADY_STORED_VERIFIED")
+        review=fresh.select(13)["result"]["latest_holdings_review"]
+        self.assertEqual(review["questions"],payload["record"]["questions"])
+        self.assertEqual(review["state"],"ADVISORY")
+        report_module=load(W8/"formal_report_source.py","test_review_report_source")
+        snapshot=READER.read_snapshot(target,expected_client_id=CLIENT)
+        formal=report_module.build_report_source(snapshot,account="JO",expected_client_id=CLIENT)
+        self.assertEqual(formal["latest_holdings_review"],review)
+
     def test_previous_report_triggers_tool_lookup(self):
         menu=self.menu()
         menu.login("testpass")
-        out=menu.select(12)
+        out=menu.select(13)
         self.assertEqual(out["status"],"REPORT_LOOKUP_REQUIRED")
         self.assertEqual(out["result"]["folder_id"],"unit_approved_folder")
         self.assertEqual(out["result"]["trade_authorization"],"NONE")
@@ -74,7 +105,7 @@ class NoHostReportMenus(unittest.TestCase):
     def test_report_not_connected_is_not_false_success(self):
         menu=self.menu()
         menu.login("testpass")
-        self.assertEqual(menu.select(13)["status"],"HANDLER_PENDING")
+        self.assertEqual(menu.select(14)["status"],"HANDLER_PENDING")
 
     def test_generator_prepares_not_publishes(self):
         # Patch only the W6 renderer for a routing test. Real W6 rendering is
@@ -102,7 +133,7 @@ class NoHostReportMenus(unittest.TestCase):
                 approved_w6_renderer=lambda *a: None,
                 report_staging_dir=self.temp.name)
             menu.login("testpass")
-            result=menu.select(13)
+            result=menu.select(14)
         self.assertEqual(result["status"],"REPORT_UPLOAD_REQUIRED")
         self.assertEqual(result["result"]["status"],"STAGED_NOT_PERSISTED")
         self.assertTrue(all(Path(item["path"]).exists()

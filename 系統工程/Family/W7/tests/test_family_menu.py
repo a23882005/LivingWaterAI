@@ -37,7 +37,7 @@ def test_project_identity_and_account_are_configuration(login_account, project_n
     assert project_name in ui.welcome()['text']
     result = ui.login('synthetic')
     assert auth.login_user == login_account
-    assert f'{project_name} 的活水 AI' in result['menu']
+    assert '【十五項選單】' in result['menu']
 
 
 def test_private_intent_resumes_after_login_and_full_menu_follows():
@@ -57,14 +57,14 @@ def test_macro_direct_before_login_without_handler_or_database():
 
 
 def test_menu_mapping_and_direct_request_completion():
-    assert [route(i)['operation'] for i in (4,5,6,11,12,13,14)] == [
+    assert [route(i)['operation'] for i in (4,5,6,11,12,13,14,15)] == [
         'deployment_pace','research_candidates','new_funding','record_event',
-        'previous_report','generate_report','account']
-    assert len([l for l in render_menu('Joseph').splitlines() if '｜' in l]) == 14
+        'holdings_review','previous_report','generate_report','account']
+    assert len([l for l in render_menu('Joseph').splitlines() if '｜' in l]) == 15
     assert complete_work('direct request', 'Joseph')['menu'] == render_menu('Joseph')
 
 
-@pytest.mark.parametrize('selection', [True, 0, 15, '05.0', 5.0, '../02'])
+@pytest.mark.parametrize('selection', [True, 0, 16, '05.0', 5.0, '../02'])
 def test_invalid_selection(selection):
     with pytest.raises(ValueError): route(selection)
 
@@ -85,7 +85,7 @@ def test_unbound_request_is_retained():
 def test_logout_then_private_request_reauthenticates():
     auth = Auth(); auth.active = True
     ui = make_menu(auth)
-    assert ui.select(14, payload={'action':'logout'})['menu'] == render_menu('Joseph')
+    assert ui.select(15)['menu'] == render_menu('Joseph')
     assert ui.select(2)['status'] == 'LOGIN_REQUIRED'
 
 
@@ -105,7 +105,7 @@ def test_swapped_04_05_routes_and_privacy_are_exact():
         'operation':'research_candidates','rule':'04_尋找新標的物.md','private':False}
     menu = render_menu('Arthur')
     assert menu.index('04｜評估現在各標的物投入速度') < menu.index('05｜尋找新標的物')
-    assert '選03/05' in menu
+    assert '以上可盡量提供持倉截圖或交易截圖。' in menu
 
 
 def test_swapped_04_deployment_still_requires_auth_and_05_public_research():
@@ -132,7 +132,7 @@ def test_w8_cross_project_logout_rejected_without_revoking_other_account():
     auth = Auth()
     auth.active, auth.login_user = True, 'AR'
     ui = make_menu(auth, project_name='Joseph', login_account='JO')
-    result = ui.select(14, payload={'action':'logout'})
+    result = ui.select(15)
     assert result['status'] == 'LOGIN_REQUIRED'
     assert auth.active is True and auth.login_user == 'AR'
 

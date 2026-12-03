@@ -233,7 +233,7 @@ def build_official_family_menu(*, auth, project_name, login_account, client_id,
                                trusted_analysis_source_producer=None,
                                trusted_w6_current_input_producer=None, approved_w6_renderer=None,
                                approved_w6_archive=None, current_source_provider=None):
-    """Wire official 02/04 handlers into the existing fourteen-item W7 menu."""
+    """Wire official 02/04 handlers into the existing W7 menu."""
     path = FAMILY / "W7" / "family_menu.py"
     spec = importlib.util.spec_from_file_location("official_family_menu", path)
     if spec is None or spec.loader is None:
@@ -307,7 +307,13 @@ def build_official_family_menu(*, auth, project_name, login_account, client_id,
                     or output.get("source_db_sha256") != snapshot["source_sha256"]):
                     raise PermissionError("REPORT_OUTPUT_SOURCE_MISMATCH")
                 return output
-        handlers.update(module.report_handlers(auth, report_store, renderer=checked_renderer))
+        review_spec = importlib.util.spec_from_file_location(
+            "family_w8_report_review", FAMILY / "W8" / "holdings_review.py")
+        review = importlib.util.module_from_spec(review_spec)
+        review_spec.loader.exec_module(review)
+        handlers.update(module.report_handlers(
+            auth, report_store, renderer=checked_renderer,
+            holdings_review_reader=lambda: review.latest_review(official.current_snapshot())))
     # Reserved operations always use the official resource, not external caller
     # supplied handlers. Other options remain under existing operator routing.
     handlers.update(official.handlers())

@@ -66,7 +66,7 @@ class ChatGPTRuntimeTest(unittest.TestCase):
         self.assertEqual(menu.welcome()["status"],"LOGIN_REQUIRED")
         out=menu.login("synthetic-secret")
         self.assertEqual(out["status"],"READY")
-        self.assertIn("Joseph",out["menu"])
+        self.assertIn("【十五項選單】",out["menu"])
 
     def test_authentication_bound_real_w5_snapshot(self):
         menu=self.menu()
@@ -100,7 +100,7 @@ class ChatGPTRuntimeTest(unittest.TestCase):
     def test_logout_invalidates_local_session(self):
         menu=self.menu()
         menu.login("synthetic-secret")
-        out=menu.select(14,payload={"action":"logout"})
+        out=menu.select(15,payload={"action":"logout"})
         self.assertEqual(out["status"],"COMPLETED")
         self.assertEqual(menu.select(2)["status"],"LOGIN_REQUIRED")
 

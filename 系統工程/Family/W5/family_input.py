@@ -44,7 +44,10 @@ def read_snapshot(db_path, *, expected_client_id):
         if len(identities) != 1 or identities[0]['client_id'] != expected_client_id:
             raise InputError('CLIENT_MISMATCH')
         payload = {}
-        for table in TABLES:
+        review_table = ('holdings_review',) if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='holdings_review'"
+        ).fetchone() else ()
+        for table in TABLES + review_table:
             columns = [r[1] for r in conn.execute('PRAGMA table_info(' + table + ')')]
             if not columns:
                 raise InputError('SCHEMA_MISSING:' + table)

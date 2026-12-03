@@ -1,6 +1,6 @@
 """W8 trusted local mutation staging for the four Family ChatGPT Projects.
 
-Call only for an authenticated Owner-confirmed 01/03/06/10/11 command.
+Call for authenticated 12 review saves or Owner-confirmed 01/03/06/10/11.
 This applies the EXISTING W8/official_mutations.py writer to a new SQLite
 working copy. It never directly alters Google Drive or claims a local file was
 saved. The separate on_demand_drive_io + authenticated Drive tool must back up,
@@ -14,7 +14,7 @@ import secrets
 import sqlite3
 
 OPERATIONS=("first_allocation","adjust_target","new_funding",
-            "update_profile","record_event")
+            "update_profile","record_event","holdings_review")
 
 def _load(name, filename):
     path=Path(__file__).with_name(filename)
@@ -53,9 +53,12 @@ class OnDemandMutationStager:
             raise ValueError("W8_UNSUPPORTED_MUTATION")
         if self.auth.require_login()!=self.login_account:
             raise PermissionError("FAMILY_PROJECT_ACCOUNT_MISMATCH")
+        required = {"request_id", "record"}
+        if operation != "holdings_review":
+            required.add("owner_confirmed")
         if (not isinstance(payload,dict)
-                or set(payload)!={"request_id","record","owner_confirmed"}
-                or payload["owner_confirmed"] is not True
+                or set(payload)!=required
+                or ("owner_confirmed" in required and payload["owner_confirmed"] is not True)
                 or not isinstance(payload["record"],dict)
                 or not isinstance(payload["request_id"],str)
                 or not 1 <= len(payload["request_id"]) <= 128):
@@ -77,13 +80,18 @@ class OnDemandMutationStager:
             os.chmod(working,0o600)
             mutation=_load("family_w8_mutation_writer","official_mutations.py")
             record=dict(payload["record"])
-            if operation=="first_allocation":
+            if operation in ("first_allocation", "holdings_review"):
                 record["request_id"]=payload["request_id"]
             with sqlite3.connect(working) as db:
                 db.execute("PRAGMA foreign_keys=ON")
                 db.execute("BEGIN IMMEDIATE")
                 handler=mutation.make_writer(operation,self.client_id)
                 result=handler(db,{"client_id":self.client_id,"record":record})
+                if operation == "holdings_review" and isinstance(result, dict):
+                    if result.get("existing") is True:
+                        return {**result, "status": "ALREADY_STORED_VERIFIED"}
+                    if record.get("source_db_sha256") != self.source_sha:
+                        raise ValueError("HOLDINGS_REVIEW_SOURCE_CHANGED")
                 if not isinstance(result,dict) or result.get("status")!="STORED":
                     raise RuntimeError("OFFICIAL_MUTATION_NOT_STORED_IN_CANDIDATE")
                 db.commit()

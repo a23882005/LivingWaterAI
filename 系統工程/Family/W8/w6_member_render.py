@@ -162,6 +162,15 @@ def _build_blocks(data):
                 '%"></i></div><b>NT$'+_format_money(row["差異TWD"])+"</b></div>")
         parts[6].append('<div class="bars">'+''.join(dual)+'</div>')
     parts[6].append('<div class="note">藍＝目前、金＝目標；差額＝目前－目標。逐檔呈現，無「其他」合併。</div>')
+    review = data.get("latest_holdings_review")
+    if review:
+        parts[6].append(_card("持倉健檢｜配置建議（待本人確認）",
+                              "健檢時間（UTC） " + review["created_at_utc"]))
+        for question in review["questions"]:
+            parts[6].append(_card("健檢問題", question))
+        for suggestion in review["allocation_suggestions"]:
+            parts[6].append(_card("目標配置建議", suggestion))
+        parts[6].append(_card("健檢資料來源", "、".join(review["source_references"])))
     for number,name in CONTENTS.items():
         parts[number]=_section_items(sections[name])
     parts[9].insert(0,_radar_panels(data.get("approved_radar")))

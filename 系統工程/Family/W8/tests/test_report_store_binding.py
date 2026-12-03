@@ -45,7 +45,7 @@ class ReportStoreBindingTests(unittest.TestCase):
         menu = self.make_menu(store, renderer=lambda source, payload: {})
         self.assertIn("generate_report", menu.handlers)
         with self.assertRaisesRegex(PermissionError, "REPORT_SOURCE_OVERRIDE_REJECTED"):
-            menu.select(13, payload={"client_id": "another_family"})
+            menu.select(14, payload={"client_id": "another_family"})
 
     def test_report_rejects_renderer_using_wrong_source(self):
         store = SimpleNamespace(login_account="JO", client_id="fam_"+"a"*32)
@@ -60,7 +60,7 @@ class ReportStoreBindingTests(unittest.TestCase):
             "source_digest": "WRONG"})
         with patch.object(ENTRY.OfficialFamilyEntry, "current_snapshot", return_value=snap):
             with self.assertRaisesRegex(PermissionError, "REPORT_OUTPUT_SOURCE_MISMATCH"):
-                menu.select(13, payload={})
+                menu.select(14, payload={})
 
     def test_renderer_requires_store(self):
         with self.assertRaisesRegex(ValueError, "OFFICIAL_REPORT_STORE_REQUIRED"):

@@ -413,7 +413,14 @@ def record_event(db,client,data):
             "post_trade_sync":synced,"trade_authorization":"NONE"}
 
 
-WRITERS={"adjust_target":target,"new_funding":funding,"update_profile":profile,
+def holdings_review(db, client, data):
+    spec = spec_from_file_location("family_holdings_review", Path(__file__).with_name("holdings_review.py"))
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.save_review(db, client, data)
+
+
+WRITERS={"holdings_review":holdings_review, "adjust_target":target,"new_funding":funding,"update_profile":profile,
          "record_event":record_event}
 
 

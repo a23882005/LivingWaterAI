@@ -3,7 +3,8 @@
 - GitHub Actions: `v70-quarterly-research-monthly.yml`，每月 1 日 16:00（台灣時間；UTC 08:00）。手動執行預設不發布。
 - 這個工作不把月資料插成季度資料、不使用未核准的行情來源、不重新計算每日正式 V70。每月讀取版本管控的核准公開輸入；無新增就留下 `NO_NEW_APPROVED_INPUT`，不改圖、不重發。五大機構公開原件現在會獨立抓取成候選回件，但核准公開輸入仍由研究維護人員確認並填寫。不要把私有來源、合約、帳密放到公開庫。
 - 兩份 CSV 和 13 張 PNG 通過核對後，排程或核准輸入更新會提交產物，個別追蹤並自動啟動原 `v703-site-deploy-1100.yml`。同一份季度 HTML 與素材發至原教育版首頁及受保護工程版；兩邊線上讀回比對通過後，季度 Action 才算發布成功。失敗看收據中的發布 run，依實際錯誤修復，不重算資料。
-- 核准輸入 `data/v70_quarterly_approved_inputs.json` 由兩個按日期排序的陣列組成。未核到的欄位不猜；預估日期不得晚於觀察日；所有公開授權參照由維護者依原範圍核對後填入。
+- 核准輸入 `data/v70_quarterly_approved_inputs.json` 包含 `observations`、`realized_returns`，以及可先登錄五家年底目標的 `bank_forecasts`。未核到的欄位不猜；預估日期不得晚於觀察日；所有公開授權參照由維護者依原範圍核對後填入。
+  - `bank_forecasts[]`：只接同一觀察季度（例如 `2027-Q1`）的正式五家目標；每家保留目標、發布日期、原來源／證據類型與核准參照。新觀察列中的明列正式值優先，其空欄才使用同季正式快照。未來發布的來源不得用於較早的觀察。單有五家目標不建立季度列、不重畫、不覆寫過去，也不自動沿用到下一季。
   - `observations[]`：`observation_date`（YYYY-MM-DD，該季首個 XNYS 交易日）、`baseline`（`sp500_close`、`source_url`、`source_date`、`approval_ref`）；`macro_safe`（`method: quarterly-neutral5-20261019`、`indicators` 原 22 欄，每欄為 null 或 `value` 與同三項證據，另附整份的同三項證據）；`banks`（`goldman`、`jpm`、`morgan_stanley`、`bofa`、`ubs`，每項為 null 或 `target`、`target_date`（觀察年 12/31）、和同三項證據）。URL 必須為公開 HTTPS 來源直連，不帶查詢字串。五家隱含報酬統一以該觀察日收盤為分母，相鄰季度才算季差；缺值留 NA。不回寫先前觀察。
   - `realized_returns[]`：`observation_date`、`closing_date`（原表三個月目標日當日或之後首個交易日）、`start_close`、`end_close`、`source_url`、`source_date`、`approval_ref`、`publication_rights_ref`（公開衍生報酬／圖示權利參照）。依兩個已收盤的價格計算三個月價格報酬，不引用尚未完成的交易日。不覆寫既有已成熟的報酬。
 
@@ -13,7 +14,7 @@
 
 摩根大通沿用原登錄的股票策略口徑；原登錄用路透彙整，找不到該團隊公開原件時，路透資料另標 `SECONDARY_REVIEW_REQUIRED`，不是正式核准，不以私人銀行 8,600 點替代。瑞銀沿用財管口徑。美銀備援僅用同一份由美銀發出的通稿。網站若換版，先核對原件再更新指定來源，不把舊版冒充新版。
 
-本次來源核對（2026-12-04 台灣時間）：高盛 8,700、摩根士丹利 8,700、美銀 7,800、瑞銀（財管）8,200，公開原發布已讀到。摩根大通 8,200 點已從 [12/2 路透同稿](https://finance.yahoo.com/markets/world-indices/articles/factbox-major-brokerages-expect-p-093505993.html)自動讀到，仍標 `SECONDARY_REVIEW_REQUIRED`，不視為取得原件。程式已實抓五家候選並核對結果。以上為 2027 年底候選，不回填 2026/10/1 季度列，不視為發布核准。
+本次來源核對（2026-12-04 台灣時間）：高盛 8,700、摩根士丹利 8,700、美銀 7,800、瑞銀（財管）8,200，公開原發布已讀到。摩根大通 8,200 點已從 [12/2 路透同稿](https://finance.yahoo.com/markets/world-indices/articles/factbox-major-brokerages-expect-p-093505993.html)自動讀到，仍標 `SECONDARY_REVIEW_REQUIRED`，不視為取得原件。程式已實抓五家候選並核對結果。以上為 2027 年底目標，已依本人要求登記為 2027-Q1 正式五家輸入。路透資料仍清楚標為二手證據，不冒稱摩根大通原件。這項核准不代表新季收盤、Macro-SaFe 或報酬已核實，不回填 2026/10/1 季度列。
 
 候選附件不會自動改核准輸入或網站。季度 Macro-SaFe 已以 2026-10-19 原底稿重現 29/29 分數與中性替代欄位；季斜率使用兩點差 ÷ 實際間隔天數 × 91.3125。銀行季變動維持原表相鄰季度百分點差。新季度使用同口徑、有截至觀察日證據的 22 欄；缺項保留 NA，只在計分中用原中性規則，未核准時不拿每日/每月分數替代。行情授權仍按現有規則另核。
 

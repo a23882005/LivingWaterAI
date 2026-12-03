@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -65,9 +66,33 @@ def evidence(entry, earliest, latest):
 def first_session(cal, d):
     return cal.date_to_session(d.isoformat(), direction="next").date()
 
+def bank_forecasts_by_quarter(snapshots):
+    """Pre-stage reviewed targets without creating an observation or backfilling history."""
+    approved = {}
+    for snapshot in snapshots:
+        key = snapshot["observation_quarter"]
+        if not re.fullmatch(r"[0-9]{4}-Q[1-4]", key) or key in approved:
+            raise ValueError("Invalid or duplicate approved bank forecast quarter")
+        expected_target = date(int(key[:4]), 12, 31)
+        banks = snapshot["banks"]
+        if set(banks) != set(BANKS):
+            raise ValueError("Approved bank forecast snapshot must contain exactly the five fixed banks")
+        for src in banks.values():
+            if src is None:
+                raise ValueError("Approved bank forecast snapshot still has a missing institution")
+            evidence(src, date.min, expected_target)
+            if date.fromisoformat(src["target_date"]) != expected_target:
+                raise ValueError("Approved bank snapshot has the wrong year-end target")
+            number(src["target"], positive=True)
+        approved[key] = banks
+    return approved
+
+
 def apply(rows, manifest, cutoff, cal):
-    if set(manifest) != {"observations", "realized_returns"}:
+    required = {"observations", "realized_returns"}
+    if not required <= set(manifest) <= required | {"bank_forecasts"}:
         raise ValueError("Unexpected approved-input schema")
+    bank_snapshots = bank_forecasts_by_quarter(manifest.get("bank_forecasts", ()))
     result = [dict(r) for r in rows]
     original = {r[OBS]: r for r in result}
     filled = 0
@@ -91,6 +116,7 @@ def apply(rows, manifest, cutoff, cal):
         targets = entry["banks"]
         if set(targets) != set(BANKS):
             raise ValueError("Provide five bank fields, null where unverified")
+        snapshot = bank_snapshots.get(f"{when.year:04d}-Q{(when.month - 1)//3 + 1}", {})
         evidence(entry["macro_safe"], date.min, when)
         raw_macro = entry["macro_safe"]
         if raw_macro.get("method") != score_method.METHOD:
@@ -112,7 +138,7 @@ def apply(rows, manifest, cutoff, cal):
         row.update({OBS: key, TARGET: add_months(when, 3).isoformat(), STATE: "未成熟"})
         raw, changes = [], []
         for bank, label in BANKS.items():
-            src = targets[bank]
+            src = targets[bank] if targets[bank] is not None else snapshot.get(bank)
             x = None
             if src is not None:
                 evidence(src, date.min, when)
@@ -243,7 +269,8 @@ def main():
         fields = list(csv.DictReader(f).fieldnames)
     new, added, filled = apply(rows, manifest, cutoff, cal)
     if not (added or filled):
-        print(f"NO_NEW_APPROVED_INPUT | last={rows[-1][OBS]} | No render or publication")
+        prepared = len(manifest.get("bank_forecasts", ()))
+        print(f"NO_NEW_APPROVED_INPUT | last={rows[-1][OBS]} | prepared bank quarters={prepared} | No render or publication")
         return
     with TemporaryDirectory() as tmp:
         stage = Path(tmp) / "quarterly"

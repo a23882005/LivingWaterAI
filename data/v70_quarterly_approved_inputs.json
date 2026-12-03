@@ -1,4 +1,56 @@
 {
   "observations": [],
-  "realized_returns": []
+  "realized_returns": [],
+  "bank_forecasts": [
+    {
+      "observation_quarter": "2027-Q1",
+      "banks": {
+        "goldman": {
+          "target": 8700,
+          "target_date": "2027-12-31",
+          "source_date": "2026-11-19",
+          "source_url": "https://www.goldmansachs.com/insights/articles/us-stocks-predicted-to-extend-historic-rally-as-gains-moderate/",
+          "approval_ref": "2026-12-04 owner approval to make the five-bank quarterly input formal",
+          "department": "Goldman Sachs Research",
+          "evidence_kind": "institution_release"
+        },
+        "jpm": {
+          "target": 8200,
+          "target_date": "2027-12-31",
+          "source_date": "2026-12-02",
+          "source_url": "https://finance.yahoo.com/markets/world-indices/articles/factbox-major-brokerages-expect-p-093505993.html",
+          "approval_ref": "2026-12-04 owner approval to make the five-bank quarterly input formal",
+          "department": "J.P. Morgan global markets strategy",
+          "evidence_kind": "reuters_report_not_institution_document"
+        },
+        "morgan_stanley": {
+          "target": 8700,
+          "target_date": "2027-12-31",
+          "source_date": "2026-11-18",
+          "source_url": "https://www.morganstanley.com/insights/articles/stock-market-investment-outlook-2027",
+          "approval_ref": "2026-12-04 owner approval to make the five-bank quarterly input formal",
+          "department": "Morgan Stanley Research",
+          "evidence_kind": "institution_release"
+        },
+        "bofa": {
+          "target": 7800,
+          "target_date": "2027-12-31",
+          "source_date": "2026-12-01",
+          "source_url": "https://newsroom.bankofamerica.com/content/newsroom/press-releases/2026/12/bofa-global-research-sees-steady-global-economic-growth-in-2027-",
+          "approval_ref": "2026-12-04 owner approval to make the five-bank quarterly input formal",
+          "department": "BofA Global Research",
+          "evidence_kind": "institution_release"
+        },
+        "ubs": {
+          "target": 8200,
+          "target_date": "2027-12-31",
+          "source_date": "2026-11-18",
+          "source_url": "https://www.ubs.com/global/en/wealthmanagement/insights/marketnews/article.4025375.html",
+          "approval_ref": "2026-12-04 owner approval to make the five-bank quarterly input formal",
+          "department": "UBS Global Wealth Management",
+          "evidence_kind": "institution_release"
+        }
+      }
+    }
+  ]
 }

@@ -1,6 +1,7 @@
 import csv
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -66,6 +67,32 @@ class RefreshTests(unittest.TestCase):
         self.obs["banks"]["goldman"]["source_date"] = "2027-01-05"
         with self.assertRaisesRegex(ValueError, "dated evidence"):
             q.apply(self.rows, self.manifest, self.cutoff, WeekdayCalendar())
+
+    def test_formal_snapshot_waits_for_new_quarter_then_fills_five_without_history_changes(self):
+        official = json.loads(Path("data/v70_quarterly_approved_inputs.json").read_text(encoding="utf-8"))
+        prepared = official["bank_forecasts"]
+        self.assertEqual(q.apply(self.rows, {**official, "observations": [], "realized_returns": []},
+                                 self.cutoff, WeekdayCalendar()), (self.rows, 0, 0))
+        self.obs["baseline"]["sp500_close"] = 8000
+        self.obs["banks"] = dict.fromkeys(q.BANKS)
+        result, added, filled = q.apply(self.rows, {**self.manifest, "bank_forecasts": prepared},
+                                        self.cutoff, WeekdayCalendar())
+        self.assertEqual((added, filled), (1, 1))
+        self.assertEqual(result[0], self.rows[0])
+        self.assertEqual(result[-1]["五家機構原始缺值數"], "0")
+        self.assertEqual(result[-1]["摩根大通_原始隱含報酬_pct"], "2.500000")
+        self.assertEqual(result[-1]["高盛_原始隱含報酬_pct"], "8.750000")
+
+    def test_formal_snapshot_cannot_leak_to_the_next_quarter(self):
+        snapshot = {"observation_quarter": "2027-Q1", "banks": {
+            k: {**self.e, "target": 110, "target_date": "2027-12-31"} for k in q.BANKS}}
+        changed = {**self.obs, "observation_date": "2027-04-01", "banks": dict.fromkeys(q.BANKS),
+                   "baseline": {**self.obs["baseline"], "source_date": "2027-04-01"}}
+        rows, _, _ = q.apply(self.rows, {"bank_forecasts": [snapshot], "observations": [changed],
+                                       "realized_returns": []}, date(2027, 4, 2), WeekdayCalendar())
+        self.assertEqual(rows[-1]["五家機構原始缺值數"], "5")
+        with self.assertRaisesRegex(ValueError, "duplicate approved"):
+            q.bank_forecasts_by_quarter([snapshot, snapshot])
 
     def test_render_in_existing_page_format(self):
         rows, _, _ = q.apply(self.rows, self.manifest, self.cutoff, WeekdayCalendar())

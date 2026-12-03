@@ -30,7 +30,13 @@
     "target_year": 2027,
     "target_patterns": [
       "end[-\\s]+{year}\\s+price\\s+targets\\s+of\\s+([0-9,]+)\\s+for\\s+the\\s+S&P\\s*500"
-    ]
+    ],
+    "alternate": {
+      "url": "https://www.ubs.com/global/en/wealthmanagement/insights/chief-investment-office/house-view/daily/2026/latest-20112026/_jcr_content/root/contentarea/mainpar/toplevelgrid_copy_co/col_1/textimage_copy_copy_.2081894133.file/dGV4dD0vY29udGVudC9kYW0vYXNzZXRzL3dtL2dsb2JhbC9jaW8vaG91c2Utdmlldy9kb2N1bWVudC95ZWFyLWFoZWFkLXN1c3RhaW5pbmctcmVzaWxpZW5jZS5wZGY%3D/year-ahead-sustaining-resilience.pdf",
+      "published_by": "2026-11-30",
+      "date_precision": "month",
+      "edition_pattern": "November\\s+2026"
+    }
   },
   {
     "bank": "bofa",

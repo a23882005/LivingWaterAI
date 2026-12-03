@@ -60,7 +60,7 @@ def document_text(raw, media):
                  if (t.get("property") or t.get("name") or "").lower() in
                  {"article:published_time", "datepublished", "pubdate"}]
     return "\n".join([html.get_text(" ", strip=True), *metadata,
-                      *(t.get("alt", "") for t in html.find_all("img"))])
+                      *((t.get("alt") or t.get("data-alt") or t.get("aria-label") or t.get("title") or "") for t in html.find_all(["img", "a", "figure"]))])
 
 def candidate(doc, spec):
     s = re.sub(r"\s+", " ", doc).replace("\u2011", "-").replace("\u2013", "-")
@@ -77,7 +77,7 @@ def candidate(doc, spec):
         return None, "POINT_TARGET_MISSING" if not values else "POINT_TARGET_AMBIGUOUS"
     return values.pop(), "CANDIDATE_REVIEW_REQUIRED"
 
-def collect(spec, now):
+def collect_document(spec, now):
     bank, url = spec["bank"], spec["url"]
     item = {"bank": bank, "source_url": url, "published_by": spec["published_by"],
             "publication_date_precision": spec["date_precision"],
@@ -90,6 +90,14 @@ def collect(spec, now):
         return {**item, "status": status, "points": n, "source_sha256": hashlib.sha256(raw).hexdigest()}
     except (OSError, URLError, ValueError, KeyError, TypeError):
         return {**item, "status": "SOURCE_UNAVAILABLE"}
+
+def collect(spec, now):
+    current = collect_document(spec, now)
+    if current["status"] in ("SOURCE_UNAVAILABLE", "EDITION_NOT_VERIFIED", "POINT_TARGET_MISSING") and spec.get("alternate"):
+        alt = collect_document({**spec, **spec["alternate"]}, now)
+        if alt["status"] == "CANDIDATE_REVIEW_REQUIRED":
+            return alt
+    return current
 
 def main():
     p = argparse.ArgumentParser()

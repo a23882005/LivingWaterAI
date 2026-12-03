@@ -25,6 +25,15 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(s.candidate("Nov 19, 2026 S&P 500 forecast for 18% total return in 12 months.", c)[1], "POINT_TARGET_MISSING")
         self.assertEqual(s.candidate("Nov 19, 2026 S&P 500 to rise to 8,800 at the end of 2027; S&P 500 to rise to 8,700 at the end of 2027", c)[1], "POINT_TARGET_AMBIGUOUS")
 
+    def test_same_publisher_official_alternate(self):
+        spec = CFG["ubs"]
+        with patch.object(s, "collect_document", side_effect=[
+            {"status": "SOURCE_UNAVAILABLE"}, {"status": "CANDIDATE_REVIEW_REQUIRED", "points": 8200}
+        ]) as pull:
+            result = s.collect(spec, datetime(2027, 1, 1, tzinfo=timezone.utc))
+        self.assertEqual(result["points"], 8200)
+        self.assertEqual(pull.call_args.args[0]["url"], spec["alternate"]["url"])
+
     def test_html_chart_alt(self):
         self.assertIn("S&P 500 target", s.document_text(b'<img alt="S&amp;P 500 target">', "text/html"))
 

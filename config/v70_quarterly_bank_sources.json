@@ -58,7 +58,7 @@
   },
   {
     "bank": "jpm",
-    "url": "https://www.fidelity.com/news/article/international/202612020435RTRSNEWSCOMBINED_KBN3X64A1-OUSBS_1",
+    "url": "https://finance.yahoo.com/markets/world-indices/articles/factbox-major-brokerages-expect-p-093505993.html",
     "published_by": "2026-12-02",
     "date_precision": "day",
     "edition_pattern": "\\bDec(?:ember)?\\.?\\s+2,?\\s+(?:(?:2026)\\s+)?\\(Reuters\\)",
@@ -67,6 +67,9 @@
       "\\bJ\\.?\\s*P\\.?\\s*Morgan\\s+([0-9][0-9,]{3,5})\\b"
     ],
     "source_kind": "reuters_stock_strategy_review",
-    "section_pattern": "\\bBrokerage\\s+2027\\s+S&P\\s*500\\s+index\\s+target\\b"
+    "section_pattern": "\\bBrokerage\\s+2027\\s+S&P\\s*500\\s+index\\s+target\\b",
+    "alternate": {
+      "url": "https://www.fidelity.com/news/article/international/202612020435RTRSNEWSCOMBINED_KBN3X64A1-OUSBS_1"
+    }
   }
 ]

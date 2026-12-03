@@ -22,6 +22,9 @@ class SourceTests(unittest.TestCase):
         spec = CFG["jpm"]
         text = "Dec 2 (Reuters) Brokerage 2027 S&P 500 index target J.P.Morgan 8,200"
         self.assertEqual(s.candidate(text, spec), (8200, "SECONDARY_REVIEW_REQUIRED"))
+        wire_table = text.replace("index", "\u200bindex").replace("J.P.Morgan", "\u200cJ.P.Morgan")
+        self.assertEqual(s.candidate(wire_table, spec), (8200, "SECONDARY_REVIEW_REQUIRED"))
+        self.assertTrue(s.valid_url(spec["url"], s.ALLOWED["jpm"]))
         self.assertEqual(s.candidate(text.replace("index target", "total return"), spec)[1],
                          "TARGET_CONTEXT_NOT_VERIFIED")
         self.assertEqual(s.candidate("THE VIEW | NOVEMBER 2026 S&P 500 8,600", spec)[1],

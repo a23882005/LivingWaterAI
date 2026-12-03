@@ -16,7 +16,7 @@ ALLOWED = {
     "morgan_stanley": {"www.morganstanley.com", "morganstanley.com"},
     "ubs": {"www.ubs.com", "ubs.com"},
     "bofa": {"newsroom.bankofamerica.com", "www.prnewswire.com"},
-    "jpm": {"www.fidelity.com"},
+    "jpm": {"finance.yahoo.com", "www.fidelity.com"},
 }
 LIMIT = 9_000_000
 
@@ -97,6 +97,8 @@ class PublisherHTML(HTMLParser):
 
 
 def candidate(doc, spec):
+    # Reuters syndication inserts zero-width formatting marks into words/tables.
+    doc = doc.translate(dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff")))
     s = re.sub(r"\s+", " ", doc).replace("\u2011", "-").replace("\u2013", "-")
     if not re.search(spec["edition_pattern"], s, re.I):
         return None, "EDITION_NOT_VERIFIED"

@@ -138,4 +138,7 @@ jobs:
             echo "::error::V70 dual release did not verify both versions: ${conclusion:-timeout}"
             exit 1
           fi
+          verified="$(gh run view "$release_id" --repo "$GITHUB_REPOSITORY" --json jobs \
+            --jq '.jobs[] | select(.name == "build-and-deploy" and .conclusion == "success") | .steps[] | select(.name == "Record both original sites verified for this quarterly release" and .conclusion == "success") | .conclusion')"
+          test "$verified" = success
           printf '\nVerified quarterly research live in both original V70 versions.\n' >> "$GITHUB_STEP_SUMMARY"

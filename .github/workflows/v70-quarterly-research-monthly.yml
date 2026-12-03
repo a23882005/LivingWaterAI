@@ -66,7 +66,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_refresh_v70_quarterly.py'
           python -m unittest discover -s tests -p 'test_collect_v70_quarterly_bank_sources.py'
           python -m unittest discover -s tests -p 'test_review_v70_quarterly_macro_inputs.py'
-      - name: Collect first-party bank target candidates for review
+      - name: Collect target candidates for the fixed five institutions
         shell: bash
         run: |
           set -euo pipefail

@@ -14,10 +14,33 @@ class SourceTests(unittest.TestCase):
             "morgan_stanley": ("Nov 18, 2026 In Morgan Stanley Research’s base case, the S&P 500 reaches 8,700 by the end of 2027.", 8700),
             "ubs": ("18 Nov 2026 end-2027 price targets of 8,200 for the S&P 500, 7,000 for the Euro Stoxx 50.", 8200),
             "bofa": ("December 1, 2026 calls for a year-end S&P 500 7800 and forecasts earnings to rise 14% in 2027.", 7800),
-            "jpm": ("THE VIEW | NOVEMBER 2026 Our end-of-2027 Base Case S&P 500 outlook of $8,600.", 8600),
         }
         for bank, (text, n) in snippets.items():
             self.assertEqual(s.candidate(text, CFG[bank]), (n, "CANDIDATE_REVIEW_REQUIRED"), bank)
+
+    def test_jpm_retains_original_stock_strategy_evidence_kind(self):
+        spec = CFG["jpm"]
+        text = "Dec 2 (Reuters) Brokerage 2027 S&P 500 index target J.P.Morgan 8,200"
+        self.assertEqual(s.candidate(text, spec), (8200, "SECONDARY_REVIEW_REQUIRED"))
+        self.assertEqual(s.candidate(text.replace("index target", "total return"), spec)[1],
+                         "TARGET_CONTEXT_NOT_VERIFIED")
+        self.assertEqual(s.candidate("THE VIEW | NOVEMBER 2026 S&P 500 8,600", spec)[1],
+                         "EDITION_NOT_VERIFIED")
+        self.assertFalse(s.valid_url("https://privatebank.jpmorgan.com/source", s.ALLOWED["jpm"]))
+
+    def test_issuer_wire_copy_needs_the_identical_release_context(self):
+        spec = {**CFG["bofa"], **CFG["bofa"]["alternate"]}
+        text = ("Dec 1, 2026 BofA Global Research Sees Steady Global Economic Growth in 2027. "
+                "BofA Global Research forecasts the S&P 500 to end the year at 7800.")
+        self.assertEqual(s.candidate(text, spec), (7800, "CANDIDATE_REVIEW_REQUIRED"))
+        self.assertEqual(s.candidate(text.replace("Steady Global Economic Growth", "Another Topic"),
+                                     spec)[1], "TARGET_CONTEXT_NOT_VERIFIED")
+
+    def test_goldman_chart_iframe_metadata_does_not_require_a_third_party_fetch(self):
+        html = ('<time datetime="2026-11-19">Nov 19, 2026</time>'
+                '<iframe title="S&amp;P 500 to rise to 8,700 at the end of 2027"></iframe>')
+        self.assertEqual(s.candidate(s.document_text(html.encode(), "text/html"), CFG["goldman"]),
+                         (8700, "CANDIDATE_REVIEW_REQUIRED"))
 
     def test_missing_edition_and_wrong_horizon_fail_closed(self):
         c = CFG["goldman"]

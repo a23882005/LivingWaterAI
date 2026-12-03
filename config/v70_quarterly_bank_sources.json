@@ -23,7 +23,7 @@
   },
   {
     "bank": "ubs",
-    "url": "https://www.ubs.com/us/en/wealth-management/insights/article.4025375.html",
+    "url": "https://www.ubs.com/global/en/wealthmanagement/insights/marketnews/article.4025375.html",
     "published_by": "2026-11-18",
     "date_precision": "day",
     "edition_pattern": "18\\s+Nov(?:ember)?\\s+2026|Nov(?:ember)?\\s+18,?\\s+2026|2026-11-18",
@@ -48,17 +48,25 @@
     "target_patterns": [
       "(?:BofA Global Research forecasts the (?:S(?:\\s+and\\s+P\\s+five\\s+hundred)?\\s*&?\\s*P?\\s*500|S&P\\s*500)|S&P\\s*500)\\s+to\\s+end\\s+the\\s+year\\s+at\\s+([0-9,]+)",
       "year[-\\s]+end(?:\\s+year[-\\s]+end)?\\s+(?:S\\s+and\\s+P\\s+five\\s+hundred\\s+)?S&P\\s*500(?:\\s+(?:index|target|of)){0,3}\\s+(?:of\\s+)?([0-9,]+).{0,150}\\bin\\s+{year}\\b"
-    ]
+    ],
+    "alternate": {
+      "url": "https://www.prnewswire.com/news-releases/bofa-global-research-sees-steady-global-economic-growth-in-2027-boosted-by-continued-strong-ai-capex-302954207.html",
+      "source_kind": "issuer_release_on_wire",
+      "edition_pattern": "\\bDec(?:ember)?\\.?\\s+0?1,?\\s+2026\\b",
+      "section_pattern": "BofA Global Research Sees Steady Global Economic Growth in 2027"
+    }
   },
   {
     "bank": "jpm",
-    "url": "https://privatebank.jpmorgan.com/content/dam/jpm-pb-aem/global/en/documents/the-november-view.pdf",
-    "published_by": "2026-11-30",
-    "date_precision": "month",
-    "edition_pattern": "November\\s+2026",
+    "url": "https://www.fidelity.com/news/article/international/202612020435RTRSNEWSCOMBINED_KBN3X64A1-OUSBS_1",
+    "published_by": "2026-12-02",
+    "date_precision": "day",
+    "edition_pattern": "\\bDec(?:ember)?\\.?\\s+2,?\\s+(?:(?:2026)\\s+)?\\(Reuters\\)",
     "target_year": 2027,
     "target_patterns": [
-      "end[-\\s]+of[-\\s]+{year}\\s+Base\\s+Case\\s+S&P\\s*500\\s+outlook\\s+of\\s+\\$?([0-9,]+)"
-    ]
+      "\\bJ\\.?\\s*P\\.?\\s*Morgan\\s+([0-9][0-9,]{3,5})\\b"
+    ],
+    "source_kind": "reuters_stock_strategy_review",
+    "section_pattern": "\\bBrokerage\\s+2027\\s+S&P\\s*500\\s+index\\s+target\\b"
   }
 ]

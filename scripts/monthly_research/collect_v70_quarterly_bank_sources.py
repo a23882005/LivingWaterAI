@@ -112,13 +112,13 @@ def main():
     with ThreadPoolExecutor(max_workers=5) as pool:
         rows = list(pool.map(lambda spec: collect(spec, now), specs))
     payload = {"status": "REVIEW_ONLY_NO_PUBLICATION", "collected_at": now.isoformat(),
-               "forecasts": rows, "macro_safe": {"status": "QUARTERLY_METHOD_OR_FEED_NOT_VERIFIED",
+               "forecasts": rows, "macro_safe": {"status": "FORMULA_VERIFIED_APPROVED_VINTAGE_INPUTS_REQUIRED",
                                                 "fallback_to_daily_score": False}}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("V70 official bank research candidates (not published): "
           + ", ".join(f"{r['bank']}={r['status']}" for r in rows))
-    print("Macro-SaFe quarterly input: existing methodology/feed not verified; no daily fallback.")
+    print("Macro-SaFe quarterly input: original calculation verified; requires approved as-of inputs; no daily fallback.")
 
 if __name__ == "__main__":
     main()

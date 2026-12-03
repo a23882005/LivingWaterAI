@@ -13,6 +13,8 @@ from scripts.build_daily_v703_site import (
     _quarterly_chart_markup, copy_research_charts,
 )
 
+from scripts.monthly_research import v70_quarterly_research_score as score_method
+
 OBS = "季度觀察交易日"
 TARGET = "三個月目標日"
 CLOSE = "後三個月取價交易日"
@@ -47,6 +49,9 @@ def value(value):
 
 def fmt(n):
     return "" if n is None else f"{n:.6f}"
+
+def quarterly_slope(current, previous, when, previous_when):
+    return (current - previous) * Decimal("91.3125") / (when - previous_when).days
 
 def evidence(entry, earliest, latest):
     u = urlsplit(entry["source_url"])
@@ -86,9 +91,21 @@ def apply(rows, manifest, cutoff, cal):
         if set(targets) != set(BANKS):
             raise ValueError("Provide five bank fields, null where unverified")
         evidence(entry["macro_safe"], date.min, when)
-        macro = number(entry["macro_safe"]["score"])
-        if not 0 <= macro <= 100:
-            raise ValueError("Macro-SaFe score outside 0–100")
+        raw_macro = entry["macro_safe"]
+        if raw_macro.get("method") != score_method.METHOD:
+            raise ValueError("Quarterly Macro-SaFe method not recognized; do not substitute daily score")
+        slots = raw_macro["indicators"]
+        if set(slots) != set(score_method.ITEMS) or all(x is None for x in slots.values()):
+            raise ValueError("Provide all original indicator slots, with null for missing and at least one measured")
+        inputs = {}
+        for name, src in slots.items():
+            if src is None:
+                inputs[name] = None
+            else:
+                evidence(src, date.min, when)
+                inputs[name] = number(src["value"])
+        # Historical bitmap: m06 remained neutral even if other components were available.
+        macro = number(round(score_method.calculate(inputs)[0], 12))
         prev = result[-1] if result and quarter(when) == quarter(date.fromisoformat(result[-1][OBS])) + 1 else {}
         row = dict.fromkeys(rows[0], "")
         row.update({OBS: key, TARGET: add_months(when, 3).isoformat(), STATE: "未成熟"})
@@ -108,7 +125,7 @@ def apply(rows, manifest, cutoff, cal):
             raw.append(x)
             changes.append(delta)
         before = value(prev.get(MACRO))
-        delta = macro - before if before is not None else None
+        delta = quarterly_slope(macro, before, when, date.fromisoformat(prev[OBS])) if before is not None else None
         row.update({MACRO: fmt(macro), MACRO_DIFF: fmt(delta),
                     "Macro-SaFe原始狀態_50為中性線": "偏上/高於中性線" if macro > 50 else "偏下/低於中性線" if macro < 50 else "中性",
                     "Macro-SaFe微分方向": "NA" if delta is None else "改善" if delta > 0 else "轉弱" if delta < 0 else "持平"})

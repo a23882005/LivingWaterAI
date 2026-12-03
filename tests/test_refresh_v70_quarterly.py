@@ -1,5 +1,6 @@
 import csv
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -21,7 +22,9 @@ class RefreshTests(unittest.TestCase):
         self.rows[-1].update({q.STATE: "未成熟", q.RET: "", q.CLOSE: ""})
         self.e = {"source_url": "https://example.com/evidence", "source_date": "2027-01-04", "approval_ref": "test fixture"}
         self.obs = {"observation_date": "2027-01-04", "baseline": {**self.e, "sp500_close": 100},
-                    "macro_safe": {**self.e, "score": "65.00"}, "banks": dict.fromkeys(q.BANKS)}
+                    "macro_safe": {**self.e, "method": q.score_method.METHOD,
+                                   "indicators": {**dict.fromkeys(q.score_method.ITEMS), "m07": {**self.e, "value": 20}}},
+                    "banks": dict.fromkeys(q.BANKS)}
         self.obs["banks"]["goldman"] = {**self.e, "target": 110, "target_date": "2027-12-31"}
         self.ret = {**self.e, "observation_date": "2026-10-01", "closing_date": "2027-01-04",
                     "start_close": 100, "end_close": 103, "publication_rights_ref": "test rights"}
@@ -37,9 +40,14 @@ class RefreshTests(unittest.TestCase):
         rows, n, m = q.apply(self.rows, self.manifest, self.cutoff, WeekdayCalendar())
         self.assertEqual((n, m), (1, 1))
         self.assertEqual(rows[-2][q.RET], "3.000000")
-        self.assertEqual(rows[-1][q.MACRO_DIFF], "-1.200000")
+        self.assertEqual(rows[-1][q.MACRO], "50.000000")
+        self.assertEqual(rows[-1][q.MACRO_DIFF], "-15.571184")
         self.assertEqual(rows[-1]["五家機構原始缺值數"], "4")
         self.assertEqual(q.apply(rows, self.manifest, self.cutoff, WeekdayCalendar()), (rows, 0, 0))
+
+    def test_historical_quarter_interval_not_raw_delta(self):
+        got = q.quarterly_slope(Decimal("66.20"), Decimal("72.95"), date(2026, 10, 1), date(2026, 7, 1))
+        self.assertEqual(q.fmt(got), "-6.699558")
 
     def test_reject_bad_evidence_rights(self):
         self.ret["publication_rights_ref"] = ""

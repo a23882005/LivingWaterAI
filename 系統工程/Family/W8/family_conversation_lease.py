@@ -8,7 +8,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 
-RELEASE = "R5.5.2"
+RELEASE = "R5.5.3"
 RECEIPT_HEADER = "登入成功｜本次登入編號："
 V70_URL = "https://www.happihelp.com/v70-engineering/index.html"
 LOGIN_REPOSITORY = "a23882005/livingwaterai-family-login-public"
@@ -24,24 +24,23 @@ def _key_pattern(household):
 
 
 def receipt_key(household, original_receipt):
-    """Read the login number on the heading line or immediately below it."""
+    """Read the identifier field of an already authenticated original receipt."""
     lines = original_receipt.splitlines() if isinstance(original_receipt, str) else []
-    if not lines:
+    if not lines or lines[0].startswith(("    ", "\t")):
         return None
-    # Historic successful receipts put the number on the same line as the
-    # heading. A bold heading, a plain colon, and a code-formatted ID are also
-    # valid renderings of the same receipt.
-    heading = lines[0].strip().removeprefix("**").removesuffix("**")
-    match = re.fullmatch(r"登入成功\s*[｜|]\s*本次登入編號\s*[：:]\s*(?:\*\*)?\s*(.*?)", heading)
-    if match is None:
+    heading = lines[0].strip().removeprefix("**")
+    label = re.match(r"登入成功\s*[｜|]\s*本次登入編號\s*[：:]", heading)
+    if label is None:
         return None
-    inline = match.group(1)
-    number = inline if inline else lines[1].strip() if len(lines) > 1 else ""
-    if number.startswith("`") and number.endswith("`"):
-        number = number[1:-1]
-    if number.startswith("**") and number.endswith("**"):
-        number = number[2:-2]
-    return number if re.fullmatch(_key_pattern(household), number) else None
+    value = heading[label.end():].lstrip(" *`\t")
+    if not value and len(lines) > 1:
+        value = lines[1].lstrip(" *`\t")
+    # A closing Markdown marker, punctuation, or citation can follow the
+    # number. A longer word or number must never match by prefix.
+    token = re.match(r"\w+", value)
+    if token and re.fullmatch(_key_pattern(household), token.group()):
+        return token.group()
+    return None
 
 
 def find_receipt(household, prior_turns):

@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Commit changed research assets and dispatch the verified V70 site workflow
+        description: Commit changed research assets and verify auto-publication to both V70 sites
         type: boolean
         default: false
 permissions:
@@ -30,7 +30,7 @@ jobs:
   refresh:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 75
     permissions:
       contents: write
       actions: write
@@ -100,7 +100,7 @@ jobs:
         with:
           name: v70-quarterly-research
           path: ${{ env.ASSET_DIR }}
-      - name: Commit changed research artifacts and queue verified V70 deployment
+      - name: Commit changed research assets and launch both original V70 versions
         if: steps.refresh.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.publish == true || steps.approved.outputs.changed == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,5 +112,30 @@ jobs:
           git add -- "$ASSET_DIR"
           git commit -m 'data(v70): refresh approved quarterly research assets'
           git push origin HEAD:main
-          gh workflow run v703-site-deploy-1100.yml --ref main --repo "$GITHUB_REPOSITORY"
-          printf '\nVerified deployment queued for commit %s; follow the site workflow for the live result.\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          tree="$(git rev-parse "HEAD:$ASSET_DIR")"
+          upstream="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh workflow run v703-site-deploy-1100.yml --ref main --repo "$GITHUB_REPOSITORY" \
+            -f "quarterly_asset_tree=$tree" -f "quarterly_run=$upstream"
+          printf '\nQuarterly asset tree: %s; automatic engineering and education release requested.\n' "$tree" >> "$GITHUB_STEP_SUMMARY"
+          release_id=
+          for attempt in {1..18}; do
+            release_id="$(gh run list --workflow v703-site-deploy-1100.yml --event workflow_dispatch --branch main \
+              --repo "$GITHUB_REPOSITORY" --limit 25 --json displayTitle,databaseId \
+              --jq ".[] | select(.displayTitle == \"V70 quarterly dual publish $upstream\") | .databaseId")"
+            if [[ "$release_id" =~ ^[0-9]+$ ]]; then break; fi
+            sleep 10
+          done
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          printf '\nDual release: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$release_id" >> "$GITHUB_STEP_SUMMARY"
+          conclusion=
+          for attempt in {1..132}; do
+            conclusion="$(gh run view "$release_id" --repo "$GITHUB_REPOSITORY" --json status,conclusion \
+              --jq 'if .status == "completed" then .conclusion else "" end')"
+            if [ -n "$conclusion" ]; then break; fi
+            sleep 25
+          done
+          if [ "$conclusion" != success ]; then
+            echo "::error::V70 dual release did not verify both versions: ${conclusion:-timeout}"
+            exit 1
+          fi
+          printf '\nVerified quarterly research live in both original V70 versions.\n' >> "$GITHUB_STEP_SUMMARY"

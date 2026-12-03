@@ -76,8 +76,25 @@ class RefreshTests(unittest.TestCase):
                 consensus = csv.DictReader(f).fieldnames
             q.write_table(out / q.QUARTERLY_DATA, list(rows[0]), rows)
             q.write_table(out / q.QUARTERLY_CONSENSUS, consensus, rows)
-            staged, _ = q.copy_research_charts(out / "site", out)
-            self.assertEqual(len(list(staged.glob("*.png"))), 13)
-            rendered = q._quarterly_chart_markup('<section id="v703-research-charts"></section>', out)
-            self.assertIn("完整逐季數值表（29 季）", rendered)
-            self.assertIn("2027-01-04", rendered)
+            repo = Path(__file__).resolve().parents[1]
+            templates = {
+                "education": repo / "系統工程/總經V70/教育版/V70-3-27-education-candidate.html",
+                "engineering": repo / "系統工程/總經V70/V70-3-27_工程版_瀏覽統計候選版.html",
+            }
+            rendered_sections, files = {}, {}
+            expected = set(q.RESEARCH_CHARTS) | {q.QUARTERLY_DATA, q.QUARTERLY_CONSENSUS}
+            for version, template in templates.items():
+                with self.subTest(version=version):
+                    staged, _ = q.copy_research_charts(out / version, out)
+                    files[version] = {p.name: p.read_bytes() for p in staged.iterdir()}
+                    self.assertEqual(set(files[version]), expected)
+                    rendered = q._quarterly_chart_markup(template.read_text(encoding="utf-8"), out)
+                    first = rendered.index('<section id="v703-research-charts"')
+                    last = rendered.index("</section>", first)
+                    rendered_sections[version] = rendered[first:last]
+                    self.assertIn("完整逐季數值表（29 季）", rendered)
+                    self.assertIn("2027-01-04", rendered)
+                    for asset in q.RESEARCH_CHARTS:
+                        self.assertIn(f'v70-research-charts/{asset}', rendered)
+            self.assertEqual(rendered_sections["education"], rendered_sections["engineering"])
+            self.assertEqual(files["education"], files["engineering"])

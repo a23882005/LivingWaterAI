@@ -13,6 +13,7 @@ on:
       - 'config/v70_quarterly_bank_sources.json'
       - 'tests/test_collect_v70_quarterly_bank_sources.py'
       - 'tests/test_refresh_v70_quarterly.py'
+      - 'tests/test_v703_research_charts.py'
       - 'scripts/monthly_research/review_v70_quarterly_macro_inputs.py'
       - 'tests/test_review_v70_quarterly_macro_inputs.py'
   workflow_dispatch:
@@ -64,6 +65,7 @@ jobs:
       - name: Run quarterly regression tests
         run: |
           python -m unittest discover -s tests -p 'test_refresh_v70_quarterly.py'
+          python -m unittest discover -s tests -p 'test_v703_research_charts.py'
           python -m unittest discover -s tests -p 'test_collect_v70_quarterly_bank_sources.py'
           python -m unittest discover -s tests -p 'test_review_v70_quarterly_macro_inputs.py'
       - name: Collect target candidates for the fixed five institutions

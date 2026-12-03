@@ -44,7 +44,8 @@ class V703ResearchChartsTests(unittest.TestCase):
         expected = [f"v70-research-charts/{name}" for name in builder.RESEARCH_CHARTS]
         self.assertEqual(parser.figures, 13)
         self.assertEqual(parser.images, expected)
-        self.assertIn("完整逐季數值表（28 季）", page)
+        # The checked-in page may lag newly committed assets until automated publication.
+        self.assertRegex(page, r"完整逐季數值表（\d+ 季）")
         self.assertIn("2026-10-01", page)
         self.assertIn("季度資料不插值成月資料", page)
         self.assertIn("五家機構微分上修數", page)

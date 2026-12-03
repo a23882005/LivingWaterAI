@@ -1,6 +1,6 @@
 {
   "schema": "V70.2/24-macro-research-v1",
-  "generated_at": "2026-12-04T05:18:51.773106+08:00",
+  "generated_at": "2026-12-04T05:37:37.173452+08:00",
   "note": "僅供研究與人工審核，非V70_live自動更新payload；未驗證項目不得進入風控計算",
   "summary": {
     "OK": 14,
@@ -140,7 +140,7 @@
     "m09": {
       "id": "m09",
       "label": "DXY",
-      "value": 105.059998,
+      "value": 105.045998,
       "unit": "",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/DX-Y.NYB/",
@@ -152,7 +152,7 @@
     "m10": {
       "id": "m10",
       "label": "WTI",
-      "value": 84.220001,
+      "value": 84.230003,
       "unit": "USD/bbl",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/CL=F/",
@@ -164,7 +164,7 @@
     "m12": {
       "id": "m12",
       "label": "MOVE",
-      "value": 92.7463,
+      "value": 92.724701,
       "unit": "",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/%5EMOVE/",
@@ -200,13 +200,13 @@
     "m14": {
       "id": "m14",
       "label": "淨流動性 13週變化（$bn）",
-      "value": 37.406,
+      "value": -0.083,
       "unit": "USD bn",
-      "observation_date": "2026-11-25",
+      "observation_date": "2026-12-02",
       "source_url": "https://fred.stlouisfed.org/series/WALCL | https://fred.stlouisfed.org/series/WDTGAL | https://fred.stlouisfed.org/series/RRPONTSYD",
       "method": "FRED 三數列同週三觀測；WALCL/WDTGAL 百萬美元÷1000，RRP 十億美元",
       "status": "OK",
-      "detail": "開始=2026-08-26, 結束=2026-11-25, 單位十億美元; Fed Δ=1.132000, TGA Δ=-35.872000, RRP Δ=-0.402000; 淨流動性 Δ=37.406000",
+      "detail": "開始=2026-09-02, 結束=2026-12-02, 單位十億美元; Fed Δ=0.569000, TGA Δ=0.301000, RRP Δ=0.351000; 淨流動性 Δ=-0.083000",
       "error": ""
     },
     "m15": {
@@ -284,7 +284,7 @@
     "s04": {
       "id": "s04",
       "label": "CNN Fear & Greed",
-      "value": 47.2,
+      "value": 47.171429,
       "unit": "",
       "observation_date": "2026-12-03",
       "source_url": "https://production.dataviz.cnn.io/index/fearandgreed/graphdata",

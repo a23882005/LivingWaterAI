@@ -1,6 +1,6 @@
 {
   "schema": "V70.3/macro-feed-v1",
-  "asOf": "2026-12-04T05:18:51.773106+08:00",
+  "asOf": "2026-12-04T05:37:37.173452+08:00",
   "indicators": {
     "m07": {
       "value": 18.38,
@@ -31,21 +31,21 @@
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m09": {
-      "value": 105.059998,
+      "value": 105.045998,
       "dataDate": "2026-12-03",
       "source": "https://finance.yahoo.com/quote/DX-Y.NYB/",
       "unit": "",
       "method": "yfinance Yahoo Finance DX-Y.NYB 日K Close"
     },
     "m10": {
-      "value": 84.220001,
+      "value": 84.230003,
       "dataDate": "2026-12-03",
       "source": "https://finance.yahoo.com/quote/CL=F/",
       "unit": "USD/bbl",
       "method": "yfinance Yahoo Finance CL=F 日K Close"
     },
     "m12": {
-      "value": 92.7463,
+      "value": 92.724701,
       "dataDate": "2026-12-03",
       "source": "https://finance.yahoo.com/quote/%5EMOVE/",
       "unit": "",
@@ -66,8 +66,8 @@
       "method": "近1個月前最近交易日差值（百分點）"
     },
     "m14": {
-      "value": 37.406,
-      "dataDate": "2026-11-25",
+      "value": -0.083,
+      "dataDate": "2026-12-02",
       "source": "https://fred.stlouisfed.org/series/WALCL | https://fred.stlouisfed.org/series/WDTGAL | https://fred.stlouisfed.org/series/RRPONTSYD",
       "unit": "USD bn",
       "method": "FRED 三數列同週三觀測；WALCL/WDTGAL 百萬美元÷1000，RRP 十億美元"

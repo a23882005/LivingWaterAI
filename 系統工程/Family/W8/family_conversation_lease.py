@@ -8,7 +8,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 
-RELEASE = "R5.5.3"
+RELEASE = "R5.5.4"
 RECEIPT_HEADER = "登入成功｜本次登入編號："
 V70_URL = "https://www.happihelp.com/v70-engineering/index.html"
 LOGIN_REPOSITORY = "a23882005/livingwaterai-family-login-public"
@@ -17,10 +17,16 @@ _TAIPEI = timezone(timedelta(hours=8))
 _STATUSES = frozenset({"登入", "登出", "未啟用", "逾時"})
 
 
-def _key_pattern(household):
+def _key_pattern(household, *, allow_legacy=False):
     if household not in HOUSEHOLDS:
         raise ValueError("登入戶別不符")
-    return r"Arthur[0-9]{14}" if household == "Arthur" else r"[0-9]{14}"
+    timestamp = r"[0-9]{14}"
+    prefix = re.escape(household)
+    if allow_legacy and household != "Arthur":
+        # Existing registrations keep their exact stored key until the next
+        # confirmed login or switch. Do not translate either side of a check.
+        prefix = rf"(?:{prefix})?"
+    return prefix + timestamp
 
 
 def receipt_key(household, original_receipt):
@@ -38,7 +44,7 @@ def receipt_key(household, original_receipt):
     # A closing Markdown marker, punctuation, or citation can follow the
     # number. A longer word or number must never match by prefix.
     token = re.match(r"\w+", value)
-    if token and re.fullmatch(_key_pattern(household), token.group()):
+    if token and re.fullmatch(_key_pattern(household, allow_legacy=True), token.group()):
         return token.group()
     return None
 
@@ -79,7 +85,9 @@ class LoginRecord:
         status = lines[-1].removeprefix("Status ")
         if status not in _STATUSES:
             raise ValueError("GitHub 登入檔的 Status 不符")
-        if not (status == "未啟用" and not key) and not re.fullmatch(_key_pattern(household), key):
+        if not (status == "未啟用" and not key) and not re.fullmatch(
+            _key_pattern(household, allow_legacy=True), key
+        ):
             raise ValueError("GitHub 登入檔的 Key 格式不符")
         return cls(key, status, tuple(lines[1:-1]))
 
@@ -155,7 +163,7 @@ def prepare_login(prompted, current, *, confirmed, now):
     if now.utcoffset() is None:
         raise ValueError("新登入編號的時間須含時區")
     moment = now.astimezone(_TAIPEI)
-    prefix = "Arthur" if current.household == "Arthur" else ""
+    prefix = current.household
     key = prefix + moment.strftime("%Y%m%d%H%M%S")
     if key == current.record.key:
         key = prefix + (moment + timedelta(seconds=1)).strftime("%Y%m%d%H%M%S")
@@ -166,6 +174,8 @@ def complete_login(change, readback):
     record = change.verify(readback)
     if record.status != "登入":
         raise PermissionError("GitHub 登記狀態不是登入")
+    if not re.fullmatch(_key_pattern(change.household), record.key):
+        raise ValueError("新登入編號須以本戶姓名開頭")
     return f"{RECEIPT_HEADER}\n{record.key}"
 
 

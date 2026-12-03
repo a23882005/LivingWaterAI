@@ -27,19 +27,26 @@ class ArchiveReviewTests(unittest.TestCase):
         got = inspect_day([a, b], date(2027, 1, 4))
         self.assertEqual(got["status"], "NO_VERIFIED_SAME_SESSION_ARCHIVE")
 
-    def test_monthly_review_uses_latest_closed_market_date_before_taipei_afternoon(self):
+    def test_monthly_cutoff_matches_previous_ny_close_and_taipei_archive_label(self):
         class Calendar:
-            def is_session(self, day):
-                return True
+            def is_session(self, day): return True
             def session_close(self, day):
-                return datetime(2027, 1, 5, 21, 0, tzinfo=timezone.utc)
+                return datetime(2026, 12, 1, 21, 0, tzinfo=timezone.utc)
             def date_to_session(self, day, direction):
-                if direction != "previous" or day != "2027-01-04":
+                if direction != "previous" or day != "2026-11-30":
                     raise ValueError(day)
-                return datetime(2027, 1, 4)
-        result = review_monthly_anchor([row()], datetime(2027, 1, 5, 8, tzinfo=timezone.utc), Calendar())
-        self.assertEqual((result["review_kind"], result["review_month_taipei"]), ("monthly_update", "2027-01"))
-        self.assertEqual(result["candidate_indicator_dates"]["m07"], "2027-01-04")
+                return datetime(2026, 11, 30)
+        good = {**row(), "observation_date": "2026-12-01",
+                "feed_asof_utc": "2026-11-30T23:29:40Z", "run_timestamp_utc": "2026-11-30T23:31:40Z",
+                "daily_record_id": "correct-market-day"}
+        good["indicator_provenance_json"] = good["indicator_provenance_json"].replace("2027-01-04", "2026-11-30")
+        late = {**good, "feed_asof_utc": "2026-12-01T18:00:00Z", "run_timestamp_utc": "2026-12-01T18:01:00Z",
+                "daily_record_id": "too-late"}
+        result = review_monthly_anchor([good, late], datetime(2026, 12, 4, 8, tzinfo=timezone.utc), Calendar())
+        self.assertEqual(result["daily_record_id"], "correct-market-day")
+        self.assertEqual(result["archive_row_label"], "2026-12-01")
+        self.assertEqual(result["cutoff_taipei"], "2026-12-01T16:00:00+08:00")
+        self.assertEqual(result["candidate_indicator_dates"]["m07"], "2026-11-30")
         self.assertFalse(result["publication_allowed"])
 
     def test_formal_status_required(self):

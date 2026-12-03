@@ -1,6 +1,6 @@
 {
   "schema": "V70.3/macro-feed-v1",
-  "asOf": "2026-12-04T05:59:28.533316+08:00",
+  "asOf": "2026-12-04T06:03:11.961203+08:00",
   "indicators": {
     "m07": {
       "value": 18.38,
@@ -10,8 +10,8 @@
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m01": {
-      "value": 0.21,
-      "dataDate": "2026-12-02",
+      "value": 0.22,
+      "dataDate": "2026-12-03",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "%",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
@@ -31,14 +31,14 @@
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m09": {
-      "value": 105.055,
+      "value": 105.053001,
       "dataDate": "2026-12-03",
       "source": "https://finance.yahoo.com/quote/DX-Y.NYB/",
       "unit": "",
       "method": "yfinance Yahoo Finance DX-Y.NYB 日K Close"
     },
     "m10": {
-      "value": 84.370003,
+      "value": 84.349998,
       "dataDate": "2026-12-03",
       "source": "https://finance.yahoo.com/quote/CL=F/",
       "unit": "USD/bbl",
@@ -52,15 +52,15 @@
       "method": "yfinance Yahoo Finance ^MOVE 日K Close"
     },
     "m13": {
-      "value": 2.19,
-      "dataDate": "2026-12-02",
+      "value": 2.15,
+      "dataDate": "2026-12-03",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "%",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m17": {
-      "value": -0.2,
-      "dataDate": "2026-12-02",
+      "value": -0.24,
+      "dataDate": "2026-12-03",
       "source": "https://fred.stlouisfed.org/series/T5YIE",
       "unit": "pp",
       "method": "近1個月前最近交易日差值（百分點）"

@@ -1,6 +1,6 @@
 {
   "schema": "V70.2/24-macro-research-v1",
-  "generated_at": "2026-12-04T05:59:28.533316+08:00",
+  "generated_at": "2026-12-04T06:03:11.961203+08:00",
   "note": "僅供研究與人工審核，非V70_live自動更新payload；未驗證項目不得進入風控計算",
   "summary": {
     "OK": 14,
@@ -32,9 +32,9 @@
     "m01": {
       "id": "m01",
       "label": "10Y−2Y 殖利率曲線",
-      "value": 0.21,
+      "value": 0.22,
       "unit": "%",
-      "observation_date": "2026-12-02",
+      "observation_date": "2026-12-03",
       "source_url": "https://api.stlouisfed.org/fred/series/observations",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列",
       "status": "OK",
@@ -140,7 +140,7 @@
     "m09": {
       "id": "m09",
       "label": "DXY",
-      "value": 105.055,
+      "value": 105.053001,
       "unit": "",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/DX-Y.NYB/",
@@ -152,7 +152,7 @@
     "m10": {
       "id": "m10",
       "label": "WTI",
-      "value": 84.370003,
+      "value": 84.349998,
       "unit": "USD/bbl",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/CL=F/",
@@ -176,9 +176,9 @@
     "m13": {
       "id": "m13",
       "label": "5Y Breakeven",
-      "value": 2.19,
+      "value": 2.15,
       "unit": "%",
-      "observation_date": "2026-12-02",
+      "observation_date": "2026-12-03",
       "source_url": "https://api.stlouisfed.org/fred/series/observations",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列",
       "status": "OK",
@@ -188,13 +188,13 @@
     "m17": {
       "id": "m17",
       "label": "5Y Breakeven 近1月變化（pp）",
-      "value": -0.2,
+      "value": -0.24,
       "unit": "pp",
-      "observation_date": "2026-12-02",
+      "observation_date": "2026-12-03",
       "source_url": "https://fred.stlouisfed.org/series/T5YIE",
       "method": "近1個月前最近交易日差值（百分點）",
       "status": "OK",
-      "detail": "起點 2026-11-02",
+      "detail": "起點 2026-11-03",
       "error": ""
     },
     "m14": {

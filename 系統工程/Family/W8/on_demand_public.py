@@ -10,7 +10,7 @@ import importlib.util
 import re
 
 _STOCK=Path(__file__).with_name("official_news.py")
-_SYMBOL=re.compile(r"[A-Z][A-Z0-9.^_-]{0,14}\Z")
+_SYMBOL=re.compile(r"(?:[A-Z][A-Z0-9.^_-]{0,14}|[0-9]{4,6}[A-Z]?(?:\.TWO?)?)\Z")
 _ALLOWED=frozenset(("theme","tickers"))
 
 def _load_owned_tickers(snapshot):
@@ -65,16 +65,29 @@ def _fetch_or_handoff(fetcher,operation,query,max_items):
             "source":"TRUSTED_CHATGPT_ON_DEMAND_PUBLIC_SEARCH",
             "headlines":items,"trade_authorization":"NONE"}
 
+def _market_news(trusted_public_fetcher):
+    return _fetch_or_handoff(trusted_public_fetcher, "market_news",
+                             "台灣 美國 股市 聯準會 經濟 半導體 財經", 10)
+
+
+def run_menu08(verified_work, *, household, trusted_public_fetcher=None):
+    """Run public news with the existing receipt for this menu selection."""
+    from family_conversation_lease import HOUSEHOLDS, VerifiedWork
+
+    if household not in HOUSEHOLDS or verified_work != VerifiedWork(household, 8):
+        raise PermissionError("FAMILY_MENU08_WORK_MISMATCH")
+    return _market_news(trusted_public_fetcher)
+
+
 def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
-                    trusted_account_change=None):
+                    trusted_account_change=None,compare_holdings=True):
     if not hasattr(official_entry,"current_snapshot") or not hasattr(auth,"require_login"):
         raise ValueError("FAMILY_VERIFIED_ENTRY_REQUIRED")
 
     def market_news(payload):
         if not isinstance(payload,dict) or payload:
             raise ValueError("INVALID_MARKET_NEWS_PAYLOAD")
-        return _fetch_or_handoff(trusted_public_fetcher,"market_news",
-                                 "台灣 美國 股市 聯準會 經濟 半導體 財經",10)
+        return _market_news(trusted_public_fetcher)
 
     def holding_news(payload):
         if not isinstance(payload,dict) or set(payload)-{"ticker"}:
@@ -125,7 +138,7 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                     "message":"請提供想研究的產業或ETF／股票代碼。",
                     "trade_authorization":"NONE"}
         auth.require_login()
-        current=set(_load_owned_tickers(official_entry.current_snapshot()))
+        current=set(_load_owned_tickers(official_entry.current_snapshot())) if compare_holdings else None
         searches=[]
         if theme.strip():
             searches.append(("theme",theme.strip()+" ETF 股票 投資",5))
@@ -141,7 +154,8 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
         return {"status":"RESEARCH_EVIDENCE",
                 "theme":theme.strip(),
                 "candidate_instruments":[
-                    {"ticker":ticker,"held_in_current_portfolio":ticker in current,
+                    {"ticker":ticker,
+                     **({"held_in_current_portfolio":ticker in current} if current is not None else {}),
                      "recent_news":evidence[ticker]["headlines"],
                      "instrument_identity":"USER_REQUESTED_NOT_VERIFIED",
                      "market_price":"DATA_UNAVAILABLE","v82_decision":"NOT_EVALUATED"}

@@ -2,7 +2,8 @@
 import argparse
 import calendar
 import csv
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
@@ -216,8 +217,14 @@ def charts(rows, out):
     fig.savefig(out / RESEARCH_CHARTS["overview.png"], dpi=140)
     plt.close(fig)
 
+def last_closed_observation(now, cal):
+    now = now.astimezone(ZoneInfo("America/New_York"))
+    today = now.date()
+    if cal.is_session(today.isoformat()) and now >= cal.session_close(today.isoformat()) + timedelta(minutes=30):
+        return today
+    return today - timedelta(days=1)
+
 def main():
-    from zoneinfo import ZoneInfo
     from tempfile import TemporaryDirectory
     import exchange_calendars as xc
     p = argparse.ArgumentParser()
@@ -225,9 +232,8 @@ def main():
     p.add_argument("--as-of", type=date.fromisoformat)
     p.add_argument("--assets", type=Path, default=QUARTERLY_RESEARCH_DIR)
     args = p.parse_args()
-    # Conservative cutoff: never treat today's exchange session as closed.
-    from datetime import timedelta
-    cutoff = datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)
+    cal = xc.get_calendar("XNYS")
+    cutoff = last_closed_observation(datetime.now(ZoneInfo("America/New_York")), cal)
     if args.as_of:
         cutoff = min(cutoff, args.as_of)
     manifest = json.loads(args.input.read_text(encoding="utf-8"))
@@ -235,7 +241,7 @@ def main():
         rows = list(csv.DictReader(f))
     with (args.assets / QUARTERLY_CONSENSUS).open(encoding="utf-8-sig", newline="") as f:
         fields = list(csv.DictReader(f).fieldnames)
-    new, added, filled = apply(rows, manifest, cutoff, xc.get_calendar("XNYS"))
+    new, added, filled = apply(rows, manifest, cutoff, cal)
     if not (added or filled):
         print(f"NO_NEW_APPROVED_INPUT | last={rows[-1][OBS]} | No render or publication")
         return

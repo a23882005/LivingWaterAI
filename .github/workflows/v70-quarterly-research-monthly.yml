@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'data/v70_quarterly_approved_inputs.json'
       - '.github/workflows/v70-quarterly-research-monthly.yml'
       - 'scripts/monthly_research/refresh_v70_quarterly.py'
       - 'scripts/monthly_research/v70_quarterly_research_score.py'
@@ -37,6 +38,24 @@ jobs:
       ASSET_DIR: experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect approved input update on main
+        id: approved
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$BEFORE" != '0000000000000000000000000000000000000000'
+          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json)"
+          if [ -z "$changed" ]; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -82,7 +101,7 @@ jobs:
           name: v70-quarterly-research
           path: ${{ env.ASSET_DIR }}
       - name: Commit changed research artifacts and queue verified V70 deployment
-        if: steps.refresh.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.publish == true)
+        if: steps.refresh.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.publish == true || steps.approved.outputs.changed == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash

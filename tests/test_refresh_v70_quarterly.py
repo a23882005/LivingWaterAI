@@ -1,5 +1,5 @@
 import csv
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,6 +30,16 @@ class RefreshTests(unittest.TestCase):
                     "start_close": 100, "end_close": 103, "publication_rights_ref": "test rights"}
         self.manifest = {"observations": [self.obs], "realized_returns": [self.ret]}
         self.cutoff = date(2027, 1, 5)
+
+    def test_close_gate_allows_same_session_after_publication_buffer(self):
+        class Cal:
+            def is_session(self, day):
+                return day == "2027-01-04"
+            def session_close(self, day):
+                return datetime(2027, 1, 4, 21, 0, tzinfo=timezone.utc)
+        self.assertEqual(q.last_closed_observation(datetime(2027, 1, 4, 21, 29, tzinfo=timezone.utc), Cal()), date(2027, 1, 3))
+        self.assertEqual(q.last_closed_observation(datetime(2027, 1, 4, 21, 30, tzinfo=timezone.utc), Cal()), date(2027, 1, 4))
+        self.assertEqual(q.last_closed_observation(datetime(2027, 1, 1, 22, 0, tzinfo=timezone.utc), Cal()), date(2026, 12, 31))
 
     def test_empty_and_not_yet_closed(self):
         empty = {"observations": [], "realized_returns": []}

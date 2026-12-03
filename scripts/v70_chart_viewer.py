@@ -10,6 +10,8 @@ VIEWER_MARKUP = r'''
 #v70-zoom-title{flex:1 1 100%;margin:0;font-size:1rem;font-weight:bold}
 #v70-zoom-frame{height:min(75dvh,750px);overflow:auto;overscroll-behavior:contain;padding:.45rem;touch-action:pan-x pan-y}
 #v70-zoom-img{max-width:none;display:block;height:auto;margin-inline:auto;background:white;color:#111}
+.v70-zoom-chart{display:block;min-height:48px;width:100%;cursor:zoom-in}
+.v70-zoom-chart img{display:block;width:100%;height:auto}
 .v70-zoom-chart:focus-visible,#v70-zoom-controls :focus-visible{outline:2px solid #67e8f9;outline-offset:3px}
 </style>
 <dialog id="v70-chart-zoom" aria-labelledby="v70-zoom-title">

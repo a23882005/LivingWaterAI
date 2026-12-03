@@ -118,6 +118,28 @@ class RefreshTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "only accept the original five"):
             q.monthly_snapshot(self.rows, manifest, date(2027, 2, 1))
 
+    def test_one_authorized_source_updates_independently_and_survives_outage(self):
+        formal = json.loads(Path("data/v70_quarterly_approved_inputs.json").read_text())
+        config = json.loads(Path("config/v70_quarterly_bank_sources.json").read_text())
+        jpm = next(x for x in config if x["bank"] == "jpm")
+        config = [{**jpm, "published_by": "2026-12-03"}]
+        cutoff = date(2026, 12, 3)
+        opening = q.monthly_snapshot(self.rows, formal, cutoff)
+        candidate = {"bank":"jpm", "status":"SECONDARY_REVIEW_REQUIRED", "points":8250,
+                     "target_date":"2027-12-31", "published_by":"2026-12-03",
+                     "publication_date_precision":"day", "source_kind":jpm["source_kind"],
+                     "source_sha256":"a"*64, "source_url":jpm["url"]}
+        merged = q.merge_source_targets(opening, {"forecasts":[candidate]}, None, cutoff, config)
+        self.assertEqual(merged["banks"]["jpm"]["points"], "8250.000000")
+        self.assertEqual(merged["banks"]["goldman"]["points"], "8700.000000")
+        retry = q.merge_source_targets(q.monthly_snapshot(self.rows, formal, cutoff),
+                                       {"forecasts":[{**candidate, "source_url":"https://example.com"}]},
+                                       merged, cutoff, config)
+        self.assertEqual(retry, merged)
+        disagree = q.merge_source_targets(retry, {"forecasts":[{**candidate, "points":8300}]},
+                                          merged, cutoff, config)
+        self.assertEqual(disagree["banks"]["jpm"]["points"], "8250.000000")
+
     def test_render_in_existing_page_format(self):
         rows, _, _ = q.apply(self.rows, self.manifest, self.cutoff, WeekdayCalendar())
         with TemporaryDirectory() as tmp:

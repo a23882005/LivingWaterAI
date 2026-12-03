@@ -2,6 +2,7 @@ name: V70 monthly quarterly research refresh
 on:
   schedule:
     - cron: '0 8 1 * *' # First of month, 16:00 Asia/Taipei
+    - cron: '18 0 * * *' # Daily target source refresh, 08:18 Asia/Taipei
   push:
     branches: [main]
     paths:
@@ -51,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$BEFORE" != '0000000000000000000000000000000000000000'
-          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json)"
+          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json config/v70_quarterly_bank_sources.json)"
           if [ -z "$changed" ]; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -90,7 +91,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          report="$(python -m scripts.monthly_research.refresh_v70_quarterly)"
+          report="$(python -m scripts.monthly_research.refresh_v70_quarterly --bank-candidates build/v70-quarterly-source-review/bank-candidates.json)"
           printf '%s\n' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -z "$(git status --porcelain --untracked-files=all -- "$ASSET_DIR")" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -104,18 +105,34 @@ jobs:
           name: v70-quarterly-research
           path: ${{ env.ASSET_DIR }}
       - name: Commit changed research assets and launch both original V70 versions
-        if: steps.refresh.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.publish == true || steps.approved.outputs.changed == 'true')
+        if: >-
+          github.event_name == 'schedule' || inputs.publish == true || steps.approved.outputs.changed == 'true' ||
+          (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'feat(v70): activate automatic chart and site pipeline'))
         env:
           GH_TOKEN: ${{ github.token }}
+          ARTIFACTS_CHANGED: ${{ steps.refresh.outputs.changed }}
         shell: bash
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- "$ASSET_DIR"
-          git commit -m 'data(v70): refresh approved quarterly research assets'
-          git push origin HEAD:main
+          if [ "$ARTIFACTS_CHANGED" = true ]; then
+            git add -- "$ASSET_DIR"
+            git commit -m 'data(v70): refresh approved quarterly research assets'
+            if ! git push origin HEAD:main; then
+              git fetch origin main
+              git rebase origin/main
+              git push origin HEAD:main
+            fi
+          else
+            git pull --ff-only origin main
+          fi
           tree="$(git rev-parse "HEAD:$ASSET_DIR")"
+          receipt=data/v70_quarterly_verified_release.json
+          if [ -f "$receipt" ] && [ "$(jq -r .asset_tree "$receipt")" = "$tree" ]; then
+            printf '\nBoth sites already verified for unchanged quarterly asset tree %s.\n' "$tree" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           upstream="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           gh workflow run v70-quarterly-live-patch.yml --ref main --repo "$GITHUB_REPOSITORY" \
             -f "quarterly_asset_tree=$tree" -f "quarterly_run=$upstream"
@@ -145,3 +162,19 @@ jobs:
             --jq '.jobs[] | select(.name == "quarterly-only" and .conclusion == "success") | .steps[] | select(.name == "Record both original sites verified for this quarterly release" and .conclusion == "success") | .conclusion')"
           test "$verified" = success
           printf '\nVerified quarterly research live in both original V70 versions.\n' >> "$GITHUB_STEP_SUMMARY"
+          git pull --ff-only origin main
+          if [ "$(git rev-parse "HEAD:$ASSET_DIR")" = "$tree" ]; then
+            jq -n --arg t "$tree" --arg r "$release_id" --arg u "$GITHUB_RUN_ID" \
+              '{asset_tree:$t,release_run:$r,refresh_run:$u}' > "$receipt"
+            git add -- "$receipt"
+            if ! git diff --cached --quiet; then
+              git commit -m 'data(v70): record verified dual-site quarterly release'
+              if ! git push origin HEAD:main; then
+                git fetch origin main
+                if [ "$(git rev-parse "origin/main:$ASSET_DIR")" = "$tree" ]; then
+                  git rebase origin/main
+                  git push origin HEAD:main
+                fi
+              fi
+            fi
+          fi

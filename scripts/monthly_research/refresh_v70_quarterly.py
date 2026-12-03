@@ -267,6 +267,73 @@ def monthly_snapshot(rows, manifest, cutoff):
     return {"schema": "v70-quarterly-monthly-overlay-v1", "banks": targets, "macro": macro}
 
 
+CHART_LAYOUT_VERSION = 2
+
+
+def merge_source_targets(live, bank_payload, previous, cutoff, specs):
+    """Keep verified observations when one bank is unavailable; update only valid newer rows."""
+    from scripts.monthly_research.collect_v70_quarterly_bank_sources import ALLOWED, valid_url
+
+    if live is None:
+        return None
+    banks = live["banks"]
+    def key(row):
+        return row["target_date"], row["source_date"]
+    # Only previously merged automatic observations carry through fetch failure.
+    for bank, row in (previous or {}).get("banks", {}).items():
+        if bank not in BANKS or row.get("evidence_kind") != "automatic_verified_source":
+            continue
+        try:
+            if date.fromisoformat(row["source_date"]) > cutoff or not valid_url(row["source_url"], ALLOWED[bank]):
+                continue
+            number(row["points"], positive=True)
+            if bank not in banks or key(row) > key(banks[bank]):
+                banks[bank] = row
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    by_bank = {row["bank"]: row for row in specs}
+    skipped = []
+    for item in (bank_payload or {}).get("forecasts", ()):
+        bank = item.get("bank")
+        try:
+            spec = by_bank[bank]
+            url = item["source_url"]
+            explicit = (spec.get("alternate") or {})
+            allowed_urls = {spec["url"], explicit.get("url")}
+            verified = item["status"] in {"CANDIDATE_REVIEW_REQUIRED", "SECONDARY_REVIEW_REQUIRED"}
+            stamp = date.fromisoformat(item["published_by"])
+            horizon = date.fromisoformat(item["target_date"])
+            vendor = {**spec, **explicit} if url == explicit.get("url") else spec
+            if not (verified and item.get("publication_date_precision") == "day"
+                    and stamp <= cutoff and horizon == date(int(spec["target_year"]), 12, 31)
+                    and item.get("published_by") == vendor["published_by"]
+                    and item.get("source_kind") == vendor.get("source_kind", "institution_website")
+                    and (item["status"] != "SECONDARY_REVIEW_REQUIRED" or
+                         vendor.get("source_kind") == "reuters_stock_strategy_review")
+                    and re.fullmatch(r"[a-f0-9]{64}", item.get("source_sha256", ""))
+                    and url in allowed_urls and valid_url(url, ALLOWED[bank])):
+                continue
+            pts = number(item["points"], positive=True)
+            if not 1_000 <= pts <= 100_000:
+                continue
+            entry = {"points": fmt(pts), "target_date": horizon.isoformat(), "source_date": stamp.isoformat(),
+                     "source_url": url, "source_sha256": item["source_sha256"],
+                     "evidence_kind": "automatic_verified_source"}
+            old = banks.get(bank)
+            if old and key(entry) <= key(old):
+                if key(entry) == key(old) and entry["points"] != old["points"]:
+                    skipped.append(bank)
+                continue
+            banks[bank] = entry
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    if skipped:
+        print("Unchanged prior target; source conflict at same date: " + ", ".join(sorted(set(skipped))))
+    live["chart_layout_version"] = CHART_LAYOUT_VERSION
+    return live
+
+
 def write_table(path, fields, rows):
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fields, extrasaction="ignore", lineterminator="\n")
@@ -278,6 +345,7 @@ def charts(rows, out, monthly=None):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     xs = [date.fromisoformat(r[OBS]) for r in rows]
+    bank_targets = (monthly or {}).get("banks", {})
     def vals(key):
         return [float(v) if (v := value(r[key])) is not None else float("nan") for r in rows]
     colors = {"macro": "#1559b2", "goldman": "#b21e35", "bofa": "#bd4730",
@@ -303,15 +371,50 @@ def charts(rows, out, monthly=None):
         ln, lb = twin.get_legend_handles_labels()
         ax.legend(lines + ln, labels + lb, fontsize=7, loc="best")
         ax.grid(alpha=0.19)
+    def target_chart(ax, keys):
+        kept = [k for k in keys if k in bank_targets]
+        points = [float(bank_targets[k]["points"]) for k in kept]
+        if not kept:
+            ax.axis("off")
+            return
+        positions = range(len(kept))
+        ax.scatter(points, positions, marker="D", color=[colors[k] for k in kept], zorder=4)
+        ax.set_yticks(list(positions), [names[k] for k in kept])
+        ax.invert_yaxis()
+        minimum, maximum = min(points), max(points)
+        margin = max(450, (maximum - minimum) * .28)
+        ax.set_xlim(minimum - margin * .40, maximum + margin)
+        for pos, point, key in zip(positions, points, kept):
+            item = bank_targets[key]
+            ax.annotate(f'{point:,.0f}  ({item["target_date"][:4]} YE; source {item["source_date"]})',
+                        (point, pos), xytext=(8, 0), textcoords="offset points", va="center", fontsize=8)
+        ax.set_xlabel("S&P 500 index target (points) | not forward return")
+        ax.grid(axis="x", alpha=.22)
+
     for key in names:
         for diff in (False, True):
             kind = "diff" if diff else "raw"
-            fig, ax = plt.subplots(figsize=(10.5, 4.3), constrained_layout=True)
+            entry = bank_targets.get(key)
+            if entry and not diff:
+                fig, (ax, fwd) = plt.subplots(2, 1, figsize=(10.5, 6.1),
+                                              gridspec_kw={"height_ratios": [3, 1]}, constrained_layout=True)
+                target_chart(fwd, [key])
+            else:
+                fig, ax = plt.subplots(figsize=(10.5, 4.3), constrained_layout=True)
             plot(ax, [key], diff)
-            ax.set_title(names[key] + (" | Quarter-over-quarter change" if diff else " | Raw"))
+            title = names[key] + (" | Quarter-over-quarter change" if diff else " | Raw")
+            if entry and diff:
+                title += f'\nLatest YE target {float(entry["points"]):,.0f} ({entry["target_date"]}; source {entry["source_date"]}). Historical slope unchanged until a verified quarter.'
+            ax.set_title(title, fontsize=10)
             fig.savefig(out / RESEARCH_CHARTS[f"{key}_{kind}.png"], dpi=140)
             plt.close(fig)
-    fig, axes = plt.subplots(1, 2, figsize=(15, 5), constrained_layout=True)
+    if bank_targets:
+        fig = plt.figure(figsize=(15, 8), layout="constrained")
+        grid = fig.add_gridspec(2, 2, height_ratios=[2, 1])
+        axes = [fig.add_subplot(grid[0, i]) for i in range(2)]
+        target_chart(fig.add_subplot(grid[1, :]), [k for k in names if k != "macro"])
+    else:
+        fig, axes = plt.subplots(1, 2, figsize=(15, 5), constrained_layout=True)
     for ax, diff in zip(axes, (False, True)):
         plot(ax, list(names), diff)
         ax.set_title("Quarter-over-quarter change" if diff else "Raw")
@@ -333,6 +436,8 @@ def main():
     import exchange_calendars as xc
     p = argparse.ArgumentParser()
     p.add_argument("--input", type=Path, default=Path("data/v70_quarterly_approved_inputs.json"))
+    p.add_argument("--bank-candidates", type=Path)
+    p.add_argument("--bank-source-config", type=Path, default=Path("config/v70_quarterly_bank_sources.json"))
     p.add_argument("--as-of", type=date.fromisoformat)
     p.add_argument("--assets", type=Path, default=QUARTERLY_RESEARCH_DIR)
     args = p.parse_args()
@@ -347,9 +452,12 @@ def main():
         fields = list(csv.DictReader(f).fieldnames)
     new, added, filled = apply(rows, manifest, cutoff, cal)
     live = monthly_snapshot(new, manifest, cutoff)
-    blob = json.dumps(live, ensure_ascii=False, sort_keys=True, indent=2) + "\n" if live else None
     live_path = args.assets / LIVE_QUARTERLY
     old_blob = live_path.read_text(encoding="utf-8") if live_path.is_file() else None
+    bank_payload = json.loads(args.bank_candidates.read_text(encoding="utf-8")) if args.bank_candidates else None
+    specs = json.loads(args.bank_source_config.read_text(encoding="utf-8")) if bank_payload else ()
+    live = merge_source_targets(live, bank_payload, json.loads(old_blob) if old_blob else None, cutoff, specs)
+    blob = json.dumps(live, ensure_ascii=False, sort_keys=True, indent=2) + "\n" if live else None
     if not (added or filled or blob != old_blob):
         prepared = len(manifest.get("bank_forecasts", ()))
         print(f"NO_NEW_APPROVED_INPUT | last={rows[-1][OBS]} | prepared bank quarters={prepared} | No render or publication")

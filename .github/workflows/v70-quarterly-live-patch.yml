@@ -51,6 +51,11 @@ jobs:
           actual="$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)"
           test -z "$REQUESTED_TREE" || test "$actual" = "$REQUESTED_TREE"
           python -m scripts.monthly_research.deploy_quarterly_overlay stage build/v70-quarterly-patch
+      - name: Exercise all charts in a mobile browser before publishing
+        run: |
+          python -m pip install 'playwright>=1.50,<2'
+          python -m playwright install chromium --with-deps
+          python -m scripts.monthly_research.verify_chart_viewer build/v70-quarterly-patch
       - name: Stage both patches outside the public tree
         uses: appleboy/scp-action@v1
         with:

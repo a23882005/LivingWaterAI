@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from v70_chart_viewer import add_viewer_script
 
 from v70_cap.rules import evaluate, snapshot_inputs
 
@@ -294,7 +295,7 @@ showAvailability();"""
             raise ValueError("Education rendering requires the engineering bond calculation")
         if any(text in check.locator("body").inner_text() for text in ("Rule Owner=V70", "22項計分輸入")):
             raise ValueError("Engineering header in education homepage")
-        (output / "index.html").write_text(html, encoding="utf-8")
+        (output / "index.html").write_text(add_viewer_script(html), encoding="utf-8")
         browser.close()
 
 

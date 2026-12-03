@@ -81,6 +81,17 @@ class V703ResearchChartsTests(unittest.TestCase):
         self.assertIn('position:sticky;left:8rem;z-index:20;box-sizing:border-box;width:6rem;min-width:6rem;max-width:6rem;background-color:#0f172a', rendered)
         self.assertIn("grid-cols-1 2xl:grid-cols-2", rendered)
 
+    def test_shared_chart_viewer_is_present_for_all_links_and_survives_education_repack(self):
+        import re
+        view = builder._quarterly_chart_markup('<section id="v703-research-charts"></section>')
+        self.assertEqual(view.count('class="v70-zoom-chart"'), 13)
+        self.assertEqual(view.count('id="v70-chart-zoom-script"'), 1)
+        self.assertIn('<dialog id="v70-chart-zoom"', view)
+        without_scripts = re.sub(r'<script\b[^>]*>.*?</script>', '', view, flags=re.S)
+        restored = builder.add_viewer_script(without_scripts)
+        self.assertEqual(restored, view)
+        self.assertEqual(builder.add_viewer_script(restored), restored)
+
     def test_deployment_upload_and_live_verification_cover_full_set(self):
         workflow = (ROOT / ".github" / "workflows" / "v703-site-deploy-1100.yml").read_text(encoding="utf-8")
         self.assertIn("build/site/v70-research-charts/*", workflow)

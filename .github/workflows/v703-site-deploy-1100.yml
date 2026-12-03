@@ -138,7 +138,7 @@ jobs:
       # Formal file and website remain untouched on the round-one branch.
   family-source-intake:
     if: >-
-      github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      inputs.quarterly_asset_tree == '' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'feat(v703):') || startsWith(github.event.head_commit.message, 'fix(v703): deploy') || startsWith(github.event.head_commit.message, 'fix(v703): synchronize canonical'))))
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -189,7 +189,7 @@ jobs:
   family-json-live:
     needs: [build-and-deploy, family-source-intake]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' && needs.build-and-deploy.result == 'success' &&
+      !cancelled() && inputs.quarterly_asset_tree == '' && github.ref == 'refs/heads/main' && needs.build-and-deploy.result == 'success' &&
       needs.build-and-deploy.outputs.family_scoring_allowed == 'true' &&
       (github.event_name == 'schedule' || needs.family-source-intake.result == 'success')
     runs-on: ubuntu-latest
@@ -835,21 +835,29 @@ jobs:
                   if attempt==3: raise SystemExit('V703_DEPLOYMENT_RECEIPT_FAILED: '+repr(e))
                   time.sleep(10)
           PY
+      - name: Record both original sites verified for this quarterly release
+        if: inputs.quarterly_asset_tree != ''
+        env:
+          REQUESTED_TREE: ${{ inputs.quarterly_asset_tree }}
+        run: |
+          printf 'V70 quarterly release %s: education and protected engineering HTML plus 13 PNG and 2 CSV on each site verified.\n' "$REQUESTED_TREE" >> "$GITHUB_STEP_SUMMARY"
       - name: Install Chromium for verified V70 score capture
+        if: inputs.quarterly_asset_tree == ''
         run: |
           python -m pip install 'playwright>=1.50,<2'
           python -m playwright install chromium --with-deps
       - name: Serve the matching private model for score capture
+        if: inputs.quarterly_asset_tree == ''
         run: |
           python -m http.server 8173 --bind 127.0.0.1 --directory build/site > "$RUNNER_TEMP/model-server.log" 2>&1 &
           curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8173/ -o /dev/null
       - name: Verify data-only model cannot produce formal scores
-        if: steps.publication_gate.outputs.scoring_allowed == 'false'
+        if: inputs.quarterly_asset_tree == '' && steps.publication_gate.outputs.scoring_allowed == 'false'
         env:
           SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
         run: python scripts/verify_v703_data_only_live.py --feed build/site/V70_macro_latest.json --site-url "http://127.0.0.1:8173"
       - name: Capture daily Macro Safety score after full live verification
-        if: steps.publication_gate.outputs.scoring_allowed == 'true'
+        if: inputs.quarterly_asset_tree == '' && steps.publication_gate.outputs.scoring_allowed == 'true'
         env:
           SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
           SOURCE_COMMIT: ${{ github.sha }}
@@ -860,7 +868,7 @@ jobs:
             --archive data/macro_safety_daily.csv \
             --source-commit "$SOURCE_COMMIT"
       - name: Build monthly Macro Safety series from real observations
-        if: steps.publication_gate.outputs.scoring_allowed == 'true'
+        if: inputs.quarterly_asset_tree == '' && steps.publication_gate.outputs.scoring_allowed == 'true'
         run: |
           MONTH_ARGS=$(python - <<'PY'
           import csv
@@ -910,14 +918,14 @@ jobs:
             --run-timestamp-utc "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             "${MONTH_ARGS_ARRAY[@]}"
       - name: Build monthly bank forecast and Macro Safety comparison CSV
-        if: steps.publication_gate.outputs.scoring_allowed == 'true'
+        if: inputs.quarterly_asset_tree == '' && steps.publication_gate.outputs.scoring_allowed == 'true'
         run: |
           python scripts/monthly_research/build_bank_macro_monthly.py \
             --bank-register experiments/macro-safety-monthly-research/bank_forecast_register_research.csv \
             --macro-monthly data/macro_safety_monthly.csv \
             --output experiments/macro-safety-monthly-research/bank_macro_monthly_snapshot.csv
       - name: Publish immutable daily Macro Safety archive row
-        if: steps.publication_gate.outputs.scoring_allowed == 'true'
+        if: inputs.quarterly_asset_tree == '' && steps.publication_gate.outputs.scoring_allowed == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

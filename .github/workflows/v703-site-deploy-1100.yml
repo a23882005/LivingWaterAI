@@ -3,10 +3,20 @@
 # 最後修改日期時間：2026/11/04 11:52（台灣時間）｜檔案名稱：v703-site-deploy-1100.yml｜版本：Hostinger 65002 連線逾時有限重試；保留既有 QA 與線上驗證
 # 2026/10/20 V70 正式版通知：季度共識表已凍結首兩欄；本次部署 main 最新資料快照，須通過 25/28/26/22 品質閘門與線上讀回。
 name: LivingWaterAI 11h Verified V70.3 Site Deploy
+run-name: ${{ inputs.quarterly_run != '' && format('V70 quarterly dual publish {0}', inputs.quarterly_run) || 'V70.3 verified site deploy' }}
 on:
   schedule:
     - cron: '0 3 * * *' # Daily 11:00 Asia/Taipei (UTC 03:00)
   workflow_dispatch:
+    inputs:
+      quarterly_asset_tree:
+        description: Exact approved quarterly assets Git tree from the refresh job
+        type: string
+        required: false
+      quarterly_run:
+        description: Upstream quarterly run and attempt for receipt tracking
+        type: string
+        required: false
   push:
     paths:
       - '系統工程/總經V70/教育版/V70-3-27-education-candidate.html'
@@ -234,6 +244,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Verify the requested quarterly research release
+        env:
+          REQUESTED_TREE: ${{ inputs.quarterly_asset_tree }}
+          UPSTREAM_RUN: ${{ inputs.quarterly_run }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$UPSTREAM_RUN" || -n "$REQUESTED_TREE" ]]; then
+            [[ "$REQUESTED_TREE" =~ ^[0-9a-f]{40}$ && "$UPSTREAM_RUN" =~ ^[0-9]+-[0-9]+$ ]]
+            actual="$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)"
+            test "$actual" = "$REQUESTED_TREE"
+          fi
       # MMFI fallback selects the last completed NY session, not an intraday EODData row.
       - name: Recheck real Fed evidence and refresh dated V70 inputs
         run: |
@@ -312,6 +333,12 @@ jobs:
           python scripts/build_daily_v703_site.py --batch-time "$batch_time" --html "系統工程/總經V70/V70-3-27_工程版_瀏覽統計候選版.html" --out build/engineering
           python scripts/build_daily_v703_site.py --batch-time "$batch_time" --html "系統工程/總經V70/教育版/V70-3-27-education-candidate.html" --out build/site
           cmp build/site/V70_macro_latest.json build/engineering/V70_macro_latest.json
+          diff -qr build/site/v70-research-charts build/engineering/v70-research-charts
+          if [ -n "$REQUESTED_TREE" ]; then
+            test "$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)" = "$REQUESTED_TREE"
+          fi
+        env:
+          REQUESTED_TREE: ${{ inputs.quarterly_asset_tree }}
       - name: Require formal 22 of 22 or approved CPI data-only publication
         id: publication_gate
         run: |
@@ -403,60 +430,6 @@ jobs:
           name: v70-3-27-qa-${{ github.run_id }}
           path: build/site/
           if-no-files-found: warn
-      - name: Verify engineering directory requires its dedicated login
-        env:
-          SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
-        run: |
-          set -eu
-          base="${SITE_BASE_URL:-https://www.happihelp.com}"
-          status=$(curl --silent --show-error --output /dev/null --dump-header "$RUNNER_TEMP/engineering-headers" --write-out '%{http_code}' "${base%/}/v70-engineering/index.html")
-          test "$status" = 401
-          grep -iq '^www-authenticate: Basic ' "$RUNNER_TEMP/engineering-headers"
-      - name: Build engineering-only risk panels
-        run: python scripts/v70_cap/build.py build/engineering build/engineering-cap
-      - name: Upload verified engineering files to the protected directory
-        uses: appleboy/scp-action@v1
-        with:
-          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
-          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
-          port: 65002
-          source: build/engineering-cap/index.html,build/engineering-cap/V70_macro_latest.json
-          target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/v70-engineering
-          strip_components: 2
-          overwrite: true
-      - name: Read back password-protected engineering HTML and data
-        env:
-          SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
-          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
-          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
-        run: |
-          python - <<'PY'
-          import base64, json, os, urllib.error, urllib.request
-          from pathlib import Path
-          base = (os.environ['SITE_BASE_URL'] or 'https://www.happihelp.com').rstrip('/')
-          if not base.startswith('https://'):
-              raise ValueError('Engineering login requires HTTPS')
-          class SameEndpoint(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self, *args):
-                  return None
-          opener = urllib.request.build_opener(SameEndpoint)
-          login = os.environ['ENGINEERING_USER'] + ':' + os.environ['ENGINEERING_PASSWORD']
-          token = base64.b64encode(login.encode()).decode()
-          for filename in ('index.html', 'V70_macro_latest.json'):
-              url = base + '/v70-engineering/' + filename
-              try:
-                  with opener.open(url, timeout=30):
-                      raise ValueError(filename + ' accessible without login')
-              except urllib.error.HTTPError as exc:
-                  if exc.code != 401:
-                      raise
-              request = urllib.request.Request(url, headers={'Authorization':'Basic ' + token})
-              with opener.open(request, timeout=30) as response:
-                  if response.read() != (Path('build/engineering-cap') / filename).read_bytes():
-                      raise ValueError(filename + ' differs after upload')
-          print('工程版登入後讀回一致', json.loads(Path('build/engineering-cap/V70_macro_latest.json').read_text())['asOf'])
-          PY
       - name: Render final education homepage before any site upload
         run: python scripts/build_v70_education_results.py build/engineering education/v70-education-demo.html build/education-results
       - name: Check deployment configuration
@@ -473,6 +446,70 @@ jobs:
             public_html|*/public_html|*/public_html/) ;;
             *) echo "::error::Site directory must end in public_html"; exit 1 ;;
           esac
+      - name: Verify engineering directory requires its dedicated login
+        env:
+          SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
+        run: |
+          set -eu
+          base="${SITE_BASE_URL:-https://www.happihelp.com}"
+          status=$(curl --silent --show-error --output /dev/null --dump-header "$RUNNER_TEMP/engineering-headers" --write-out '%{http_code}' "${base%/}/v70-engineering/index.html")
+          test "$status" = 401
+          grep -iq '^www-authenticate: Basic ' "$RUNNER_TEMP/engineering-headers"
+      - name: Build engineering-only risk panels
+        run: python scripts/v70_cap/build.py build/engineering build/engineering-cap
+      - name: Check and stage the same quarterly files for the protected engineering site
+        run: |
+          set -euo pipefail
+          cp -r build/engineering/v70-research-charts build/engineering-cap/
+          test "$(find build/engineering-cap/v70-research-charts -maxdepth 1 -name '*.png' | wc -l)" -eq 13
+          test "$(find build/engineering-cap/v70-research-charts -maxdepth 1 -name '*.csv' | wc -l)" -eq 2
+      - name: Upload verified engineering files to the protected directory
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          source: build/engineering-cap/index.html,build/engineering-cap/V70_macro_latest.json,build/engineering-cap/v70-research-charts/*
+          target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/v70-engineering
+          strip_components: 2
+          overwrite: true
+      - name: Read back password-protected engineering HTML and data
+        env:
+          SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import base64, json, os, urllib.error, urllib.parse, urllib.request
+          from pathlib import Path
+          base = (os.environ['SITE_BASE_URL'] or 'https://www.happihelp.com').rstrip('/')
+          if not base.startswith('https://'):
+              raise ValueError('Engineering login requires HTTPS')
+          class SameEndpoint(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+          opener = urllib.request.build_opener(SameEndpoint)
+          login = os.environ['ENGINEERING_USER'] + ':' + os.environ['ENGINEERING_PASSWORD']
+          token = base64.b64encode(login.encode()).decode()
+          build = Path('build/engineering-cap')
+          assets = sorted(p.relative_to(build).as_posix() for p in (build/'v70-research-charts').iterdir())
+          assert len(assets) == 15
+          stamp = str(os.environ['GITHUB_RUN_ID']) + '-' + os.environ['GITHUB_RUN_ATTEMPT']
+          for filename in ('index.html', 'V70_macro_latest.json', *assets):
+              url = base + '/v70-engineering/' + urllib.parse.quote(filename) + '?release=' + stamp
+              try:
+                  with opener.open(url, timeout=30):
+                      raise ValueError(filename + ' accessible without login')
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 401:
+                      raise
+              request = urllib.request.Request(url, headers={'Authorization':'Basic ' + token})
+              with opener.open(request, timeout=30) as response:
+                  if response.read() != (build / filename).read_bytes():
+                      raise ValueError(filename + ' differs after upload')
+          print('工程版登入後讀回一致', json.loads(Path('build/engineering-cap/V70_macro_latest.json').read_text())['asOf'])
+          PY
       - name: Withdraw engineering HTML from Hostinger public directory
         uses: appleboy/ssh-action@v1
         env:
@@ -672,10 +709,11 @@ jobs:
                       assert page_asset in page, 'chart image missing from homepage: '+name
                       with urllib.request.urlopen(base+'/'+page_asset+'?v='+stamp,timeout=20) as response:
                           assert response.status==200
-                          assert response.read(8)==b'\x89PNG\r\n\x1a\n', 'invalid chart PNG: '+name
+                          assert response.read() == (Path('build/site')/page_asset).read_bytes(), 'different chart PNG: '+name
                   for name in ('十二圖與共識統計_逐季資料.csv','季度偏多偏空共識統計.csv'):
                       with urllib.request.urlopen(base+'/v70-research-charts/'+urllib.parse.quote(name)+'?v='+stamp,timeout=20) as response:
-                          assert response.status==200 and len(response.read())>100
+                          assert response.status==200
+                          assert response.read() == (Path('build/site/v70-research-charts')/name).read_bytes(), 'different quarterly CSV: '+name
                   print('HOSTINGER_RESEARCH_CHARTS_LIVE_PASS',len(chart_names))
 
                   print('HOSTINGER_WALLSTREET5_LIVE_PASS',len(live['wallStreetFive']['forecasts']))

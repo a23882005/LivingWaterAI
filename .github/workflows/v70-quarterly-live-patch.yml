@@ -1,0 +1,133 @@
+name: V70 quarterly-only dual publication
+run-name: ${{ inputs.quarterly_run != '' && format('V70 quarterly dual publish {0}', inputs.quarterly_run) || 'V70 quarterly dual publish now' }}
+on:
+  workflow_dispatch:
+    inputs:
+      quarterly_asset_tree:
+        description: Exact quarterly asset tree for this release
+        type: string
+        required: true
+      quarterly_run:
+        description: Upstream quarterly refresh run and attempt
+        type: string
+        required: true
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/v70-quarterly-live-patch.yml'
+permissions:
+  contents: read
+concurrency:
+  group: lw-v703-site-deploy-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  quarterly-only:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      startsWith(github.event.head_commit.message, 'fix(v70): publish verified quarterly-only patch'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    env:
+      SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
+      RELEASE: quarterly-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check quarterly asset tree and build two scoped page patches
+        env:
+          REQUESTED_TREE: ${{ inputs.quarterly_asset_tree }}
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        run: |
+          set -euo pipefail
+          case "$LW_DIR" in public_html|*/public_html|*/public_html/) ;; *) exit 1 ;; esac
+          actual="$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)"
+          test -z "$REQUESTED_TREE" || test "$actual" = "$REQUESTED_TREE"
+          python -m scripts.monthly_research.deploy_quarterly_overlay stage build/v70-quarterly-patch
+      - name: Stage both patches outside the public tree
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          source: build/v70-quarterly-patch/*
+          target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/../v70-private/${{ env.RELEASE }}
+          strip_components: 2
+      - name: Promote exactly both quarterly sections and their charts; preserve the daily feeds
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+          RELEASE: ${{ env.RELEASE }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,RELEASE
+          script: |
+            set -eu
+            cd "$LW_DIR"
+            test "$(basename "$PWD")" = public_html
+            live="$PWD"
+            work="$(cd "../v70-private/$RELEASE" && pwd -P)"
+            files="$work/shared/v70-research-charts"
+            test "$(find "$files" -maxdepth 1 -name '*.png' | wc -l)" -eq 13
+            test "$(find "$files" -maxdepth 1 -name '*.csv' | wc -l)" -eq 2
+            umask 022
+            mkdir -p "$work/backup/education" "$work/backup/engineering"
+            for name in education engineering; do
+              front="$live"
+              [ "$name" != engineering ] || front="$live/v70-engineering"
+              test "$(sha256sum "$front/index.html" | cut -d ' ' -f 1)" = "$(cat "$work/$name/original.sha")"
+              test "$(sha256sum "$front/V70_macro_latest.json" | cut -d ' ' -f 1)" = "$(cat "$work/$name/daily-feed.sha")"
+              cp -p "$front/index.html" "$work/backup/$name/index.html"
+              if [ -d "$front/v70-research-charts" ]; then
+                cp -a "$front/v70-research-charts" "$work/backup/$name/"
+              fi
+            done
+            done_ok=false
+            restore() {
+              if [ "$done_ok" = false ]; then
+                for name in education engineering; do
+                  front="$live"
+                  [ "$name" != engineering ] || front="$live/v70-engineering"
+                  cp -pf "$work/backup/$name/index.html" "$front/index.html" || true
+                  for file in "$files"/*; do
+                    n="$(basename "$file")"
+                    if [ -f "$work/backup/$name/v70-research-charts/$n" ]; then
+                      cp -pf "$work/backup/$name/v70-research-charts/$n" "$front/v70-research-charts/$n" || true
+                    else
+                      rm -f -- "$front/v70-research-charts/$n"
+                    fi
+                  done
+                done
+              fi
+            }
+            trap restore EXIT
+            for name in education engineering; do
+              front="$live"
+              [ "$name" != engineering ] || front="$live/v70-engineering"
+              mkdir -p "$front/v70-research-charts"
+              for file in "$files"/*; do
+                n="$(basename "$file")"
+                cp "$file" "$front/v70-research-charts/.$n.$RELEASE"
+                mv -f -- "$front/v70-research-charts/.$n.$RELEASE" "$front/v70-research-charts/$n"
+              done
+              cp "$work/$name/index.html" "$front/.index.$RELEASE"
+              mv -f -- "$front/.index.$RELEASE" "$front/index.html"
+            done
+            done_ok=true
+      - name: Record both original sites verified for this quarterly release
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python -m scripts.monthly_research.deploy_quarterly_overlay verify build/v70-quarterly-patch | tee -a "$GITHUB_STEP_SUMMARY"

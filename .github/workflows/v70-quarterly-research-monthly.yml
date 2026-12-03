@@ -66,6 +66,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_refresh_v70_quarterly.py'
           python -m unittest discover -s tests -p 'test_v703_research_charts.py'
+          python -m unittest discover -s tests -p 'test_deploy_quarterly_overlay.py'
           python -m unittest discover -s tests -p 'test_collect_v70_quarterly_bank_sources.py'
           python -m unittest discover -s tests -p 'test_review_v70_quarterly_macro_inputs.py'
       - name: Collect target candidates for the fixed five institutions
@@ -116,12 +117,12 @@ jobs:
           git push origin HEAD:main
           tree="$(git rev-parse "HEAD:$ASSET_DIR")"
           upstream="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gh workflow run v703-site-deploy-1100.yml --ref main --repo "$GITHUB_REPOSITORY" \
+          gh workflow run v70-quarterly-live-patch.yml --ref main --repo "$GITHUB_REPOSITORY" \
             -f "quarterly_asset_tree=$tree" -f "quarterly_run=$upstream"
           printf '\nQuarterly asset tree: %s; automatic engineering and education release requested.\n' "$tree" >> "$GITHUB_STEP_SUMMARY"
           release_id=
           for attempt in {1..18}; do
-            release_id="$(gh run list --workflow v703-site-deploy-1100.yml --event workflow_dispatch --branch main \
+            release_id="$(gh run list --workflow v70-quarterly-live-patch.yml --event workflow_dispatch --branch main \
               --repo "$GITHUB_REPOSITORY" --limit 25 --json displayTitle,databaseId \
               --jq ".[] | select(.displayTitle == \"V70 quarterly dual publish $upstream\") | .databaseId")"
             if [[ "$release_id" =~ ^[0-9]+$ ]]; then break; fi
@@ -141,6 +142,6 @@ jobs:
             exit 1
           fi
           verified="$(gh run view "$release_id" --repo "$GITHUB_REPOSITORY" --json jobs \
-            --jq '.jobs[] | select(.name == "build-and-deploy" and .conclusion == "success") | .steps[] | select(.name == "Record both original sites verified for this quarterly release" and .conclusion == "success") | .conclusion')"
+            --jq '.jobs[] | select(.name == "quarterly-only" and .conclusion == "success") | .steps[] | select(.name == "Record both original sites verified for this quarterly release" and .conclusion == "success") | .conclusion')"
           test "$verified" = success
           printf '\nVerified quarterly research live in both original V70 versions.\n' >> "$GITHUB_STEP_SUMMARY"

@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           report="$(python -m scripts.monthly_research.refresh_v70_quarterly)"
           printf '%s\n' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
-          if git diff --quiet -- "$ASSET_DIR"; then
+          if [ -z "$(git status --porcelain --untracked-files=all -- "$ASSET_DIR")" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"

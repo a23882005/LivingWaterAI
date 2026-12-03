@@ -94,11 +94,38 @@ class RefreshTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate approved"):
             q.bank_forecasts_by_quarter([snapshot, snapshot])
 
+    def test_independent_bank_revision_and_monthly_macro_do_not_rewrite_history(self):
+        from copy import deepcopy
+        formal = json.loads(Path("data/v70_quarterly_approved_inputs.json").read_text(encoding="utf-8"))
+        opening = q.monthly_snapshot(self.rows, formal, date(2026, 12, 3))
+        self.assertEqual(len(opening["banks"]), 5)
+        self.assertEqual(opening["macro"]["kind"], "last_verified_quarter")
+        original = deepcopy(self.rows)
+        manifest = {**formal, "monthly_revisions": [{"as_of": "2027-02-01",
+            "banks": {"jpm": {**self.e, "source_date": "2027-02-01",
+                              "target": 8300, "target_date": "2027-12-31"}},
+            "macro_safe": self.obs["macro_safe"]}]}
+        early = q.monthly_snapshot(self.rows, manifest, date(2027, 1, 31))
+        self.assertEqual(early, opening)
+        live = q.monthly_snapshot(self.rows, manifest, date(2027, 2, 1))
+        self.assertEqual(live["banks"]["jpm"]["points"], "8300.000000")
+        self.assertEqual(live["banks"]["goldman"], opening["banks"]["goldman"])
+        self.assertEqual(live["macro"]["date"], "2027-02-01")
+        self.assertEqual(live["macro"]["kind"], "monthly_original_method")
+        self.assertEqual(live["macro"]["slope"], "-12.026524")
+        self.assertEqual(self.rows, original)
+        manifest["monthly_revisions"][0]["banks"]["other"] = manifest["monthly_revisions"][0]["banks"]["jpm"]
+        with self.assertRaisesRegex(ValueError, "only accept the original five"):
+            q.monthly_snapshot(self.rows, manifest, date(2027, 2, 1))
+
     def test_render_in_existing_page_format(self):
         rows, _, _ = q.apply(self.rows, self.manifest, self.cutoff, WeekdayCalendar())
         with TemporaryDirectory() as tmp:
             out = Path(tmp)
-            q.charts(rows, out)
+            manifest = json.loads(Path("data/v70_quarterly_approved_inputs.json").read_text())
+            live = q.monthly_snapshot(rows, manifest, self.cutoff)
+            (out / q.LIVE_QUARTERLY).write_text(json.dumps(live, ensure_ascii=False), encoding="utf-8")
+            q.charts(rows, out, monthly=live)
             with (q.QUARTERLY_RESEARCH_DIR / q.QUARTERLY_CONSENSUS).open(encoding="utf-8-sig", newline="") as f:
                 consensus = csv.DictReader(f).fieldnames
             q.write_table(out / q.QUARTERLY_DATA, list(rows[0]), rows)
@@ -121,6 +148,8 @@ class RefreshTests(unittest.TestCase):
                     rendered_sections[version] = rendered[first:last]
                     self.assertIn("完整逐季數值表（29 季）", rendered)
                     self.assertIn("2027-01-04", rendered)
+                    self.assertIn('id="v70-quarterly-monthly"', rendered)
+                    self.assertIn("摩根大通：8,200 點", rendered)
                     for asset in q.RESEARCH_CHARTS:
                         self.assertIn(f'v70-research-charts/{asset}', rendered)
             self.assertEqual(rendered_sections["education"], rendered_sections["engineering"])

@@ -67,6 +67,7 @@ RESEARCH_CHARTS = {
 }
 QUARTERLY_DATA = "十二圖與共識統計_逐季資料.csv"
 QUARTERLY_CONSENSUS = "季度偏多偏空共識統計.csv"
+QUARTERLY_MONTHLY_OVERLAY = "季度月更快照.json"
 
 
 def _valid_png(path):
@@ -120,6 +121,38 @@ def _quarterly_chart_markup(template, source_dir=None):
             return html.escape(value)
         return f"{number:,.2f}" if math.isfinite(number) else "NA"
 
+    overlay = ""
+    live_path = source_dir / QUARTERLY_MONTHLY_OVERLAY
+    if live_path.is_file():
+        live = json.loads(live_path.read_text(encoding="utf-8"))
+        if live.get("schema") != "v70-quarterly-monthly-overlay-v1":
+            raise ValueError("Invalid quarterly live overlay")
+        labels = {"goldman": "高盛", "jpm": "摩根大通", "morgan_stanley": "摩根士丹利",
+                  "bofa": "美銀", "ubs": "瑞銀"}
+        banks = live["banks"]
+        if not set(banks) <= set(labels):
+            raise ValueError("Unexpected institution in live overlay")
+        def escape(s):
+            return html.escape(str(s), quote=True)
+        bullets = []
+        for key, label in labels.items():
+            if key not in banks:
+                continue
+            row = banks[key]
+            if urlparse(row["source_url"]).scheme != "https":
+                raise ValueError("Live overlay source must be HTTPS")
+            pts = f'{float(row["points"]):,.0f}'
+            label_source = "路透彙整" if key == "jpm" and urlparse(row["source_url"]).hostname == "finance.yahoo.com" else "來源"
+            bullets.append(f'<li>{label}：{pts} 點（目標日 {escape(row["target_date"])}；'
+                           f'來源日期 {escape(row["source_date"])}，<a class="underline" href="{escape(row["source_url"])}">{label_source}</a>）</li>')
+        macro = live["macro"]
+        kind = "本月更新，沿原季度公式" if macro["kind"] == "monthly_original_method" else "沿用最後核實季度值，未以舊值冒充本月新值"
+        macro_line = (f'Macro-SaFe：{cell(macro["score"])} 分；季度微分 {cell(macro["slope"])} 分／季'
+                      f'（資料日 {escape(macro["date"])}；{kind}）')
+        overlay = ('<div id="v70-quarterly-monthly" class="my-4 p-4 rounded-lg border border-emerald-800">'
+                   '<h3 class="font-bold text-emerald-200">月更追蹤｜不覆寫歷史季度</h3>'
+                   f'<p>{macro_line}</p><ul class="mt-2 text-sm">{"".join(bullets)}</ul></div>')
+
     source_headings = list(rows[0])
     frozen_headings = ("季度觀察交易日", "SP500後3個月價格報酬_pct")
     omitted_headings = {"三個月目標日", "後三個月取價交易日", "報酬成熟狀態"}
@@ -164,6 +197,7 @@ def _quarterly_chart_markup(template, source_dir=None):
 <h2 id="v703-research-charts-title" class="text-xl font-bold text-emerald-200 mb-2">📈 Macro-SaFe 與五大機構季度研究圖表及數值</h2>
 <p class="text-sm leading-7 text-slate-300 mb-2">六組訊號各含原始值及季度微分，共 12 張圖；每張僅搭配同一口徑的 S&amp;P 500 後三個月實際價格報酬，另附總覽圖。機構年底目標隱含報酬與三個月實際報酬期間不同，僅供研究觀察，不代表預測命中率或投資指示。</p>
 <p class="text-xs leading-6 text-amber-200 mb-5">季度序列為研究候選資料，Macro-SaFe 歷史分數並非正式月度分數；正式月資料只保留真實驗證分數，缺值維持 NA，季度資料不插值成月資料。{maturity_note}五家機構共識家數不包含 Macro-SaFe；原始缺值及無前季值的微分不補值。</p>
+{overlay}
 <div class="grid grid-cols-1 2xl:grid-cols-2 gap-5">{''.join(figures)}{overview}</div>
 <h3 class="text-lg font-bold text-emerald-200 mt-8 mb-2">完整逐季數值表（{len(rows)} 季）</h3>
 <p class="text-xs text-slate-300 mb-2">水平滑動可檢視全部欄位。原始 CSV：<a class="underline text-cyan-200" href="v70-research-charts/{QUARTERLY_DATA}" download>下載逐季數值資料</a>；<a class="underline text-cyan-200" href="v70-research-charts/{QUARTERLY_CONSENSUS}" download>下載共識統計</a>。</p>

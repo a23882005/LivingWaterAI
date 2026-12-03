@@ -90,7 +90,7 @@ def bank_forecasts_by_quarter(snapshots):
 
 def apply(rows, manifest, cutoff, cal):
     required = {"observations", "realized_returns"}
-    if not required <= set(manifest) <= required | {"bank_forecasts"}:
+    if not required <= set(manifest) <= required | {"bank_forecasts", "monthly_revisions"}:
         raise ValueError("Unexpected approved-input schema")
     bank_snapshots = bank_forecasts_by_quarter(manifest.get("bank_forecasts", ()))
     result = [dict(r) for r in rows]
@@ -193,13 +193,87 @@ def apply(rows, manifest, cutoff, cal):
         filled += 1
     return result, added, filled
 
+LIVE_QUARTERLY = "季度月更快照.json"
+
+
+def monthly_snapshot(rows, manifest, cutoff):
+    """Publish current facts separately from immutable first-session observations."""
+    targets = {}
+    def add(bank, src, latest):
+        evidence(src, date.min, latest)
+        end = date.fromisoformat(src["target_date"])
+        if (end.month, end.day) != (12, 31):
+            raise ValueError("Monthly bank revision must name the December 31 target")
+        pts = number(src["target"], positive=True)
+        item = {"points": fmt(pts), "target_date": end.isoformat(),
+                "source_date": src["source_date"], "source_url": src["source_url"]}
+        previous = targets.get(bank)
+        if previous:
+            old_key = (previous["target_date"], previous["source_date"])
+            new_key = (item["target_date"], item["source_date"])
+            if new_key < old_key:
+                return
+            if new_key == old_key and previous["points"] != item["points"]:
+                raise ValueError("Conflicting dated target for one institution")
+        targets[bank] = item
+
+    for banks in bank_forecasts_by_quarter(manifest.get("bank_forecasts", ())).values():
+        for bank, src in banks.items():
+            if date.fromisoformat(src["source_date"]) <= cutoff:
+                add(bank, src, cutoff)
+    last = rows[-1]
+    macro = {"date": last[OBS], "score": last[MACRO], "slope": last[MACRO_DIFF],
+             "kind": "last_verified_quarter", "previous_date": rows[-2][OBS] if len(rows) > 1 else None}
+    contains_update = bool(targets)
+    seen = set()
+    for revision in sorted(manifest.get("monthly_revisions", ()), key=lambda x: x["as_of"]):
+        when = date.fromisoformat(revision["as_of"])
+        if when in seen:
+            raise ValueError("Duplicate monthly revision date; combine the affected institutions")
+        seen.add(when)
+        if when > cutoff:
+            continue
+        for bank, src in revision.get("banks", {}).items():
+            if bank not in BANKS:
+                raise ValueError("Monthly revisions only accept the original five institutions")
+            add(bank, src, when)
+            contains_update = True
+        raw = revision.get("macro_safe")
+        if raw is None or when < date.fromisoformat(macro["date"]):
+            continue
+        evidence(raw, date.min, when)
+        if raw.get("method") != score_method.METHOD:
+            raise ValueError("Do not substitute a daily composite for quarterly Macro-SaFe")
+        slots = raw["indicators"]
+        if set(slots) != set(score_method.ITEMS) or all(src is None for src in slots.values()):
+            raise ValueError("Monthly Macro-SaFe needs the original slots and dated measured inputs")
+        measured = {}
+        for k, src in slots.items():
+            if src is not None:
+                evidence(src, date.min, when)
+                measured[k] = number(src["value"])
+            else:
+                measured[k] = None
+        score = number(round(score_method.calculate(measured)[0], 12))
+        previous = next((row for row in reversed(rows)
+                         if quarter(date.fromisoformat(row[OBS])) == quarter(when) - 1), None)
+        slope = (quarterly_slope(score, value(previous[MACRO]), when, date.fromisoformat(previous[OBS]))
+                 if previous and value(previous[MACRO]) is not None else None)
+        macro = {"date": when.isoformat(), "score": fmt(score), "slope": fmt(slope),
+                 "kind": "monthly_original_method", "previous_date": previous[OBS] if previous else None}
+        contains_update = True
+    if not contains_update:
+        return None
+    return {"schema": "v70-quarterly-monthly-overlay-v1", "banks": targets, "macro": macro}
+
+
 def write_table(path, fields, rows):
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fields, extrasaction="ignore", lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
 
-def charts(rows, out):
+def charts(rows, out, monthly=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -216,6 +290,10 @@ def charts(rows, out):
     def plot(ax, keys, diff):
         for k in keys:
             ax.plot(xs, vals(field(k, diff)), marker=".", label=names[k], color=colors[k])
+        live = (monthly or {}).get("macro", {})
+        if "macro" in keys and live.get("kind") == "monthly_original_method" and live.get("slope" if diff else "score"):
+            ax.scatter([date.fromisoformat(live["date"])], [float(live["slope" if diff else "score"])],
+                       color=colors["macro"], marker="D", label="Macro-SaFe monthly review", zorder=4)
         ax.axhline(0, color="#d2d6df", lw=0.7)
         ax.set_ylabel("points / quarter" if diff else ("score" if keys == ["macro"] else "score or implied %"))
         twin = ax.twinx()
@@ -268,7 +346,11 @@ def main():
     with (args.assets / QUARTERLY_CONSENSUS).open(encoding="utf-8-sig", newline="") as f:
         fields = list(csv.DictReader(f).fieldnames)
     new, added, filled = apply(rows, manifest, cutoff, cal)
-    if not (added or filled):
+    live = monthly_snapshot(new, manifest, cutoff)
+    blob = json.dumps(live, ensure_ascii=False, sort_keys=True, indent=2) + "\n" if live else None
+    live_path = args.assets / LIVE_QUARTERLY
+    old_blob = live_path.read_text(encoding="utf-8") if live_path.is_file() else None
+    if not (added or filled or blob != old_blob):
         prepared = len(manifest.get("bank_forecasts", ()))
         print(f"NO_NEW_APPROVED_INPUT | last={rows[-1][OBS]} | prepared bank quarters={prepared} | No render or publication")
         return
@@ -277,11 +359,15 @@ def main():
         stage.mkdir()
         write_table(stage / QUARTERLY_DATA, list(rows[0]), new)
         write_table(stage / QUARTERLY_CONSENSUS, fields, new)
-        charts(new, stage)
+        charts(new, stage, monthly=live)
+        if blob:
+            (stage / LIVE_QUARTERLY).write_text(blob, encoding="utf-8")
         copy_research_charts(Path(tmp) / "checked", stage)
         _quarterly_chart_markup('<section id="v703-research-charts"></section>', stage)
         for item in stage.iterdir():
             (args.assets / item.name).write_bytes(item.read_bytes())
+        if not blob and old_blob:
+            live_path.unlink()
     print(f"UPDATED | latest={new[-1][OBS]} | rows added={added} | new realized returns={filled} | PNG=13")
 
 if __name__ == "__main__":

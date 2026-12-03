@@ -155,9 +155,8 @@
   },
   "target_refresh_results": {
     "m15": {
-      "status": "VERIFIED",
-      "observation_month": "2026-10",
-      "next_release_at_utc": "2026-12-03T15:00:00Z"
+      "status": "RETAINED_UNVERIFIED",
+      "error": "ValueError: observation not yet released or next release already reached"
     },
     "m18": {
       "status": "RETAINED_UNVERIFIED",

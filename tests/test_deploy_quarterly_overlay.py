@@ -13,6 +13,25 @@ class QuarterlyReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside"):
             d.preserve_other_sections(page, page.replace("before", "outside"))
 
+    def test_latest_year_is_first_and_dated_archive_is_unchanged(self):
+        import json
+        old = ('<section id="v703-research-charts">quarter</section>'
+               '<div id="v703-wallstreet-asof">統一比較 2026 年底目標</div><table><tbody id="v703-wallstreet-rows">'
+               '<tr><td>摩根大通</td><td>8,000</td></tr></tbody></table>')
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            source = {"schema": "v70-quarterly-monthly-overlay-v1", "banks": {"jpm": {
+                "target_date": "2027-12-31", "source_url": "https://finance.yahoo.com/source",
+                "source_date": "2026-12-02", "points": "8200"
+            }}}
+            (directory/d.QUARTERLY_MONTHLY_OVERLAY).write_text(json.dumps(source))
+            page = d.show_latest_wallstreet_forecasts(old, directory)
+            self.assertLess(page.index("8,200"), page.index("8,000"))
+            self.assertIn("2026 年底預測｜歷史對照", page)
+            self.assertIn("2026-12-02", page)
+            self.assertEqual(d.show_latest_wallstreet_forecasts(page, directory), page)
+            d.preserve_other_sections(old, page)
+
     def test_readback_checks_both_and_never_changes_daily_feeds(self):
         with TemporaryDirectory() as tmp:
             out = Path(tmp)

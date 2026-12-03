@@ -205,6 +205,65 @@ def _quarterly_chart_markup(template, source_dir=None):
     return template[:section_start] + section + template[section_end + len("</section>"):]
 
 
+def show_latest_wallstreet_forecasts(page, source_dir=None):
+    """Place the latest like-for-like targets above the unchanged archive table."""
+    src = Path(source_dir) if source_dir else QUARTERLY_RESEARCH_DIR
+    overlay = src / QUARTERLY_MONTHLY_OVERLAY
+    if not overlay.is_file():
+        return page
+    live = json.loads(overlay.read_text(encoding="utf-8"))
+    if live.get("schema") != "v70-quarterly-monthly-overlay-v1":
+        raise ValueError("Invalid Wall Street forecast source")
+    banks = live["banks"]
+    labels = {"goldman": "高盛", "jpm": "摩根大通", "morgan_stanley": "摩根士丹利",
+              "bofa": "美國銀行", "ubs": "瑞銀財管"}
+    if not banks or not set(banks) <= set(labels):
+        return page
+    year = max(dt.date.fromisoformat(row["target_date"]).year for row in banks.values())
+    cells = []
+    for key, label in labels.items():
+        row = banks.get(key)
+        if not row or dt.date.fromisoformat(row["target_date"]) != dt.date(year, 12, 31):
+            cells.append(f'<tr><th scope="row" class="p-2 text-left">{label}</th>'
+                         '<td colspan="2" class="p-2">本年正式點位待核</td></tr>')
+            continue
+        points = float(row["points"])
+        if not math.isfinite(points) or points <= 0:
+            raise ValueError("Invalid Wall Street target")
+        date = dt.date.fromisoformat(row["source_date"]).isoformat()
+        source = urlparse(row["source_url"])
+        if source.scheme != "https" or not source.hostname or source.username or source.password:
+            raise ValueError("Invalid Wall Street source URL")
+        source_label = "路透彙整" if key == "jpm" and source.hostname == "finance.yahoo.com" else "來源"
+        link = html.escape(row["source_url"], quote=True)
+        cells.append(f'<tr class="border-b border-slate-600"><th scope="row" class="p-2 text-left">{label}</th>'
+                     f'<td class="p-2 text-right tabular-nums whitespace-nowrap">{points:,.0f}</td>'
+                     f'<td class="p-2"><time datetime="{date}">{date}</time> '
+                     f'<a class="underline" href="{link}" rel="noopener noreferrer">{source_label}</a></td></tr>')
+    old_asof = re.search(r'<div id="v703-wallstreet-asof"[^>]*>(.*?)</div>', page, re.S)
+    old_year = re.search(r"統一比較\s*(\d{4})\s*年底", old_asof.group(1)) if old_asof else None
+    archive_label = f"{old_year.group(1)} 年底預測" if old_year else "先前預測"
+    section = (f'<section id="v703-wallstreet-latest" class="my-3 text-sm" aria-label="{year} 年底標普 500 目標">'
+               f'<h4 class="font-bold text-cyan-200">{year} 年底｜最新五家預測</h4>'
+               '<p class="text-xs text-slate-300">標普 500 指數點位。日期為各家採用的來源日期。</p>'
+               '<table class="w-full text-left"><thead><tr><th class="p-2">機構</th>'
+               '<th class="p-2 text-right">目標點位</th><th class="p-2">來源日期</th></tr></thead>'
+               f'<tbody>{"".join(cells)}</tbody></table>'
+               f'<h4 class="font-bold text-slate-300 mt-5 mb-1">{archive_label}｜歷史對照</h4></section>')
+    marker = '<section id="v703-wallstreet-latest"'
+    start = page.find(marker)
+    if start >= 0:
+        end = page.index("</section>", start) + len("</section>")
+        if page.find(marker, end) >= 0:
+            raise ValueError("Duplicate latest forecast section")
+        return page[:start] + section + page[end:]
+    old = '<div id="v703-wallstreet-asof"'
+    at = page.find(old)
+    if at < 0:
+        raise ValueError("Wall Street archive anchor missing")
+    return page[:at] + section + page[at:]
+
+
 def _read(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -779,7 +838,7 @@ def build(macro_path, supplement_path, html_path, dest, batch_time=None):
     out = Path(dest)
     out.mkdir(parents=True, exist_ok=True)
     copy_research_charts(out)
-    updated_html = _quarterly_chart_markup(updated_html)
+    updated_html = show_latest_wallstreet_forecasts(_quarterly_chart_markup(updated_html))
     rolling_history = history_payload()
     updated_html = embed_history(updated_html, rolling_history)
     (out / "V70_macro_latest.json").write_text(json.dumps(feed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

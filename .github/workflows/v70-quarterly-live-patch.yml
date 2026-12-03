@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/v70-quarterly-live-patch.yml'
+      - 'scripts/monthly_research/deploy_quarterly_overlay.py'
 permissions:
   contents: read
 concurrency:

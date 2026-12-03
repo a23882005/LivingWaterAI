@@ -11,7 +11,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from scripts.build_daily_v703_site import (
     QUARTERLY_MONTHLY_OVERLAY, RESEARCH_CHARTS, QUARTERLY_CONSENSUS, QUARTERLY_DATA,
-    QUARTERLY_RESEARCH_DIR, _quarterly_chart_markup, copy_research_charts,
+    QUARTERLY_RESEARCH_DIR, _quarterly_chart_markup, copy_research_charts, show_latest_wallstreet_forecasts,
 )
 
 ROOTS = {"education": "", "engineering": "/v70-engineering"}
@@ -51,6 +51,11 @@ def pull(root, path, protected=False, denied=False):
 def preserve_other_sections(original, replacement):
     marker = '<section id="v703-research-charts"'
     def split(page):
+        wall = '<section id="v703-wallstreet-latest"'
+        if wall in page:
+            start = page.index(wall)
+            end = page.index("</section>", start) + len("</section>")
+            page = page[:start] + page[end:]
         start = page.index(marker)
         end = page.index("</section>", start) + len("</section>")
         return page[:start], page[end:]
@@ -70,9 +75,10 @@ def stage(out):
         original = pull(prefix, "index.html", protected)
         feed = pull(prefix, "V70_macro_latest.json", protected)
         page = original.decode("utf-8")
-        replacement = _quarterly_chart_markup(page, QUARTERLY_RESEARCH_DIR)
+        replacement = show_latest_wallstreet_forecasts(_quarterly_chart_markup(page, QUARTERLY_RESEARCH_DIR),
+                                                     QUARTERLY_RESEARCH_DIR)
         preserve_other_sections(page, replacement)
-        if 'id="v70-quarterly-monthly"' not in replacement:
+        if not all(marker in replacement for marker in ('id="v70-quarterly-monthly"', 'id="v703-wallstreet-latest"')):
             raise ValueError(f"No monthly overlay in {name}")
         site = out / name
         site.mkdir(parents=True, exist_ok=True)

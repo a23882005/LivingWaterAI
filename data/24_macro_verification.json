@@ -1,6 +1,6 @@
 {
   "schema": "V70.2/24-macro-research-v1",
-  "generated_at": "2026-12-04T04:43:14.145987+08:00",
+  "generated_at": "2026-12-04T05:18:51.773106+08:00",
   "note": "僅供研究與人工審核，非V70_live自動更新payload；未驗證項目不得進入風控計算",
   "summary": {
     "OK": 14,
@@ -56,9 +56,9 @@
     "m08": {
       "id": "m08",
       "label": "10Y 實質殖利率",
-      "value": 2.88,
+      "value": 2.91,
       "unit": "%",
-      "observation_date": "2026-12-01",
+      "observation_date": "2026-12-02",
       "source_url": "https://api.stlouisfed.org/fred/series/observations",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列",
       "status": "OK",
@@ -140,7 +140,7 @@
     "m09": {
       "id": "m09",
       "label": "DXY",
-      "value": 105.07,
+      "value": 105.059998,
       "unit": "",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/DX-Y.NYB/",
@@ -152,7 +152,7 @@
     "m10": {
       "id": "m10",
       "label": "WTI",
-      "value": 84.199997,
+      "value": 84.220001,
       "unit": "USD/bbl",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/CL=F/",
@@ -164,7 +164,7 @@
     "m12": {
       "id": "m12",
       "label": "MOVE",
-      "value": 91.710098,
+      "value": 92.7463,
       "unit": "",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/%5EMOVE/",
@@ -284,7 +284,7 @@
     "s04": {
       "id": "s04",
       "label": "CNN Fear & Greed",
-      "value": 46.971429,
+      "value": 47.2,
       "unit": "",
       "observation_date": "2026-12-03",
       "source_url": "https://production.dataviz.cnn.io/index/fearandgreed/graphdata",

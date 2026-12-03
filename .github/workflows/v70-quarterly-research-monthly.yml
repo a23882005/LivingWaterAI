@@ -7,6 +7,9 @@ on:
     paths:
       - '.github/workflows/v70-quarterly-research-monthly.yml'
       - 'scripts/monthly_research/refresh_v70_quarterly.py'
+      - 'scripts/monthly_research/collect_v70_quarterly_bank_sources.py'
+      - 'config/v70_quarterly_bank_sources.json'
+      - 'tests/test_collect_v70_quarterly_bank_sources.py'
       - 'tests/test_refresh_v70_quarterly.py'
   workflow_dispatch:
     inputs:
@@ -35,9 +38,22 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install calendar and render tools
-        run: python -m pip install 'exchange-calendars>=4.5,<5' 'matplotlib>=3.9,<4'
+        run: python -m pip install 'exchange-calendars>=4.5,<5' 'matplotlib>=3.9,<4' 'beautifulsoup4>=4.12,<5' 'pypdf>=5,<7'
       - name: Run quarterly regression tests
-        run: python -m unittest discover -s tests -p 'test_refresh_v70_quarterly.py'
+        run: |
+          python -m unittest discover -s tests -p 'test_refresh_v70_quarterly.py'
+          python -m unittest discover -s tests -p 'test_collect_v70_quarterly_bank_sources.py'
+      - name: Collect first-party bank target candidates for review
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.monthly_research.collect_v70_quarterly_bank_sources --output build/v70-quarterly-source-review/bank-candidates.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Retain review-only source results
+        uses: actions/upload-artifact@v4
+        with:
+          name: v70-quarterly-source-review
+          path: build/v70-quarterly-source-review/bank-candidates.json
+          retention-days: 45
       - name: Validate sources, compute deltas and rebuild changed charts
         id: refresh
         shell: bash

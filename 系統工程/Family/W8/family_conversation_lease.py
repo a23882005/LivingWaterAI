@@ -1,1 +1,192 @@
-IiIiRmFtaWx5IGNvbnZlcnNhdGlvbiByZWdpc3RyYXRpb24uIFByaXZhdGUgcmVzb3VyY2UgYWNjZXNzIHN0YXlzIHdpdGggaXRzIHByb3ZpZGVyLiIiIgoKZnJvbSBiYXNlNjQgaW1wb3J0IGI2NGRlY29kZQpmcm9tIGJpbmFzY2lpIGltcG9ydCBFcnJvciBhcyBCYXNlNjRFcnJvcgpmcm9tIGRhdGFjbGFzc2VzIGltcG9ydCBkYXRhY2xhc3MsIHJlcGxhY2UKZnJvbSBkYXRldGltZSBpbXBvcnQgdGltZWRlbHRhLCB0aW1lem9uZQppbXBvcnQgcmUKZnJvbSB1cmxsaWIucGFyc2UgaW1wb3J0IHVucXVvdGUsIHVybHNwbGl0CgoKUkVMRUFTRSA9ICJSNS41LjEiClJFQ0VJUFRfSEVBREVSID0gIueZu+WFpeaIkOWKn++9nOacrOasoeeZu+WFpee3qOiZn++8miIKVjcwX1VSTCA9ICJodHRwczovL3d3dy5oYXBwaWhlbHAuY29tL3Y3MC1lbmdpbmVlcmluZy9pbmRleC5odG1sIgpMT0dJTl9SRVBPU0lUT1JZID0gImEyMzg4MjAwNS9saXZpbmd3YXRlcmFpLWZhbWlseS1sb2dpbi1wdWJsaWMiCkhPVVNFSE9MRFMgPSBmcm96ZW5zZXQoeyJBcnRodXIiLCAiSm9zZXBoIiwgIk1PVSIsICJMaWxpYW4ifSkKX1RBSVBFSSA9IHRpbWV6b25lKHRpbWVkZWx0YShob3Vycz04KSkKX1NUQVRVU0VTID0gZnJvemVuc2V0KHsi55m75YWlIiwgIueZu+WHuiIsICLmnKrllZ/nlKgiLCAi6YC+5pmCIn0pCgoKZGVmIF9rZXlfcGF0dGVybihob3VzZWhvbGQpOgogICAgaWYgaG91c2Vob2xkIG5vdCBpbiBIT1VTRUhPTERTOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIueZu+WFpeaItuWIpeS4jeespiIpCiAgICByZXR1cm4gciJBcnRodXJbMC05XXsxNH0iIGlmIGhvdXNlaG9sZCA9PSAiQXJ0aHVyIiBlbHNlIHIiWzAtOV17MTR9IgoKCmRlZiByZWNlaXB0X2tleShob3VzZWhvbGQsIG9yaWdpbmFsX3JlY2VpcHQpOgogICAgIiIiUGFyc2UgdGhlIGNhbm9uaWNhbCBmaXJzdCB0d28gbGluZXMgb2YgYW4gb3JpZ2luYWwgYXNzaXN0YW50IHJlY2VpcHQuIiIiCiAgICBsaW5lcyA9IG9yaWdpbmFsX3JlY2VpcHQuc3BsaXRsaW5lcygpIGlmIGlzaW5zdGFuY2Uob3JpZ2luYWxfcmVjZWlwdCwgc3RyKSBlbHNlIFtdCiAgICBpZiBsZW4obGluZXMpIDwgMiBvciBsaW5lc1swXS5yc3RyaXAoKSAhPSBSRUNFSVBUX0hFQURFUjoKICAgICAgICByZXR1cm4gTm9uZQogICAgcmV0dXJuIGxpbmVzWzFdIGlmIHJlLmZ1bGxtYXRjaChfa2V5X3BhdHRlcm4oaG91c2Vob2xkKSwgbGluZXNbMV0pIGVsc2UgTm9uZQoKCmRlZiBmaW5kX3JlY2VpcHQoaG91c2Vob2xkLCBwcmlvcl90dXJucyk6CiAgICAiIiJVc2UgdHJ1c3RlZCB0dXJucyBpbiB0aGlzIGNvbnZlcnNhdGlvbiB1cCB0byB0aGUgcGVuZGluZyBzZWxlY3Rpb24uCgogICAgVGhlIGhvc3Qgc3VwcGxpZXMgbWVzc2FnZSByb2xlcyBhbmQgc2VsZWN0cyBnZW51aW5lIHJlZ2lzdHJhdGlvbiByZWNlaXB0cy4KICAgIFBhc3RlZCB0cmFuc2NyaXB0cyBhbmQgdGV4dCBxdW90ZWQgaW4gYSBtZXNzYWdlIGFyZSBuZXZlciBob3N0IHR1cm5zLgogICAgIiIiCiAgICBmb3IgdHVybiBpbiByZXZlcnNlZChwcmlvcl90dXJucyk6CiAgICAgICAgaWYgdHVyblsicm9sZSJdICE9ICJhc3Npc3RhbnQiOgogICAgICAgICAgICBjb250aW51ZQogICAgICAgIGNvbnRlbnQgPSB0dXJuLmdldCgiY29udGVudCIpCiAgICAgICAgaWYgcmVjZWlwdF9rZXkoaG91c2Vob2xkLCBjb250ZW50KToKICAgICAgICAgICAgcmV0dXJuIGNvbnRlbnQKICAgIHJldHVybiBOb25lCgoKQGRhdGFjbGFzcyhmcm96ZW49VHJ1ZSkKY2xhc3MgTG9naW5SZWNvcmQ6CiAgICBrZXk6IHN0cgogICAgc3RhdHVzOiBzdHIKICAgIGxlZ2FjeV9tZXRhZGF0YTogdHVwbGVbc3RyLCAuLi5dID0gKCkKCiAgICBAY2xhc3NtZXRob2QKICAgIGRlZiBwYXJzZShjbHMsIGhvdXNlaG9sZCwgbWFya2Rvd24pOgogICAgICAgIGxpbmVzID0gbWFya2Rvd24ucmVtb3ZlcHJlZml4KCJcdWZlZmYiKS5zcGxpdGxpbmVzKCkKICAgICAgICBpZiBsZW4obGluZXMpIG5vdCBpbiAoMiwgNCkgb3Igbm90IGxpbmVzWzBdLnN0YXJ0c3dpdGgoIktleSAiKToKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiR2l0SHViIOeZu+WFpeaqlOeahCBLZXnvvI9TdGF0dXMg5qC85byP5LiN56ymIikKICAgICAgICBpZiBub3QgbGluZXNbLTFdLnN0YXJ0c3dpdGgoIlN0YXR1cyAiKToKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiR2l0SHViIOeZu+WFpeaqlOe8uuWwkSBTdGF0dXMiKQogICAgICAgIGlmIGxlbihsaW5lcykgPT0gNCBhbmQgbm90ICgKICAgICAgICAgICAgbGluZXNbMV0uc3RhcnRzd2l0aCgi6LW35aeL5pmC6ZaTICIpIGFuZCBsaW5lc1syXS5zdGFydHN3aXRoKCLntZDmnZ/mmYLplpMgIikKICAgICAgICApOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJHaXRIdWIg55m75YWl5qqU55qE5qyE5L2N5qC85byP5LiN56ymIikKICAgICAgICBrZXkgPSBsaW5lc1swXS5yZW1vdmVwcmVmaXgoIktleSAiKQogICAgICAgIHN0YXR1cyA9IGxpbmVzWy0xXS5yZW1vdmVwcmVmaXgoIlN0YXR1cyAiKQogICAgICAgIGlmIHN0YXR1cyBub3QgaW4gX1NUQVRVU0VTOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJHaXRIdWIg55m75YWl5qqU55qEIFN0YXR1cyDkuI3nrKYiKQogICAgICAgIGlmIG5vdCAoc3RhdHVzID09ICLmnKrllZ/nlKgiIGFuZCBub3Qga2V5KSBhbmQgbm90IHJlLmZ1bGxtYXRjaChfa2V5X3BhdHRlcm4oaG91c2Vob2xkKSwga2V5KToKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiR2l0SHViIOeZu+WFpeaqlOeahCBLZXkg5qC85byP5LiN56ymIikKICAgICAgICByZXR1cm4gY2xzKGtleSwgc3RhdHVzLCB0dXBsZShsaW5lc1sxOi0xXSkpCgogICAgZGVmIG1hcmtkb3duKHNlbGYpOgogICAgICAgIHJldHVybiAiXG4iLmpvaW4oKGYiS2V5IHtzZWxmLmtleX0iLCAqc2VsZi5sZWdhY3lfbWV0YWRhdGEsIGYiU3RhdHVzIHtzZWxmLnN0YXR1c30iLCAiIikpCgoKQGRhdGFjbGFzcyhmcm96ZW49VHJ1ZSkKY2xhc3MgU25hcHNob3Q6CiAgICBob3VzZWhvbGQ6IHN0cgogICAgdmVyc2lvbjogc3RyCiAgICByZWNvcmQ6IExvZ2luUmVjb3JkCgoKZGVmIHJlYWRfbG9naW5fc25hcHNob3QoaG91c2Vob2xkLCBwYXlsb2FkKToKICAgICIiIkRlY29kZSB0aGUgcmVzcG9uc2UgdG8gdGhlIG9uZSByZWFkIG9mIHRoZSBob3VzZWhvbGQncyBHaXRIdWIgZmlsZS4iIiIKICAgIF9rZXlfcGF0dGVybihob3VzZWhvbGQpCiAgICBpZiBub3QgaXNpbnN0YW5jZShwYXlsb2FkLCBkaWN0KSBvciBwYXlsb2FkLmdldCgiaXNFcnJvciIpOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkdpdEh1YiDnmbvlhaXmqpTmnKroroDlj5bmiJDlip8iKQogICAgcmVzdWx0ID0gcGF5bG9hZC5nZXQoInN0cnVjdHVyZWRDb250ZW50IiwgcGF5bG9hZCkKICAgIGlmIG5vdCBpc2luc3RhbmNlKHJlc3VsdCwgZGljdCk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiR2l0SHViIOeZu+WFpeaqlOacquiugOWPluaIkOWKnyIpCiAgICBzb3VyY2UgPSByZXN1bHQuZ2V0KCJkaXNwbGF5X3VybCIpIG9yIHJlc3VsdC5nZXQoImh0bWxfdXJsIikKICAgIGlmIHNvdXJjZToKICAgICAgICB1cmwgPSB1cmxzcGxpdChzb3VyY2UpCiAgICAgICAgcGF0aCA9IHVucXVvdGUodXJsLnBhdGgpCiAgICAgICAgaWYgKHVybC5zY2hlbWUsIHVybC5ob3N0bmFtZSkgIT0gKCJodHRwcyIsICJnaXRodWIuY29tIikgb3Igbm90ICgKICAgICAgICAgICAgcGF0aC5zdGFydHN3aXRoKGYiL3tMT0dJTl9SRVBPU0lUT1JZfS9ibG9iLyIpCiAgICAgICAgICAgIGFuZCBwYXRoLmVuZHN3aXRoKGYiL2xvZ2luL3tob3VzZWhvbGR955m75YWl5qqULm1kIikKICAgICAgICApOgogICAgICAgICAgICByYWlzZSBQZXJtaXNzaW9uRXJyb3IoIkdpdEh1YiDnmbvlhaXmqpTnmoTmiLbliKXmiJbkvobmupDkuI3nrKYiKQogICAgdmVyc2lvbiwgZW5jb2RpbmcsIG1hcmtkb3duID0gcmVzdWx0LmdldCgic2hhIiksIHJlc3VsdC5nZXQoImVuY29kaW5nIiksIHJlc3VsdC5nZXQoImNvbnRlbnQiKQogICAgaWYgbm90IGlzaW5zdGFuY2UodmVyc2lvbiwgc3RyKSBvciBub3QgdmVyc2lvbiBvciBub3QgaXNpbnN0YW5jZShtYXJrZG93biwgc3RyKToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJHaXRIdWIg55m75YWl5qqU5pyq6K6A5Y+W5oiQ5YqfIikKICAgIGlmIGVuY29kaW5nID09ICJiYXNlNjQiOgogICAgICAgIHRyeToKICAgICAgICAgICAgbWFya2Rvd24gPSBiNjRkZWNvZGUoIiIuam9pbihtYXJrZG93bi5zcGxpdCgpKSwgdmFsaWRhdGU9VHJ1ZSkuZGVjb2RlKCJ1dGYtOCIpCiAgICAgICAgZXhjZXB0IChCYXNlNjRFcnJvciwgVW5pY29kZUVycm9yLCBWYWx1ZUVycm9yKToKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiR2l0SHViIOeZu+WFpeaqlOWFp+WuueeEoeazleiugOWPliIpIGZyb20gTm9uZQogICAgZWxpZiBlbmNvZGluZyAhPSAidXRmLTgiOgogICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkdpdEh1YiDnmbvlhaXmqpTnt6jnorzkuI3nrKYiKQogICAgcmV0dXJuIFNuYXBzaG90KGhvdXNlaG9sZCwgdmVyc2lvbiwgTG9naW5SZWNvcmQucGFyc2UoaG91c2Vob2xkLCBtYXJrZG93bikpCgoKQGRhdGFjbGFzcyhmcm96ZW49VHJ1ZSkKY2xhc3MgTG9naW5DaGFuZ2U6CiAgICBob3VzZWhvbGQ6IHN0cgogICAgdmVyc2lvbjogc3RyCiAgICByZWNvcmQ6IExvZ2luUmVjb3JkCgogICAgZGVmIG1hcmtkb3duKHNlbGYpOgogICAgICAgIHJldHVybiBzZWxmLnJlY29yZC5tYXJrZG93bigpCgogICAgZGVmIHZlcmlmeShzZWxmLCByZWFkYmFjayk6CiAgICAgICAgYWN0dWFsID0gcmVhZF9sb2dpbl9zbmFwc2hvdChzZWxmLmhvdXNlaG9sZCwgcmVhZGJhY2spCiAgICAgICAgaWYgYWN0dWFsLnJlY29yZCAhPSBzZWxmLnJlY29yZDoKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiR2l0SHViIOeZu+iomOWvq+WFpeiIh+iugOWbnuS4jeS4gOiHtCIpCiAgICAgICAgcmV0dXJuIGFjdHVhbC5yZWNvcmQKCgpkZWYgcHJvbXB0X3RvX2xvZ2luKHNuYXBzaG90KToKICAgIGlmIHNuYXBzaG90LnJlY29yZC5zdGF0dXMgPT0gIueZu+WFpSI6CiAgICAgICAgcmV0dXJuICLlt7LmnInlsI3oqbHnmbvlhaXjgILopoHmiornmbvlhaXliIfmj5vliLDpgJnlgIvlsI3oqbHll47vvJ8iCiAgICByZXR1cm4gIuimgeWcqOmAmeWAi+WwjeipseeZu+WFpeWXju+8nyIKCgpkZWYgcHJlcGFyZV9sb2dpbihwcm9tcHRlZCwgY3VycmVudCwgKiwgY29uZmlybWVkLCBub3cpOgogICAgIiIiUHJlcGFyZSBhIG5ldyByZWdpc3RyYXRpb24gYWZ0ZXIgZXhwbGljaXQgY29uZmlybWF0aW9uIGluIHRoaXMgY29udmVyc2F0aW9uLiIiIgogICAgaWYgY29uZmlybWVkIGlzIG5vdCBUcnVlOgogICAgICAgIHJldHVybiBOb25lCiAgICBpZiBwcm9tcHRlZCAhPSBjdXJyZW50OgogICAgICAgIHJhaXNlIFBlcm1pc3Npb25FcnJvcigiR2l0SHViIOeZu+WFpeeZu+iomOWcqOeiuuiqjeacn+mWk+W3suiuiuabtCIpCiAgICBpZiBub3cudXRjb2Zmc2V0KCkgaXMgTm9uZToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCLmlrDnmbvlhaXnt6jomZ/nmoTmmYLplpPpoIjlkKvmmYLljYAiKQogICAgbW9tZW50ID0gbm93LmFzdGltZXpvbmUoX1RBSVBFSSkKICAgIHByZWZpeCA9ICJBcnRodXIiIGlmIGN1cnJlbnQuaG91c2Vob2xkID09ICJBcnRodXIiIGVsc2UgIiIKICAgIGtleSA9IHByZWZpeCArIG1vbWVudC5zdHJmdGltZSgiJVklbSVkJUglTSVTIikKICAgIGlmIGtleSA9PSBjdXJyZW50LnJlY29yZC5rZXk6CiAgICAgICAga2V5ID0gcHJlZml4ICsgKG1vbWVudCArIHRpbWVkZWx0YShzZWNvbmRzPTEpKS5zdHJmdGltZSgiJVklbSVkJUglTSVTIikKICAgIHJldHVybiBMb2dpbkNoYW5nZShjdXJyZW50LmhvdXNlaG9sZCwgY3VycmVudC52ZXJzaW9uLCBMb2dpblJlY29yZChrZXksICLnmbvlhaUiKSkKCgpkZWYgY29tcGxldGVfbG9naW4oY2hhbmdlLCByZWFkYmFjayk6CiAgICByZWNvcmQgPSBjaGFuZ2UudmVyaWZ5KHJlYWRiYWNrKQogICAgaWYgcmVjb3JkLnN0YXR1cyAhPSAi55m75YWlIjoKICAgICAgICByYWlzZSBQZXJtaXNzaW9uRXJyb3IoIkdpdEh1YiDnmbvoqJjni4DmhYvkuI3mmK/nmbvlhaUiKQogICAgcmV0dXJuIGYie1JFQ0VJUFRfSEVBREVSfVxue3JlY29yZC5rZXl9IgoKCmRlZiBjaGVja19tZW51X2xvZ2luKGhvdXNlaG9sZCwgbGF0ZXN0X3JlY2VpcHQsIGdpdGh1Yl9sb2dpbiwgKiwgbG9nb3V0PUZhbHNlLCBub3c9Tm9uZSk6CiAgICAiIiJDaGVjayB0aGUgc3VwcGxpZWQgZ2VudWluZSByZWNlaXB0IGFuZCBjb25uZWN0b3IgcmVzdWx0IHdpdGhvdXQgZG9pbmcgSS9PLiIiIgogICAga2V5ID0gcmVjZWlwdF9rZXkoaG91c2Vob2xkLCBsYXRlc3RfcmVjZWlwdCkKICAgIGlmIGtleSBpcyBOb25lOgogICAgICAgIHJhaXNlIFBlcm1pc3Npb25FcnJvcigi5pys5bCN6Kmx5om+5LiN5Yiw5Y6f55m75YWl5oiQ5Yqf5Zue5Lu2IikKICAgIHNuYXBzaG90ID0gcmVhZF9sb2dpbl9zbmFwc2hvdChob3VzZWhvbGQsIGdpdGh1Yl9sb2dpbikKICAgIGlmIHNuYXBzaG90LnJlY29yZC5rZXkgIT0ga2V5OgogICAgICAgIHJhaXNlIFBlcm1pc3Npb25FcnJvcigi5pys5bCN6Kmx55m75YWl57eo6Jmf6IiHIEdpdEh1YiDnmbvoqJjkuI3nrKYiKQogICAgaWYgc25hcHNob3QucmVjb3JkLnN0YXR1cyAhPSAi55m75YWlIjoKICAgICAgICByYWlzZSBQZXJtaXNzaW9uRXJyb3IoZiJHaXRIdWIg55m76KiY54uA5oWL54K644CMe3NuYXBzaG90LnJlY29yZC5zdGF0dXN944CNIikKICAgIGlmIGxvZ291dDoKICAgICAgICByZXR1cm4gTG9naW5DaGFuZ2UoaG91c2Vob2xkLCBzbmFwc2hvdC52ZXJzaW9uLCByZXBsYWNlKHNuYXBzaG90LnJlY29yZCwgc3RhdHVzPSLnmbvlh7oiKSkKICAgIHJldHVybiBOb25lCgoKQGRhdGFjbGFzcyhmcm96ZW49VHJ1ZSkKY2xhc3MgVmVyaWZpZWRXb3JrOgogICAgIiIiUmVjZWlwdCBmb3IgdGhlIGN1cnJlbnQgd29yayBvbmx5LiBUaGUgaG9zdCBtdXN0IHN0YXJ0IGEgZnJlc2ggY2hlY2sgZm9yIGEgbmV3IHNlbGVjdGlvbi4iIiIKCiAgICBob3VzZWhvbGQ6IHN0cgogICAgbnVtYmVyOiBpbnQKCgpkZWYgdmVyaWZ5X25ld193b3JrKGhvdXNlaG9sZCwgbnVtYmVyLCBsYXRlc3RfcmVjZWlwdCwgZ2l0aHViX2xvZ2luKToKICAgIGlmIHR5cGUobnVtYmVyKSBpcyBub3QgaW50IG9yIG5vdCAxIDw9IG51bWJlciA8PSAxNDoKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCLljp/pgbjomZ/otoXlh7ogMDHigJMxNCIpCiAgICBjaGVja19tZW51X2xvZ2luKGhvdXNlaG9sZCwgbGF0ZXN0X3JlY2VpcHQsIGdpdGh1Yl9sb2dpbikKICAgIHJldHVybiBWZXJpZmllZFdvcmsoaG91c2Vob2xkLCBudW1iZXIpCgoKZGVmIHJ1bl9tZW51MDcoaG91c2Vob2xkLCBsYXRlc3RfcmVjZWlwdCwgZ2l0aHViX2xvZ2luKToKICAgIHZlcmlmeV9uZXdfd29yayhob3VzZWhvbGQsIDcsIGxhdGVzdF9yZWNlaXB0LCBnaXRodWJfbG9naW4pCiAgICByZXR1cm4gVjcwX1VSTAo=
+"""Family conversation registration. Private resource access stays with its provider."""
+
+from base64 import b64decode
+from binascii import Error as Base64Error
+from dataclasses import dataclass, replace
+from datetime import timedelta, timezone
+import re
+from urllib.parse import unquote, urlsplit
+
+
+RELEASE = "R5.5.1"
+RECEIPT_HEADER = "登入成功｜本次登入編號："
+V70_URL = "https://www.happihelp.com/v70-engineering/index.html"
+LOGIN_REPOSITORY = "a23882005/livingwaterai-family-login-public"
+HOUSEHOLDS = frozenset({"Arthur", "Joseph", "MOU", "Lilian"})
+_TAIPEI = timezone(timedelta(hours=8))
+_STATUSES = frozenset({"登入", "登出", "未啟用", "逾時"})
+
+
+def _key_pattern(household):
+    if household not in HOUSEHOLDS:
+        raise ValueError("登入戶別不符")
+    return r"Arthur[0-9]{14}" if household == "Arthur" else r"[0-9]{14}"
+
+
+def receipt_key(household, original_receipt):
+    """Parse the canonical first two lines of an original assistant receipt."""
+    lines = original_receipt.splitlines() if isinstance(original_receipt, str) else []
+    if len(lines) < 2 or lines[0].rstrip() != RECEIPT_HEADER:
+        return None
+    return lines[1] if re.fullmatch(_key_pattern(household), lines[1]) else None
+
+
+def find_receipt(household, prior_turns):
+    """Use trusted turns in this conversation up to the pending selection.
+
+    The host supplies message roles and selects genuine registration receipts.
+    Pasted transcripts and text quoted in a message are never host turns.
+    """
+    for turn in reversed(prior_turns):
+        if turn["role"] != "assistant":
+            continue
+        content = turn.get("content")
+        if receipt_key(household, content):
+            return content
+    return None
+
+
+@dataclass(frozen=True)
+class LoginRecord:
+    key: str
+    status: str
+    legacy_metadata: tuple[str, ...] = ()
+
+    @classmethod
+    def parse(cls, household, markdown):
+        lines = markdown.removeprefix("\ufeff").splitlines()
+        if len(lines) not in (2, 4) or not lines[0].startswith("Key "):
+            raise ValueError("GitHub 登入檔的 Key／Status 格式不符")
+        if not lines[-1].startswith("Status "):
+            raise ValueError("GitHub 登入檔缺少 Status")
+        if len(lines) == 4 and not (
+            lines[1].startswith("起始時間 ") and lines[2].startswith("結束時間 ")
+        ):
+            raise ValueError("GitHub 登入檔的欄位格式不符")
+        key = lines[0].removeprefix("Key ")
+        status = lines[-1].removeprefix("Status ")
+        if status not in _STATUSES:
+            raise ValueError("GitHub 登入檔的 Status 不符")
+        if not (status == "未啟用" and not key) and not re.fullmatch(_key_pattern(household), key):
+            raise ValueError("GitHub 登入檔的 Key 格式不符")
+        return cls(key, status, tuple(lines[1:-1]))
+
+    def markdown(self):
+        return "\n".join((f"Key {self.key}", *self.legacy_metadata, f"Status {self.status}", ""))
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    household: str
+    version: str
+    record: LoginRecord
+
+
+def read_login_snapshot(household, payload):
+    """Decode the response to the one read of the household's GitHub file."""
+    _key_pattern(household)
+    if not isinstance(payload, dict) or payload.get("isError"):
+        raise ValueError("GitHub 登入檔未讀取成功")
+    result = payload.get("structuredContent", payload)
+    if not isinstance(result, dict):
+        raise ValueError("GitHub 登入檔未讀取成功")
+    source = result.get("display_url") or result.get("html_url")
+    if source:
+        url = urlsplit(source)
+        path = unquote(url.path)
+        if (url.scheme, url.hostname) != ("https", "github.com") or not (
+            path.startswith(f"/{LOGIN_REPOSITORY}/blob/")
+            and path.endswith(f"/login/{household}登入檔.md")
+        ):
+            raise PermissionError("GitHub 登入檔的戶別或來源不符")
+    version, encoding, markdown = result.get("sha"), result.get("encoding"), result.get("content")
+    if not isinstance(version, str) or not version or not isinstance(markdown, str):
+        raise ValueError("GitHub 登入檔未讀取成功")
+    if encoding == "base64":
+        try:
+            markdown = b64decode("".join(markdown.split()), validate=True).decode("utf-8")
+        except (Base64Error, UnicodeError, ValueError):
+            raise ValueError("GitHub 登入檔內容無法讀取") from None
+    elif encoding != "utf-8":
+        raise ValueError("GitHub 登入檔編碼不符")
+    return Snapshot(household, version, LoginRecord.parse(household, markdown))
+
+
+@dataclass(frozen=True)
+class LoginChange:
+    household: str
+    version: str
+    record: LoginRecord
+
+    def markdown(self):
+        return self.record.markdown()
+
+    def verify(self, readback):
+        actual = read_login_snapshot(self.household, readback)
+        if actual.record != self.record:
+            raise ValueError("GitHub 登記寫入與讀回不一致")
+        return actual.record
+
+
+def prompt_to_login(snapshot):
+    if snapshot.record.status == "登入":
+        return "已有對話登入。要把登入切換到這個對話嗎？"
+    return "要在這個對話登入嗎？"
+
+
+def prepare_login(prompted, current, *, confirmed, now):
+    """Prepare a new registration after explicit confirmation in this conversation."""
+    if confirmed is not True:
+        return None
+    if prompted != current:
+        raise PermissionError("GitHub 登入登記在確認期間已變更")
+    if now.utcoffset() is None:
+        raise ValueError("新登入編號的時間須含時區")
+    moment = now.astimezone(_TAIPEI)
+    prefix = "Arthur" if current.household == "Arthur" else ""
+    key = prefix + moment.strftime("%Y%m%d%H%M%S")
+    if key == current.record.key:
+        key = prefix + (moment + timedelta(seconds=1)).strftime("%Y%m%d%H%M%S")
+    return LoginChange(current.household, current.version, LoginRecord(key, "登入"))
+
+
+def complete_login(change, readback):
+    record = change.verify(readback)
+    if record.status != "登入":
+        raise PermissionError("GitHub 登記狀態不是登入")
+    return f"{RECEIPT_HEADER}\n{record.key}"
+
+
+def check_menu_login(household, latest_receipt, github_login, *, logout=False, now=None):
+    """Check the supplied genuine receipt and connector result without doing I/O."""
+    key = receipt_key(household, latest_receipt)
+    if key is None:
+        raise PermissionError("本對話找不到原登入成功回件")
+    snapshot = read_login_snapshot(household, github_login)
+    if snapshot.record.key != key:
+        raise PermissionError("本對話登入編號與 GitHub 登記不符")
+    if snapshot.record.status != "登入":
+        raise PermissionError(f"GitHub 登記狀態為「{snapshot.record.status}」")
+    if logout:
+        return LoginChange(household, snapshot.version, replace(snapshot.record, status="登出"))
+    return None
+
+
+@dataclass(frozen=True)
+class VerifiedWork:
+    """Receipt for the current work only. The host must start a fresh check for a new selection."""
+
+    household: str
+    number: int
+
+
+def verify_new_work(household, number, latest_receipt, github_login):
+    if type(number) is not int or not 1 <= number <= 14:
+        raise ValueError("原選號超出 01–14")
+    check_menu_login(household, latest_receipt, github_login)
+    return VerifiedWork(household, number)
+
+
+def run_menu07(household, latest_receipt, github_login):
+    verify_new_work(household, 7, latest_receipt, github_login)
+    return V70_URL

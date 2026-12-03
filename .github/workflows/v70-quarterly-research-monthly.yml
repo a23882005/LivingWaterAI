@@ -12,6 +12,8 @@ on:
       - 'config/v70_quarterly_bank_sources.json'
       - 'tests/test_collect_v70_quarterly_bank_sources.py'
       - 'tests/test_refresh_v70_quarterly.py'
+      - 'scripts/monthly_research/review_v70_quarterly_macro_inputs.py'
+      - 'tests/test_review_v70_quarterly_macro_inputs.py'
   workflow_dispatch:
     inputs:
       publish:
@@ -44,16 +46,22 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_refresh_v70_quarterly.py'
           python -m unittest discover -s tests -p 'test_collect_v70_quarterly_bank_sources.py'
+          python -m unittest discover -s tests -p 'test_review_v70_quarterly_macro_inputs.py'
       - name: Collect first-party bank target candidates for review
         shell: bash
         run: |
           set -euo pipefail
           python -m scripts.monthly_research.collect_v70_quarterly_bank_sources --output build/v70-quarterly-source-review/bank-candidates.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Review precise-quarter raw indicator vintages
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.monthly_research.review_v70_quarterly_macro_inputs --output build/v70-quarterly-source-review/macro-indicator-vintage.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Retain review-only source results
         uses: actions/upload-artifact@v4
         with:
           name: v70-quarterly-source-review
-          path: build/v70-quarterly-source-review/bank-candidates.json
+          path: build/v70-quarterly-source-review/
           retention-days: 45
       - name: Validate sources, compute deltas and rebuild changed charts
         id: refresh

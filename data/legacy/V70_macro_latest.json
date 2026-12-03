@@ -1,66 +1,66 @@
 {
   "schema": "V70.3/macro-feed-v1",
-  "asOf": "2026-12-02T02:59:29.274051+08:00",
+  "asOf": "2026-12-04T04:23:52.551549+08:00",
   "indicators": {
     "m07": {
-      "value": 21.96,
-      "dataDate": "2026-11-30",
+      "value": 18.38,
+      "dataDate": "2026-12-02",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m01": {
-      "value": 0.19,
-      "dataDate": "2026-11-30",
+      "value": 0.21,
+      "dataDate": "2026-12-02",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "%",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m08": {
-      "value": 2.79,
-      "dataDate": "2026-11-27",
+      "value": 2.88,
+      "dataDate": "2026-12-01",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "%",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m02": {
-      "value": 3.6,
-      "dataDate": "2026-11-30",
+      "value": 3.48,
+      "dataDate": "2026-12-02",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "%",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m09": {
-      "value": 104.678001,
-      "dataDate": "2026-12-01",
+      "value": 105.068001,
+      "dataDate": "2026-12-03",
       "source": "https://finance.yahoo.com/quote/DX-Y.NYB/",
       "unit": "",
       "method": "yfinance Yahoo Finance DX-Y.NYB 日K Close"
     },
     "m10": {
-      "value": 86.209999,
-      "dataDate": "2026-12-01",
+      "value": 84.349998,
+      "dataDate": "2026-12-03",
       "source": "https://finance.yahoo.com/quote/CL=F/",
       "unit": "USD/bbl",
       "method": "yfinance Yahoo Finance CL=F 日K Close"
     },
     "m12": {
-      "value": 90.497704,
-      "dataDate": "2026-12-01",
+      "value": 91.857697,
+      "dataDate": "2026-12-03",
       "source": "https://finance.yahoo.com/quote/%5EMOVE/",
       "unit": "",
       "method": "yfinance Yahoo Finance ^MOVE 日K Close"
     },
     "m13": {
-      "value": 2.17,
-      "dataDate": "2026-11-30",
+      "value": 2.19,
+      "dataDate": "2026-12-02",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "%",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m17": {
-      "value": -0.29,
-      "dataDate": "2026-11-30",
+      "value": -0.2,
+      "dataDate": "2026-12-02",
       "source": "https://fred.stlouisfed.org/series/T5YIE",
       "unit": "pp",
       "method": "近1個月前最近交易日差值（百分點）"

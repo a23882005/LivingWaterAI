@@ -1,0 +1,42 @@
+{
+  "banks": {
+    "bofa": {
+      "points": "7800.000000",
+      "source_date": "2026-12-01",
+      "source_url": "https://newsroom.bankofamerica.com/content/newsroom/press-releases/2026/12/bofa-global-research-sees-steady-global-economic-growth-in-2027-",
+      "target_date": "2027-12-31"
+    },
+    "goldman": {
+      "points": "8700.000000",
+      "source_date": "2026-11-19",
+      "source_url": "https://www.goldmansachs.com/insights/articles/us-stocks-predicted-to-extend-historic-rally-as-gains-moderate/",
+      "target_date": "2027-12-31"
+    },
+    "jpm": {
+      "points": "8200.000000",
+      "source_date": "2026-12-02",
+      "source_url": "https://finance.yahoo.com/markets/world-indices/articles/factbox-major-brokerages-expect-p-093505993.html",
+      "target_date": "2027-12-31"
+    },
+    "morgan_stanley": {
+      "points": "8700.000000",
+      "source_date": "2026-11-18",
+      "source_url": "https://www.morganstanley.com/insights/articles/stock-market-investment-outlook-2027",
+      "target_date": "2027-12-31"
+    },
+    "ubs": {
+      "points": "8200.000000",
+      "source_date": "2026-11-18",
+      "source_url": "https://www.ubs.com/global/en/wealthmanagement/insights/marketnews/article.4025375.html",
+      "target_date": "2027-12-31"
+    }
+  },
+  "macro": {
+    "date": "2026-10-01",
+    "kind": "last_verified_quarter",
+    "previous_date": "2026-07-01",
+    "score": "66.200000",
+    "slope": "-6.699558"
+  },
+  "schema": "v70-quarterly-monthly-overlay-v1"
+}

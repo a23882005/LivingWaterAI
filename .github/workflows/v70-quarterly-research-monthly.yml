@@ -1,0 +1,72 @@
+name: V70 monthly quarterly research refresh
+on:
+  schedule:
+    - cron: '0 8 1 * *' # First of month, 16:00 Asia/Taipei
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/v70-quarterly-research-monthly.yml'
+      - 'scripts/monthly_research/refresh_v70_quarterly.py'
+      - 'tests/test_refresh_v70_quarterly.py'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Commit changed research assets and dispatch the verified V70 site workflow
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: v70-monthly-quarterly-research-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: write
+    env:
+      ASSET_DIR: experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install calendar and render tools
+        run: python -m pip install 'exchange-calendars>=4.5,<5' 'matplotlib>=3.9,<4'
+      - name: Run quarterly regression tests
+        run: python -m unittest discover -s tests -p 'test_refresh_v70_quarterly.py'
+      - name: Validate sources, compute deltas and rebuild changed charts
+        id: refresh
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$(python -m scripts.monthly_research.refresh_v70_quarterly)"
+          printf '%s\n' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+          if git diff --quiet -- "$ASSET_DIR"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Retain generated assets for inspection
+        if: steps.refresh.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: v70-quarterly-research
+          path: ${{ env.ASSET_DIR }}
+      - name: Commit changed research artifacts and queue verified V70 deployment
+        if: steps.refresh.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.publish == true)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$ASSET_DIR"
+          git commit -m 'data(v70): refresh approved quarterly research assets'
+          git push origin HEAD:main
+          gh workflow run v703-site-deploy-1100.yml --ref main --repo "$GITHUB_REPOSITORY"
+          printf '\nVerified deployment queued for commit %s; follow the site workflow for the live result.\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"

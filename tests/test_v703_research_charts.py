@@ -69,7 +69,7 @@ class V703ResearchChartsTests(unittest.TestCase):
         self.assertEqual(rendered.count("<tbody>"), 1)
         self.assertIn(">NA</td>", rendered)
         self.assertIn("季度資料不插值成月資料", rendered)
-        self.assertIn("後三個月報酬尚未成熟，保留 NA", rendered)
+        self.assertTrue("尚無可刊登的後三個月報酬" in rendered or "目前各列均有後三個月報酬" in rendered)
         self.assertNotIn("五家機構偏多／偏空與動能上修／下修家數</h3>", rendered)
         self.assertNotIn(">後三個月取價交易日</th>", rendered)
         self.assertNotIn(">三個月目標日</th>", rendered)

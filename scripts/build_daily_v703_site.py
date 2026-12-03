@@ -100,8 +100,15 @@ def _quarterly_chart_markup(template, source_dir=None):
         rows = list(csv.DictReader(f))
     with (source_dir / QUARTERLY_CONSENSUS).open(encoding="utf-8-sig", newline="") as f:
         consensus = list(csv.DictReader(f))
-    if len(rows) != 28 or len(consensus) != 28:
-        raise ValueError("Quarterly research tables must contain 28 dated rows")
+    date_key = "季度觀察交易日"
+    dated = [dt.date.fromisoformat(r[date_key]) for r in rows]
+    if len(rows) < 28 or dated != sorted(set(dated)) or [r[date_key] for r in consensus] != [r[date_key] for r in rows]:
+        raise ValueError("Quarterly tables must contain aligned, ordered and unique dated rows")
+    pending = [r[date_key] for r in rows if r.get("報酬成熟狀態") == "未成熟"]
+    maturity_note = (
+        f"最近一筆尚無可刊登的後三個月報酬：{html.escape(pending[-1])}，保留 NA。"
+        if pending else "目前各列均有後三個月報酬。"
+    )
 
     def cell(value):
         value = (value or "").strip()
@@ -156,9 +163,9 @@ def _quarterly_chart_markup(template, source_dir=None):
     section = f'''<section id="v703-research-charts" class="max-w-6xl mx-auto px-3 py-6 mt-6 rounded-2xl border border-emerald-800 bg-slate-900/70" aria-labelledby="v703-research-charts-title">
 <h2 id="v703-research-charts-title" class="text-xl font-bold text-emerald-200 mb-2">📈 Macro-SaFe 與五大機構季度研究圖表及數值</h2>
 <p class="text-sm leading-7 text-slate-300 mb-2">六組訊號各含原始值及季度微分，共 12 張圖；每張僅搭配同一口徑的 S&amp;P 500 後三個月實際價格報酬，另附總覽圖。機構年底目標隱含報酬與三個月實際報酬期間不同，僅供研究觀察，不代表預測命中率或投資指示。</p>
-<p class="text-xs leading-6 text-amber-200 mb-5">季度序列為研究候選資料，Macro-SaFe 歷史分數並非正式月度分數；正式月資料只保留真實驗證分數，缺值維持 NA，季度資料不插值成月資料。2026-10-01 的後三個月報酬尚未成熟，保留 NA。五家機構共識家數不包含 Macro-SaFe；原始缺值及無前季值的微分不補值。</p>
+<p class="text-xs leading-6 text-amber-200 mb-5">季度序列為研究候選資料，Macro-SaFe 歷史分數並非正式月度分數；正式月資料只保留真實驗證分數，缺值維持 NA，季度資料不插值成月資料。{maturity_note}五家機構共識家數不包含 Macro-SaFe；原始缺值及無前季值的微分不補值。</p>
 <div class="grid grid-cols-1 2xl:grid-cols-2 gap-5">{''.join(figures)}{overview}</div>
-<h3 class="text-lg font-bold text-emerald-200 mt-8 mb-2">完整逐季數值表（28 季）</h3>
+<h3 class="text-lg font-bold text-emerald-200 mt-8 mb-2">完整逐季數值表（{len(rows)} 季）</h3>
 <p class="text-xs text-slate-300 mb-2">水平滑動可檢視全部欄位。原始 CSV：<a class="underline text-cyan-200" href="v70-research-charts/{QUARTERLY_DATA}" download>下載逐季數值資料</a>；<a class="underline text-cyan-200" href="v70-research-charts/{QUARTERLY_CONSENSUS}" download>下載共識統計</a>。</p>
 <div class="overflow-x-auto rounded-lg max-w-full" style="overflow-x:auto;position:relative;max-width:100%;-webkit-overflow-scrolling:touch"><table class="w-max min-w-full text-xs text-slate-200" style="width:max-content;min-width:100%;border-collapse:separate;border-spacing:0"><thead class="bg-slate-800"><tr>{head}</tr></thead><tbody>{body}</tbody></table></div></section>'''
     return template[:section_start] + section + template[section_end + len("</section>"):]

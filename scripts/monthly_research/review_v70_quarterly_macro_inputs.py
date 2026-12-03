@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from scripts.monthly_research.refresh_v70_quarterly import quarter_start
+from scripts.monthly_research.refresh_v70_quarterly import last_closed_observation, quarter_start
 from scripts.monthly_research.v70_quarterly_research_score import ITEMS, METHOD
 
 NY = ZoneInfo("America/New_York")
@@ -73,13 +73,22 @@ def inspect_day(rows, observation):
             "feed_asof_utc": feed.isoformat(), "captured_at": captured.isoformat(),
             "candidate_indicator_dates": dated, "unavailable": missing}
 
+def review_monthly_anchor(rows, now, cal):
+    taipei = now.astimezone(ZoneInfo("Asia/Taipei"))
+    closed = last_closed_observation(now, cal)
+    anchor = cal.date_to_session(closed.isoformat(), direction="previous").date()
+    return {**inspect_day(rows, anchor), "review_kind": "monthly_update",
+            "review_month_taipei": taipei.strftime("%Y-%m")}
+
+
 def main():
     import exchange_calendars as xc
     p = argparse.ArgumentParser()
     p.add_argument("--archive", type=Path, default=Path("data/macro_safety_daily.csv"))
     p.add_argument("--output", required=True, type=Path)
     args = p.parse_args()
-    today = datetime.now(NY).date()
+    now = datetime.now(NY)
+    today = now.date()
     cal = xc.get_calendar("XNYS")
     anchors = {cal.date_to_session(quarter_start(d).isoformat(), direction="next").date()
                for d in (today, today + timedelta(days=1), quarter_start(today) - timedelta(days=1))}
@@ -89,6 +98,7 @@ def main():
         "observation_date": anchor.isoformat(), "status": "QUARTER_SESSION_NOT_COMPLETE",
         "publication_allowed": False,
     } for anchor in sorted(anchors)]
+    checks.append(review_monthly_anchor(rows, now, cal))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(checks, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("Quarterly Macro-SaFe source review: " + ", ".join(

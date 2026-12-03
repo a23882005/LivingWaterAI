@@ -1,7 +1,7 @@
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import unittest
-from scripts.monthly_research.review_v70_quarterly_macro_inputs import inspect_day
+from scripts.monthly_research.review_v70_quarterly_macro_inputs import inspect_day, review_monthly_anchor
 
 def row():
     return {"observation_date": "2027-01-04", "score_status": "FORMAL_VALID",
@@ -26,6 +26,21 @@ class ArchiveReviewTests(unittest.TestCase):
         b["indicator_provenance_json"] = b["indicator_provenance_json"].replace("2027-01-04", "2027-01-03")
         got = inspect_day([a, b], date(2027, 1, 4))
         self.assertEqual(got["status"], "NO_VERIFIED_SAME_SESSION_ARCHIVE")
+
+    def test_monthly_review_uses_latest_closed_market_date_before_taipei_afternoon(self):
+        class Calendar:
+            def is_session(self, day):
+                return True
+            def session_close(self, day):
+                return datetime(2027, 1, 5, 21, 0, tzinfo=timezone.utc)
+            def date_to_session(self, day, direction):
+                if direction != "previous" or day != "2027-01-04":
+                    raise ValueError(day)
+                return datetime(2027, 1, 4)
+        result = review_monthly_anchor([row()], datetime(2027, 1, 5, 8, tzinfo=timezone.utc), Calendar())
+        self.assertEqual((result["review_kind"], result["review_month_taipei"]), ("monthly_update", "2027-01"))
+        self.assertEqual(result["candidate_indicator_dates"]["m07"], "2027-01-04")
+        self.assertFalse(result["publication_allowed"])
 
     def test_formal_status_required(self):
         got = inspect_day([{**row(), "score_status": "DEMONSTRATION"}], date(2027, 1, 4))

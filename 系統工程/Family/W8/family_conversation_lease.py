@@ -8,7 +8,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 
-RELEASE = "R5.5.1"
+RELEASE = "R5.5.2"
 RECEIPT_HEADER = "登入成功｜本次登入編號："
 V70_URL = "https://www.happihelp.com/v70-engineering/index.html"
 LOGIN_REPOSITORY = "a23882005/livingwaterai-family-login-public"
@@ -24,11 +24,24 @@ def _key_pattern(household):
 
 
 def receipt_key(household, original_receipt):
-    """Parse the canonical first two lines of an original assistant receipt."""
+    """Read the login number on the heading line or immediately below it."""
     lines = original_receipt.splitlines() if isinstance(original_receipt, str) else []
-    if len(lines) < 2 or lines[0].rstrip() != RECEIPT_HEADER:
+    if not lines:
         return None
-    return lines[1] if re.fullmatch(_key_pattern(household), lines[1]) else None
+    # Historic successful receipts put the number on the same line as the
+    # heading. A bold heading, a plain colon, and a code-formatted ID are also
+    # valid renderings of the same receipt.
+    heading = lines[0].strip().removeprefix("**").removesuffix("**")
+    match = re.fullmatch(r"登入成功\s*[｜|]\s*本次登入編號\s*[：:]\s*(?:\*\*)?\s*(.*?)", heading)
+    if match is None:
+        return None
+    inline = match.group(1)
+    number = inline if inline else lines[1].strip() if len(lines) > 1 else ""
+    if number.startswith("`") and number.endswith("`"):
+        number = number[1:-1]
+    if number.startswith("**") and number.endswith("**"):
+        number = number[2:-2]
+    return number if re.fullmatch(_key_pattern(household), number) else None
 
 
 def find_receipt(household, prior_turns):

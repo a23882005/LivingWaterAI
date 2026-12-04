@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-02T01:15:35.872909+08:00",
+  "generated_at": "2026-12-04T08:34:02.625954+08:00",
   "independent_indicators": {
     "excluded_duplicate": "s03 (same VIX as m07)",
     "summary": {
       "MISSING": 0,
-      "OK": 16,
-      "STALE": 2,
+      "OK": 17,
+      "STALE": 1,
       "USABLE": 0
     },
     "total": 18
@@ -13,24 +13,24 @@
   "items": {
     "m01": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:13.288988+00:00",
+      "attempted_at": "2026-12-04T00:33:40.488875+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "",
       "error": "",
       "id": "m01",
       "label": "10Y−2Y 殖利率曲線",
-      "last_verified_at": "2026-12-01T17:15:14.550420+00:00",
+      "last_verified_at": "2026-12-04T00:33:41.602210+00:00",
       "method": "FRED_CSV 官方或鏡像時間序列",
-      "observation_date": "2026-11-30",
+      "observation_date": "2026-12-03",
       "retrieval_error": "",
       "source_attempts": {
         "T10Y2Y": [
           {
-            "observation_date": "2026-11-30",
+            "observation_date": "2026-12-03",
             "provider": "FRED_CSV",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:14.550420+00:00"
+            "verified_at": "2026-12-04T00:33:41.602210+00:00"
           }
         ]
       },
@@ -38,10 +38,10 @@
         "series": {
           "T10Y2Y": [
             {
-              "observation_date": "2026-11-30",
+              "observation_date": "2026-12-03",
               "provider": "FRED_CSV",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:14.550420+00:00"
+              "verified_at": "2026-12-04T00:33:41.602210+00:00"
             }
           ]
         }
@@ -49,28 +49,28 @@
       "source_url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y",
       "status": "OK",
       "unit": "%",
-      "value": 0.19
+      "value": 0.22
     },
     "m02": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:16.789462+00:00",
+      "attempted_at": "2026-12-04T00:33:43.886135+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "",
       "error": "",
       "id": "m02",
       "label": "HY OAS",
-      "last_verified_at": "2026-12-01T17:15:16.836939+00:00",
+      "last_verified_at": "2026-12-04T00:33:43.916119+00:00",
       "method": "FRED_CSV 官方或鏡像時間序列",
-      "observation_date": "2026-11-30",
+      "observation_date": "2026-12-02",
       "retrieval_error": "",
       "source_attempts": {
         "BAMLH0A0HYM2": [
           {
-            "observation_date": "2026-11-30",
+            "observation_date": "2026-12-02",
             "provider": "FRED_CSV",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:16.836939+00:00"
+            "verified_at": "2026-12-04T00:33:43.916119+00:00"
           }
         ]
       },
@@ -78,10 +78,10 @@
         "series": {
           "BAMLH0A0HYM2": [
             {
-              "observation_date": "2026-11-30",
+              "observation_date": "2026-12-02",
               "provider": "FRED_CSV",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:16.836939+00:00"
+              "verified_at": "2026-12-04T00:33:43.916119+00:00"
             }
           ]
         }
@@ -89,44 +89,72 @@
       "source_url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2",
       "status": "OK",
       "unit": "%",
-      "value": 3.6
+      "value": 3.48
     },
     "m04": {
-      "attempt_result": "FAILED",
-      "attempted_at": "2026-12-01T17:15:16.837122+00:00",
+      "attempt_result": "SUCCESS",
+      "attempted_at": "2026-12-04T00:33:43.916310+00:00",
+      "cache_source": null,
       "cache_used": false,
-      "detail": "統計月份2026-09；8月54.6; 距今 92 天 > 65 天",
+      "detail": "",
       "error": "",
       "id": "m04",
       "label": "ISM 製造業 PMI",
-      "last_verified_at": null,
-      "method": "人工查證輸入：ISM官方2026年9月Manufacturing PMI；截至2026-10-14已核對",
-      "observation_date": "2026-09-01",
-      "retrieval_error": "ISM official monthly headline source failed: november: ISM report date or sector headline mismatch | official roundup: 400 Client Error: Bad Request for url: https://www.ismworld.org/supply-management-news-and-reports/ne",
+      "last_verified_at": "2026-12-04T00:33:46.268675+00:00",
+      "method": "ISM official monthly PDF manufacturing headline table",
+      "observation_date": "2026-11-01",
+      "retrieval_error": "",
       "source_attempts": {
         "ISM_m04": [
           {
-            "attempted_at": "2026-12-01T17:15:17.326246+00:00",
+            "attempted_at": "2026-12-04T00:33:44.458474+00:00",
             "error": "ISM report date or sector headline mismatch",
             "provider": "ISM_OFFICIAL",
             "result": "FAILED"
+          },
+          {
+            "observation_date": "2026-11-01",
+            "provider": "ISM_OFFICIAL_PDF",
+            "response_sha256": "4cef148520012b0da8aeaa9c2f9263887c3ecd32bf9b05958d417ccbd2620e5c",
+            "result": "OK",
+            "source_url": "https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/pmi/turk202611pmi.pdf",
+            "verified_at": "2026-12-04T00:33:46.268675+00:00"
           }
         ]
       },
-      "source_evidence": null,
-      "source_url": "https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/pmi/september/",
-      "status": "STALE",
+      "source_evidence": {
+        "series": {
+          "ISM_m04": [
+            {
+              "attempted_at": "2026-12-04T00:33:44.458474+00:00",
+              "error": "ISM report date or sector headline mismatch",
+              "provider": "ISM_OFFICIAL",
+              "result": "FAILED"
+            },
+            {
+              "observation_date": "2026-11-01",
+              "provider": "ISM_OFFICIAL_PDF",
+              "response_sha256": "4cef148520012b0da8aeaa9c2f9263887c3ecd32bf9b05958d417ccbd2620e5c",
+              "result": "OK",
+              "source_url": "https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/pmi/turk202611pmi.pdf",
+              "verified_at": "2026-12-04T00:33:46.268675+00:00"
+            }
+          ]
+        }
+      },
+      "source_url": "https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/pmi/turk202611pmi.pdf",
+      "status": "OK",
       "unit": "",
-      "value": 54.5
+      "value": 55.4
     },
     "m05": {
       "attempt_result": "FAILED",
-      "attempted_at": "2026-12-01T17:15:18.667690+00:00",
+      "attempted_at": "2026-12-04T00:33:46.268761+00:00",
       "cache_source": {
         "file": "18_macro_verification.json",
-        "generated_at": "2026-12-01T08:33:57.955247+08:00",
+        "generated_at": "2026-12-03T06:38:04.464535+08:00",
         "observation_date": "2026-09-01",
-        "sha256": "2ac8e6ddd5b5d4f4371ab52fda6679fae6ba3f4222ea6c10be889b8f96d12ce4"
+        "sha256": "7a2f37ffbb11c959ee626d9a6588065aa1626ab74c2192b18b72bfff71d4fa13"
       },
       "cache_used": true,
       "detail": "歷史快取備援；本次未重新取得來源；僅在觀測日期有效期限內保留使用",
@@ -140,52 +168,52 @@
       "source_attempts": {
         "CPILFESL": [
           {
-            "attempted_at": "2026-12-01T17:15:18.997113+00:00",
+            "attempted_at": "2026-12-04T00:33:46.551628+00:00",
             "content_type": "application/json",
             "error": "BLS_OFFICIAL_API: ValueError: Insufficient CPILFESL history; missing 2025-10",
             "http_status": 200,
             "provider": "BLS_OFFICIAL_API",
-            "response_sha256": "5c4ef904de4906ad2d9527471f5a387dc217bdcb5952de31d127e57a4b7c17e8",
+            "response_sha256": "5fbc72d1d731d8e6b400413eb067c444a9c9032748c46207e403b4a6c852300d",
             "result": "FAILED"
           },
           {
-            "attempted_at": "2026-12-01T17:15:19.119779+00:00",
+            "attempted_at": "2026-12-04T00:33:46.656863+00:00",
             "content_type": "application/json",
             "error": "BLS_HISTORY_V2: ValueError: Insufficient CPILFESL history; missing 2025-10",
             "http_status": 200,
             "provider": "BLS_HISTORY_V2",
-            "response_sha256": "f0a7c92aba5e254fa304be661cc5d0e841433dc6d337bf89a68b41e5f8c7a81d",
+            "response_sha256": "736e445e8a0cf8f3aa79422416681420390cbbe722b7762fd1e75b50771a3d42",
             "result": "FAILED"
           },
           {
-            "attempted_at": "2026-12-01T17:15:19.247757+00:00",
+            "attempted_at": "2026-12-04T00:33:46.770473+00:00",
             "content_type": "application/json",
             "error": "BLS_HISTORY_V1: ValueError: Insufficient CPILFESL history; missing 2025-10",
             "http_status": 200,
             "provider": "BLS_HISTORY_V1",
-            "response_sha256": "f3678096e50867bb04c0567a6cd60be9a5fd26ddfd480d5ce5804c5d72c5f18b",
+            "response_sha256": "78c751bf5a45590004ea1639423f0e34c137fe376050d55b346f75e6a4f7681a",
             "result": "FAILED"
           },
           {
-            "attempted_at": "2026-12-01T17:15:19.489416+00:00",
+            "attempted_at": "2026-12-04T00:33:46.955137+00:00",
             "content_type": "application/json; charset=UTF-8",
             "error": "FRED_OFFICIAL_API: ValueError: Insufficient CPILFESL history; missing 2025-10",
             "http_status": 200,
             "provider": "FRED_OFFICIAL_API",
-            "response_sha256": "d4f1506496b0ac374d8e2996b6494a040f8eb3e37400b42a62c7c2f79138d584",
+            "response_sha256": "dfed8b3accfeb3c2e0d6864eeb1ba5417f2ee0e68e86dc3cd86811b4c0201479",
             "result": "FAILED"
           },
           {
-            "attempted_at": "2026-12-01T17:15:20.681467+00:00",
+            "attempted_at": "2026-12-04T00:33:47.947783+00:00",
             "content_type": "application/json; charset=UTF-8",
             "error": "FRED_OFFICIAL_API: ValueError: Insufficient CPILFESL history; missing 2025-10",
             "http_status": 200,
             "provider": "FRED_OFFICIAL_API",
-            "response_sha256": "d4f1506496b0ac374d8e2996b6494a040f8eb3e37400b42a62c7c2f79138d584",
+            "response_sha256": "dfed8b3accfeb3c2e0d6864eeb1ba5417f2ee0e68e86dc3cd86811b4c0201479",
             "result": "FAILED"
           },
           {
-            "attempted_at": "2026-12-01T17:15:20.876083+00:00",
+            "attempted_at": "2026-12-04T00:33:47.990884+00:00",
             "content_type": "application/csv",
             "error": "FRED_CSV: ValueError: Insufficient CPILFESL history; missing 2025-10",
             "http_status": 200,
@@ -194,7 +222,7 @@
             "result": "FAILED"
           },
           {
-            "attempted_at": "2026-12-01T17:15:21.794418+00:00",
+            "attempted_at": "2026-12-04T00:33:48.978832+00:00",
             "content_type": "application/csv",
             "error": "FRED_CSV: ValueError: Insufficient CPILFESL history; missing 2025-10",
             "http_status": 200,
@@ -223,24 +251,42 @@
     },
     "m07": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:12.838784+00:00",
+      "attempted_at": "2026-12-04T00:33:39.633106+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "",
       "error": "",
       "id": "m07",
       "label": "VIX",
-      "last_verified_at": "2026-12-01T17:15:13.288630+00:00",
-      "method": "FRED_CSV 官方或鏡像時間序列",
-      "observation_date": "2026-11-30",
+      "last_verified_at": "2026-12-04T00:33:40.488496+00:00",
+      "method": "YAHOO_VIX_CHART 官方或鏡像時間序列",
+      "observation_date": "2026-12-03",
       "retrieval_error": "",
       "source_attempts": {
         "VIXCLS": [
           {
-            "observation_date": "2026-11-30",
+            "attempted_at": "2026-12-04T00:33:40.005044+00:00",
+            "content_type": "application/csv",
+            "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-12-03 observed=2026-12-02; try newer source",
+            "http_status": 200,
             "provider": "FRED_CSV",
+            "response_sha256": "6cf8af68d19c4d5ca8db2585611f7adc2270e99a89003ddadaaa4afdba75d98d",
+            "result": "FAILED"
+          },
+          {
+            "attempted_at": "2026-12-04T00:33:40.287922+00:00",
+            "content_type": "text/csv",
+            "error": "CBOE_OFFICIAL_VIX: ValueError: VIX_LAGGED_SESSION: expected=2026-12-03 observed=2026-12-02; try newer source",
+            "http_status": 200,
+            "provider": "CBOE_OFFICIAL_VIX",
+            "response_sha256": "a9e00089ba5b15e82f92806c47a6055f7bd6a7d0799472820af825a35514e855",
+            "result": "FAILED"
+          },
+          {
+            "observation_date": "2026-12-03",
+            "provider": "YAHOO_VIX_CHART",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:13.288630+00:00"
+            "verified_at": "2026-12-04T00:33:40.488496+00:00"
           }
         ]
       },
@@ -248,39 +294,57 @@
         "series": {
           "VIXCLS": [
             {
-              "observation_date": "2026-11-30",
+              "attempted_at": "2026-12-04T00:33:40.005044+00:00",
+              "content_type": "application/csv",
+              "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-12-03 observed=2026-12-02; try newer source",
+              "http_status": 200,
               "provider": "FRED_CSV",
+              "response_sha256": "6cf8af68d19c4d5ca8db2585611f7adc2270e99a89003ddadaaa4afdba75d98d",
+              "result": "FAILED"
+            },
+            {
+              "attempted_at": "2026-12-04T00:33:40.287922+00:00",
+              "content_type": "text/csv",
+              "error": "CBOE_OFFICIAL_VIX: ValueError: VIX_LAGGED_SESSION: expected=2026-12-03 observed=2026-12-02; try newer source",
+              "http_status": 200,
+              "provider": "CBOE_OFFICIAL_VIX",
+              "response_sha256": "a9e00089ba5b15e82f92806c47a6055f7bd6a7d0799472820af825a35514e855",
+              "result": "FAILED"
+            },
+            {
+              "observation_date": "2026-12-03",
+              "provider": "YAHOO_VIX_CHART",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:13.288630+00:00"
+              "verified_at": "2026-12-04T00:33:40.488496+00:00"
             }
           ]
         }
       },
-      "source_url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS",
+      "source_url": "https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX?range=1mo&interval=1d",
       "status": "OK",
       "unit": "",
-      "value": 21.96
+      "value": 18.459999
     },
     "m08": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:14.550746+00:00",
+      "attempted_at": "2026-12-04T00:33:41.602519+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "",
       "error": "",
       "id": "m08",
       "label": "10Y 實質殖利率",
-      "last_verified_at": "2026-12-01T17:15:16.789254+00:00",
+      "last_verified_at": "2026-12-04T00:33:43.885889+00:00",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列",
-      "observation_date": "2026-11-27",
+      "observation_date": "2026-12-02",
       "retrieval_error": "",
       "source_attempts": {
         "DFII10": [
           {
-            "observation_date": "2026-11-27",
+            "observation_date": "2026-12-02",
             "provider": "FRED_OFFICIAL_API",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:16.789254+00:00"
+            "verified_at": "2026-12-04T00:33:43.885889+00:00"
           }
         ]
       },
@@ -288,10 +352,10 @@
         "series": {
           "DFII10": [
             {
-              "observation_date": "2026-11-27",
+              "observation_date": "2026-12-02",
               "provider": "FRED_OFFICIAL_API",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:16.789254+00:00"
+              "verified_at": "2026-12-04T00:33:43.885889+00:00"
             }
           ]
         }
@@ -299,11 +363,11 @@
       "source_url": "https://api.stlouisfed.org/fred/series/observations",
       "status": "OK",
       "unit": "%",
-      "value": 2.79
+      "value": 2.91
     },
     "m09": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:21.794584+00:00",
+      "attempted_at": "2026-12-04T00:33:48.979056+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "Yahoo 指數或債券波動資料；日期為報價日；標的口徑須另行核對",
@@ -312,18 +376,18 @@
       "label": "DXY",
       "last_verified_at": null,
       "method": "yfinance Yahoo Finance DX-Y.NYB 日K Close",
-      "observation_date": "2026-12-01",
+      "observation_date": "2026-12-03",
       "retrieval_error": "",
       "source_attempts": {},
       "source_evidence": null,
       "source_url": "https://finance.yahoo.com/quote/DX-Y.NYB/",
       "status": "OK",
       "unit": "",
-      "value": 104.678001
+      "value": 105.051003
     },
     "m10": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:22.536797+00:00",
+      "attempted_at": "2026-12-04T00:33:50.260243+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "CL=F 是 Yahoo WTI 近月期貨連續代號，非 WTI 現貨；換月與實際合約月份須另行核對",
@@ -332,18 +396,18 @@
       "label": "WTI",
       "last_verified_at": null,
       "method": "yfinance Yahoo Finance CL=F 日K Close",
-      "observation_date": "2026-12-01",
+      "observation_date": "2026-12-03",
       "retrieval_error": "",
       "source_attempts": {},
       "source_evidence": null,
       "source_url": "https://finance.yahoo.com/quote/CL=F/",
       "status": "OK",
       "unit": "USD/bbl",
-      "value": 85.900002
+      "value": 84.400002
     },
     "m12": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:22.705689+00:00",
+      "attempted_at": "2026-12-04T00:33:50.475316+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "Yahoo 指數或債券波動資料；日期為報價日；標的口徑須另行核對",
@@ -352,35 +416,35 @@
       "label": "MOVE",
       "last_verified_at": null,
       "method": "yfinance Yahoo Finance ^MOVE 日K Close",
-      "observation_date": "2026-12-01",
+      "observation_date": "2026-12-03",
       "retrieval_error": "",
       "source_attempts": {},
       "source_evidence": null,
       "source_url": "https://finance.yahoo.com/quote/%5EMOVE/",
       "status": "OK",
       "unit": "",
-      "value": 90.557404
+      "value": 92.724701
     },
     "m13": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:22.874556+00:00",
+      "attempted_at": "2026-12-04T00:33:50.684416+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "",
       "error": "",
       "id": "m13",
       "label": "5Y Breakeven",
-      "last_verified_at": "2026-12-01T17:15:23.072950+00:00",
+      "last_verified_at": "2026-12-04T00:33:50.886993+00:00",
       "method": "FRED_CSV 官方或鏡像時間序列",
-      "observation_date": "2026-11-30",
+      "observation_date": "2026-12-03",
       "retrieval_error": "",
       "source_attempts": {
         "T5YIE": [
           {
-            "observation_date": "2026-11-30",
+            "observation_date": "2026-12-03",
             "provider": "FRED_CSV",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:23.072950+00:00"
+            "verified_at": "2026-12-04T00:33:50.886993+00:00"
           }
         ]
       },
@@ -388,10 +452,10 @@
         "series": {
           "T5YIE": [
             {
-              "observation_date": "2026-11-30",
+              "observation_date": "2026-12-03",
               "provider": "FRED_CSV",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:23.072950+00:00"
+              "verified_at": "2026-12-04T00:33:50.886993+00:00"
             }
           ]
         }
@@ -399,15 +463,15 @@
       "source_url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=T5YIE",
       "status": "OK",
       "unit": "%",
-      "value": 2.17
+      "value": 2.15
     },
     "m14": {
       "alignment_diagnostics": {
         "holiday_outstanding_dates": [],
         "policy": "SAME_WEDNESDAY_EXACT_91_DAYS_HOLIDAY_OUTSTANDING",
         "schema": "V70.3/netliq-date-intersection-v1",
-        "selected_begin": "2026-08-26",
-        "selected_end": "2026-11-25",
+        "selected_begin": "2026-09-02",
+        "selected_end": "2026-12-02",
         "source_units": {
           "RRPONTSYD": "USD billion",
           "WALCL": "USD million",
@@ -415,54 +479,54 @@
         },
         "status": "ALIGNED",
         "values_at_required_dates": {
-          "2026-08-26": {
-            "RRPONTSYD": 0.702,
-            "WALCL": 6730912.0,
-            "WDTGAL": 959435.0
+          "2026-09-02": {
+            "RRPONTSYD": 0.525,
+            "WALCL": 6737204.0,
+            "WDTGAL": 944364.0
           },
-          "2026-11-25": {
-            "RRPONTSYD": 0.3,
-            "WALCL": 6732044.0,
-            "WDTGAL": 923563.0
+          "2026-12-02": {
+            "RRPONTSYD": 0.876,
+            "WALCL": 6737773.0,
+            "WDTGAL": 944665.0
           }
         }
       },
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:23.971867+00:00",
+      "attempted_at": "2026-12-04T00:33:51.744998+00:00",
       "cache_source": null,
       "cache_used": false,
-      "detail": "Official publishers direct; USD bn; begin=2026-08-26, end=2026-11-25",
+      "detail": "Official publishers direct; USD bn; begin=2026-09-02, end=2026-12-02",
       "error": "",
       "id": "m14",
       "label": "淨流動性 13週變化（$bn）",
-      "last_verified_at": "2026-12-01T17:15:24.320006+00:00",
+      "last_verified_at": "2026-12-04T00:33:51.981206+00:00",
       "method": "Official Fed H41 Wednesday levels + NYFed Treasury ON RRP; original 91-day and holiday rules",
-      "observation_date": "2026-11-25",
+      "observation_date": "2026-12-02",
       "retrieval_error": "",
       "source_attempts": {
         "NETLIQ_DIRECT": [
           {
-            "observation_date": "2026-11-25",
+            "observation_date": "2026-12-02",
             "provider": "FED_NYFED_DIRECT",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:24.320006+00:00"
+            "verified_at": "2026-12-04T00:33:51.981206+00:00"
           }
         ]
       },
       "source_evidence": {
         "official_direct": {
-          "begin": "2026-08-26",
-          "end": "2026-11-25",
+          "begin": "2026-09-02",
+          "end": "2026-12-02",
           "endpoints": {
-            "2026-08-26": {
-              "RRPONTSYD": 0.702,
-              "WALCL": 6730912.0,
-              "WDTGAL": 959435.0
+            "2026-09-02": {
+              "RRPONTSYD": 0.525,
+              "WALCL": 6737204.0,
+              "WDTGAL": 944364.0
             },
-            "2026-11-25": {
-              "RRPONTSYD": 0.3,
-              "WALCL": 6732044.0,
-              "WDTGAL": 923563.0
+            "2026-12-02": {
+              "RRPONTSYD": 0.876,
+              "WALCL": 6737773.0,
+              "WDTGAL": 944665.0
             }
           },
           "formula": "(WALCL/1000-WDTGAL/1000-RRPONTSYD)[end] minus [begin]",
@@ -472,28 +536,28 @@
           "schema": "V70.3/netliq-official-publishers-v1",
           "sources": [
             {
-              "response_bytes": 9118062,
-              "response_sha256": "edf10dfde7ab910de0cbc0f0b5bc2855193c1b61f5a7f9019f4fb2c58e5cb0d9",
-              "retrieved_at": "2026-12-01T17:15:24.320006+00:00",
+              "response_bytes": 9123321,
+              "response_sha256": "f52cf0f97d2bc9d2b1b15d24fb9bb78dc18ef3f13954786629b20cf1b1c359c6",
+              "retrieved_at": "2026-12-04T00:33:51.981206+00:00",
               "url": "https://www.federalreserve.gov/releases/h41/data/FRB_h41_xml.zip"
             },
             {
-              "response_bytes": 105271,
-              "response_sha256": "77830d08ec9de9b90232b19d85e4532fae5caaf80d79f39b684d61f91a840e78",
-              "retrieved_at": "2026-12-01T17:15:29.027052+00:00",
+              "response_bytes": 105275,
+              "response_sha256": "e9c72851f9ea363a50e1e28bcc44a2b249f19de09f45f94d04a1d89b911d535e",
+              "retrieved_at": "2026-12-04T00:33:55.799759+00:00",
               "url": "https://www.newyorkfed.org/aboutthefed/holiday_schedule.html"
             },
             {
-              "response_bytes": 2470,
-              "response_sha256": "98cd9f88b9fc32f8dfb47d60fa1b6df6d5c2b705641a5abc2046ac2c129c5912",
-              "retrieved_at": "2026-12-01T17:15:29.302010+00:00",
-              "url": "https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-08-26&endDate=2026-08-26"
+              "response_bytes": 2410,
+              "response_sha256": "466b6934e5df2d5cb0d2fd8830bd72be4110db6cec14eb7b4bb4817d47dd9e93",
+              "retrieved_at": "2026-12-04T00:33:56.292625+00:00",
+              "url": "https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-09-02&endDate=2026-09-02"
             },
             {
-              "response_bytes": 2186,
-              "response_sha256": "82cc99533e42560051102d9a7160341ab96f711e6bb6247b4cdf97004f3f815d",
-              "retrieved_at": "2026-12-01T17:15:30.188573+00:00",
-              "url": "https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-11-25&endDate=2026-11-25"
+              "response_bytes": 2288,
+              "response_sha256": "460fbde2629cd88ebef7feb1ceda464829bdfed66057b0219e5833f20ed78df6",
+              "retrieved_at": "2026-12-04T00:33:56.988874+00:00",
+              "url": "https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-12-02&endDate=2026-12-02"
             }
           ],
           "weekly_metadata": {
@@ -526,39 +590,39 @@
         "series": {
           "NETLIQ_DIRECT": [
             {
-              "observation_date": "2026-11-25",
+              "observation_date": "2026-12-02",
               "provider": "FED_NYFED_DIRECT",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:24.320006+00:00"
+              "verified_at": "2026-12-04T00:33:51.981206+00:00"
             }
           ]
         }
       },
-      "source_url": "https://www.federalreserve.gov/releases/h41/data/FRB_h41_xml.zip | https://www.newyorkfed.org/aboutthefed/holiday_schedule.html | https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-08-26&endDate=2026-08-26 | https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-11-25&endDate=2026-11-25",
+      "source_url": "https://www.federalreserve.gov/releases/h41/data/FRB_h41_xml.zip | https://www.newyorkfed.org/aboutthefed/holiday_schedule.html | https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-09-02&endDate=2026-09-02 | https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-12-02&endDate=2026-12-02",
       "status": "OK",
       "unit": "USD bn",
-      "value": 37.406
+      "value": -0.083
     },
     "m15": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:30.222208+00:00",
+      "attempted_at": "2026-12-04T00:33:57.002782+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "Services headline; not subindex",
       "error": "",
       "id": "m15",
       "label": "ISM 服務業 PMI",
-      "last_verified_at": "2026-12-01T17:15:30.351406+00:00",
+      "last_verified_at": "2026-12-04T00:33:57.125861+00:00",
       "method": "ISM official monthly report headline PMI",
-      "observation_date": "2026-10-01",
+      "observation_date": "2026-11-01",
       "retrieval_error": "",
       "source_attempts": {
         "ISM_m15": [
           {
-            "observation_date": "2026-10-01",
+            "observation_date": "2026-11-01",
             "provider": "ISM_OFFICIAL",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:30.351406+00:00"
+            "verified_at": "2026-12-04T00:33:57.125861+00:00"
           }
         ]
       },
@@ -566,22 +630,22 @@
         "series": {
           "ISM_m15": [
             {
-              "observation_date": "2026-10-01",
+              "observation_date": "2026-11-01",
               "provider": "ISM_OFFICIAL",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:30.351406+00:00"
+              "verified_at": "2026-12-04T00:33:57.125861+00:00"
             }
           ]
         }
       },
-      "source_url": "https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/services/october/",
+      "source_url": "https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/services/november/",
       "status": "OK",
       "unit": "",
-      "value": 54.5
+      "value": 55.8
     },
     "m16": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:30.351490+00:00",
+      "attempted_at": "2026-12-04T00:33:57.125965+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "As-published monthly YoY; monthly reports have different release vintages, not a same-vintage historical series; supersedes mixed-vintage 99.5/98.5 baseline",
@@ -601,24 +665,24 @@
     },
     "m17": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:23.073196+00:00",
+      "attempted_at": "2026-12-04T00:33:50.887261+00:00",
       "cache_source": null,
       "cache_used": false,
-      "detail": "起點 2026-10-30",
+      "detail": "起點 2026-11-03",
       "error": "",
       "id": "m17",
       "label": "5Y Breakeven 近1月變化（pp）",
-      "last_verified_at": "2026-12-01T17:15:23.072950+00:00",
+      "last_verified_at": "2026-12-04T00:33:50.886993+00:00",
       "method": "近1個月前最近交易日差值（百分點）",
-      "observation_date": "2026-11-30",
+      "observation_date": "2026-12-03",
       "retrieval_error": "",
       "source_attempts": {
         "T5YIE": [
           {
-            "observation_date": "2026-11-30",
+            "observation_date": "2026-12-03",
             "provider": "FRED_CSV",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:23.072950+00:00"
+            "verified_at": "2026-12-04T00:33:50.886993+00:00"
           }
         ]
       },
@@ -626,10 +690,10 @@
         "series": {
           "T5YIE": [
             {
-              "observation_date": "2026-11-30",
+              "observation_date": "2026-12-03",
               "provider": "FRED_CSV",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:23.072950+00:00"
+              "verified_at": "2026-12-04T00:33:50.886993+00:00"
             }
           ]
         }
@@ -637,18 +701,18 @@
       "source_url": "https://fred.stlouisfed.org/series/T5YIE",
       "status": "OK",
       "unit": "pp",
-      "value": -0.29
+      "value": -0.24
     },
     "m18": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:33.500610+00:00",
+      "attempted_at": "2026-12-04T00:34:00.301892+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "",
       "error": "",
       "id": "m18",
       "label": "Sahm Rule",
-      "last_verified_at": "2026-12-01T17:15:33.591392+00:00",
+      "last_verified_at": "2026-12-04T00:34:00.332278+00:00",
       "method": "Official FRED Sahm Rule Recession Indicator (real-time vintage), published series",
       "observation_date": "2026-10-01",
       "retrieval_error": "",
@@ -658,8 +722,8 @@
           "2025-10"
         ],
         "published_observation_date": "2026-10-01",
-        "response_sha256": "f09d40a91585378accf6c4cc10722f77ceedbfccee03af26bc1e481b571479ae",
-        "retrieved_at_utc": "2026-12-01T17:15:33.691329+00:00",
+        "response_sha256": "e56d074ab9115ad5e53d234890a70994d2be1c6cf718dc26b1dcb0c99b9d3f4b",
+        "retrieved_at_utc": "2026-12-04T00:34:00.454450+00:00",
         "series_id": "LNS14000000",
         "source_url": "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000?startyear=2024&endyear=2026",
         "status": "MISSING_MONTHS"
@@ -670,7 +734,7 @@
             "observation_date": "2026-10-01",
             "provider": "FRED_CSV",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:33.591392+00:00"
+            "verified_at": "2026-12-04T00:34:00.332278+00:00"
           }
         ]
       },
@@ -681,7 +745,7 @@
               "observation_date": "2026-10-01",
               "provider": "FRED_CSV",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:33.591392+00:00"
+              "verified_at": "2026-12-04T00:34:00.332278+00:00"
             }
           ]
         }
@@ -693,14 +757,14 @@
     },
     "m19": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:33.692363+00:00",
+      "attempted_at": "2026-12-04T00:34:00.455279+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "",
       "error": "",
       "id": "m19",
       "label": "U3 失業率",
-      "last_verified_at": "2026-12-01T17:15:34.698167+00:00",
+      "last_verified_at": "2026-12-04T00:34:01.456966+00:00",
       "method": "BLS_OFFICIAL_API 官方或鏡像時間序列",
       "observation_date": "2026-10-01",
       "retrieval_error": "",
@@ -709,12 +773,12 @@
           {
             "observation_date": "2026-10-01",
             "provider": "BLS_OFFICIAL_API",
-            "response_sha256": "0504c505feefdd3c7f7069f315059109888a1095ea1c542c0cd923d0a0354ac1",
+            "response_sha256": "edbc9d561eb50a5b0544dae51e3c249eb668e690a5780281b3b7a2b583a0bbf5",
             "result": "OK",
             "series_id": "LNS14000000",
             "source_attribution": "Source: U.S. Bureau of Labor Statistics",
             "source_url": "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000",
-            "verified_at": "2026-12-01T17:15:34.698167+00:00"
+            "verified_at": "2026-12-04T00:34:01.456966+00:00"
           }
         ]
       },
@@ -724,12 +788,12 @@
             {
               "observation_date": "2026-10-01",
               "provider": "BLS_OFFICIAL_API",
-              "response_sha256": "0504c505feefdd3c7f7069f315059109888a1095ea1c542c0cd923d0a0354ac1",
+              "response_sha256": "edbc9d561eb50a5b0544dae51e3c249eb668e690a5780281b3b7a2b583a0bbf5",
               "result": "OK",
               "series_id": "LNS14000000",
               "source_attribution": "Source: U.S. Bureau of Labor Statistics",
               "source_url": "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000",
-              "verified_at": "2026-12-01T17:15:34.698167+00:00"
+              "verified_at": "2026-12-04T00:34:01.456966+00:00"
             }
           ]
         }
@@ -741,14 +805,14 @@
     },
     "m20": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:34.698390+00:00",
+      "attempted_at": "2026-12-04T00:34:01.457213+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "注意歷史值可能修訂",
       "error": "",
       "id": "m20",
       "label": "3個月平均非農新增就業（千人）",
-      "last_verified_at": "2026-12-01T17:15:35.689990+00:00",
+      "last_verified_at": "2026-12-04T00:34:02.427891+00:00",
       "method": "BLS/FRED 非農就業存量，近3個月月增平均，單位千人",
       "observation_date": "2026-10-01",
       "retrieval_error": "",
@@ -762,7 +826,7 @@
             "series_id": "CES0000000001",
             "source_attribution": "Source: U.S. Bureau of Labor Statistics",
             "source_url": "https://api.bls.gov/publicAPI/v1/timeseries/data/CES0000000001",
-            "verified_at": "2026-12-01T17:15:35.689990+00:00"
+            "verified_at": "2026-12-04T00:34:02.427891+00:00"
           }
         ]
       },
@@ -777,7 +841,7 @@
               "series_id": "CES0000000001",
               "source_attribution": "Source: U.S. Bureau of Labor Statistics",
               "source_url": "https://api.bls.gov/publicAPI/v1/timeseries/data/CES0000000001",
-              "verified_at": "2026-12-01T17:15:35.689990+00:00"
+              "verified_at": "2026-12-04T00:34:02.427891+00:00"
             }
           ]
         }
@@ -789,24 +853,42 @@
     },
     "s03": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:12.838784+00:00",
+      "attempted_at": "2026-12-04T00:33:39.633106+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "同一 VIX 數列",
       "error": "",
       "id": "s03",
       "label": "VIX 短期",
-      "last_verified_at": "2026-12-01T17:15:13.288630+00:00",
+      "last_verified_at": "2026-12-04T00:33:40.488496+00:00",
       "method": "與 m07 同步",
-      "observation_date": "2026-11-30",
+      "observation_date": "2026-12-03",
       "retrieval_error": "",
       "source_attempts": {
         "VIXCLS": [
           {
-            "observation_date": "2026-11-30",
+            "attempted_at": "2026-12-04T00:33:40.005044+00:00",
+            "content_type": "application/csv",
+            "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-12-03 observed=2026-12-02; try newer source",
+            "http_status": 200,
             "provider": "FRED_CSV",
+            "response_sha256": "6cf8af68d19c4d5ca8db2585611f7adc2270e99a89003ddadaaa4afdba75d98d",
+            "result": "FAILED"
+          },
+          {
+            "attempted_at": "2026-12-04T00:33:40.287922+00:00",
+            "content_type": "text/csv",
+            "error": "CBOE_OFFICIAL_VIX: ValueError: VIX_LAGGED_SESSION: expected=2026-12-03 observed=2026-12-02; try newer source",
+            "http_status": 200,
+            "provider": "CBOE_OFFICIAL_VIX",
+            "response_sha256": "a9e00089ba5b15e82f92806c47a6055f7bd6a7d0799472820af825a35514e855",
+            "result": "FAILED"
+          },
+          {
+            "observation_date": "2026-12-03",
+            "provider": "YAHOO_VIX_CHART",
             "result": "OK",
-            "verified_at": "2026-12-01T17:15:13.288630+00:00"
+            "verified_at": "2026-12-04T00:33:40.488496+00:00"
           }
         ]
       },
@@ -814,22 +896,40 @@
         "series": {
           "VIXCLS": [
             {
-              "observation_date": "2026-11-30",
+              "attempted_at": "2026-12-04T00:33:40.005044+00:00",
+              "content_type": "application/csv",
+              "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-12-03 observed=2026-12-02; try newer source",
+              "http_status": 200,
               "provider": "FRED_CSV",
+              "response_sha256": "6cf8af68d19c4d5ca8db2585611f7adc2270e99a89003ddadaaa4afdba75d98d",
+              "result": "FAILED"
+            },
+            {
+              "attempted_at": "2026-12-04T00:33:40.287922+00:00",
+              "content_type": "text/csv",
+              "error": "CBOE_OFFICIAL_VIX: ValueError: VIX_LAGGED_SESSION: expected=2026-12-03 observed=2026-12-02; try newer source",
+              "http_status": 200,
+              "provider": "CBOE_OFFICIAL_VIX",
+              "response_sha256": "a9e00089ba5b15e82f92806c47a6055f7bd6a7d0799472820af825a35514e855",
+              "result": "FAILED"
+            },
+            {
+              "observation_date": "2026-12-03",
+              "provider": "YAHOO_VIX_CHART",
               "result": "OK",
-              "verified_at": "2026-12-01T17:15:13.288630+00:00"
+              "verified_at": "2026-12-04T00:33:40.488496+00:00"
             }
           ]
         }
       },
-      "source_url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS",
+      "source_url": "https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX?range=1mo&interval=1d",
       "status": "OK",
       "unit": "",
-      "value": 21.96
+      "value": 18.459999
     },
     "s04": {
       "attempt_result": "SUCCESS",
-      "attempted_at": "2026-12-01T17:15:35.690804+00:00",
+      "attempted_at": "2026-12-04T00:34:02.428731+00:00",
       "cache_source": null,
       "cache_used": false,
       "detail": "來源為 CNN 非公開保證 API",
@@ -838,14 +938,14 @@
       "label": "CNN Fear & Greed",
       "last_verified_at": null,
       "method": "CNN 非官方可讀 JSON（可能變動）",
-      "observation_date": "2026-12-01",
+      "observation_date": "2026-12-03",
       "retrieval_error": "",
       "source_attempts": {},
       "source_evidence": null,
       "source_url": "https://production.dataviz.cnn.io/index/fearandgreed/graphdata",
       "status": "OK",
       "unit": "",
-      "value": 35.057143
+      "value": 47.171429
     }
   },
   "lei_history": [
@@ -854,7 +954,7 @@
       "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
       "observation_date": "2026-08-01",
       "publication_date": "2026-09-18",
-      "retrieved_at": "2026-12-01T17:15:31.630592+00:00",
+      "retrieved_at": "2026-12-04T00:33:58.336100+00:00",
       "source_url": "https://www.pnc.com/content/dam/pnc-com/pdf/aboutpnc/EconomicReports/EconomicUpdates/2026/PNC_Economics_Research_CB_LEI_September_182026.pdf",
       "status": "OK",
       "unit": "%",
@@ -865,7 +965,7 @@
       "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
       "observation_date": "2026-09-01",
       "publication_date": "2026-10-22",
-      "retrieved_at": "2026-12-01T17:15:32.514979+00:00",
+      "retrieved_at": "2026-12-04T00:33:59.453125+00:00",
       "source_url": "https://www.pnc.com/content/dam/pnc-com/pdf/aboutpnc/EconomicReports/EconomicUpdates/2026/PNC_Economics_Research_LEI_22_October_2026.pdf",
       "status": "OK",
       "unit": "%",
@@ -876,7 +976,7 @@
       "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
       "observation_date": "2026-10-01",
       "publication_date": "2026-11-19",
-      "retrieved_at": "2026-12-01T17:15:33.500515+00:00",
+      "retrieved_at": "2026-12-04T00:34:00.301804+00:00",
       "source_url": "https://www.pnc.com/content/dam/pnc-com/pdf/aboutpnc/EconomicReports/EconomicUpdates/2026/PNC_Economic_Research_LEI_19_November_2026.pdf",
       "status": "OK",
       "unit": "%",
@@ -887,8 +987,8 @@
   "schema": "V70.3/18-macro-collector-v1",
   "summary": {
     "MISSING": 0,
-    "OK": 17,
-    "STALE": 2,
+    "OK": 18,
+    "STALE": 1,
     "USABLE": 0
   }
 }

@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from scripts.monthly_research.refresh_v70_quarterly import last_closed_observation, quarter_start
@@ -105,7 +105,14 @@ def compatibility(dated, provenance):
         elif slot == "m03_vt":
             pending[slot] = "daily_VT_forward_PE_differs_from_historical_MSCI_ACWI_proxy"
         elif slot == "s05":
-            pending[slot] = "confirm_original_NYSE_50day_breadth_universe"
+            # The original v12 source review identifies StockCharts $NYA50R.
+            # A generic 50-day breadth label on EODData does not establish that universe.
+            if url.hostname in {"stockcharts.com", "www.stockcharts.com"} and (
+                any(v.upper() == "$NYA50R" for v in parse_qs(url.query).get("s", ()))
+            ):
+                matches.append(slot)
+            else:
+                pending[slot] = "original_NYA50R_not_verified_daily_MMFI_universe_unconfirmed"
         else:
             pending[slot] = "match_original_source_definition_and_units"
     return {"same_source_series_candidates": sorted(matches),

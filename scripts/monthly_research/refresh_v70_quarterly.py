@@ -254,13 +254,16 @@ def monthly_snapshot(rows, manifest, cutoff):
                 measured[k] = number(src["value"])
             else:
                 measured[k] = None
-        score = number(round(score_method.calculate(measured)[0], 12))
+        score_value, neutral_slots = score_method.calculate(measured)
+        score = number(round(score_value, 12))
         previous = next((row for row in reversed(rows)
                          if quarter(date.fromisoformat(row[OBS])) == quarter(when) - 1), None)
         slope = (quarterly_slope(score, value(previous[MACRO]), when, date.fromisoformat(previous[OBS]))
                  if previous and value(previous[MACRO]) is not None else None)
         macro = {"date": when.isoformat(), "score": fmt(score), "slope": fmt(slope),
-                 "kind": "monthly_original_method", "previous_date": previous[OBS] if previous else None}
+                 "kind": "monthly_original_method", "previous_date": previous[OBS] if previous else None,
+                 "neutral_slots": list(neutral_slots), "measured_count": len(slots) - len(neutral_slots),
+                 "indicator_count": len(slots)}
         contains_update = True
     if not contains_update:
         return None
@@ -361,7 +364,9 @@ def charts(rows, out, monthly=None):
         live = (monthly or {}).get("macro", {})
         if "macro" in keys and live.get("kind") == "monthly_original_method" and live.get("slope" if diff else "score"):
             ax.scatter([date.fromisoformat(live["date"])], [float(live["slope" if diff else "score"])],
-                       color=colors["macro"], marker="D", label="Macro-SaFe monthly review", zorder=4)
+                       color=colors["macro"], marker="D", label=("Macro-SaFe monthly review"
+                           + (f' ({live["measured_count"]}/{live["indicator_count"]} measured)'
+                              if "measured_count" in live and "indicator_count" in live else "")), zorder=4)
         ax.axhline(0, color="#d2d6df", lw=0.7)
         ax.set_ylabel("points / quarter" if diff else ("score" if keys == ["macro"] else "score or implied %"))
         twin = ax.twinx()

@@ -154,6 +154,10 @@ def _quarterly_chart_markup(template, source_dir=None):
         kind = "本月更新，沿原季度公式" if macro["kind"] == "monthly_original_method" else "沿用最後核實季度值，未以舊值冒充本月新值"
         macro_line = (f'Macro-SaFe：{cell(macro["score"])} 分；季度微分 {cell(macro["slope"])} 分／季'
                       f'（資料日 {escape(macro["date"])}；{kind}）')
+        if macro["kind"] == "monthly_original_method" and macro.get("neutral_slots"):
+            fields = "、".join(escape(slot) for slot in macro["neutral_slots"])
+            macro_line += (f'。實測 {int(macro["measured_count"])}/{int(macro["indicator_count"])} 欄；'
+                           f'{fields} 無正式測值，僅在計分時按原公式以中性 5 分處理。')
         overlay = ('<div id="v70-quarterly-monthly" class="my-4 p-4 rounded-lg border border-emerald-800">'
                    '<h3 class="font-bold text-emerald-200">月更追蹤｜不覆寫歷史季度</h3>'
                    f'<p>{macro_line}</p><ul class="mt-2 text-sm">{"".join(bullets)}</ul></div>')

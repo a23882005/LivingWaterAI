@@ -113,6 +113,9 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(live["macro"]["date"], "2027-02-01")
         self.assertEqual(live["macro"]["kind"], "monthly_original_method")
         self.assertEqual(live["macro"]["slope"], "-12.026524")
+        self.assertIn("m06", live["macro"]["neutral_slots"])
+        self.assertEqual(live["macro"]["measured_count"] + len(live["macro"]["neutral_slots"]), 22)
+        self.assertEqual(live["macro"]["indicator_count"], 22)
         self.assertEqual(self.rows, original)
         manifest["monthly_revisions"][0]["banks"]["other"] = manifest["monthly_revisions"][0]["banks"]["jpm"]
         with self.assertRaisesRegex(ValueError, "only accept the original five"):

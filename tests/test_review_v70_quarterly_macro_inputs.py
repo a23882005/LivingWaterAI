@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 import json
 import unittest
-from scripts.monthly_research.review_v70_quarterly_macro_inputs import inspect_day, review_monthly_anchor
+from scripts.monthly_research.review_v70_quarterly_macro_inputs import compatibility, inspect_day, review_monthly_anchor
 
 def row():
     return {"observation_date": "2027-01-04", "score_status": "FORMAL_VALID",
@@ -52,3 +52,12 @@ class ArchiveReviewTests(unittest.TestCase):
     def test_formal_status_required(self):
         got = inspect_day([{**row(), "score_status": "DEMONSTRATION"}], date(2027, 1, 4))
         self.assertNotIn("daily_record_id", got)
+
+    def test_original_nyse_breadth_is_not_assumed_from_a_generic_label(self):
+        dated = {"s05": "2026-11-30"}
+        proxy = compatibility(dated, {"s05": {
+            "source": "https://www.eoddata.com/stockquote/INDEX/MMFI.htm"}})
+        self.assertIn("original_NYA50R", proxy["not_certified_for_research_score"]["s05"])
+        original = compatibility(dated, {"s05": {
+            "source": "https://stockcharts.com/h-sc/ui?s=%24NYA50R"}})
+        self.assertIn("s05", original["same_source_series_candidates"])

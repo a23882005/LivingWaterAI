@@ -81,6 +81,25 @@ class V703ResearchChartsTests(unittest.TestCase):
         self.assertIn('position:sticky;left:8rem;z-index:20;box-sizing:border-box;width:6rem;min-width:6rem;max-width:6rem;background-color:#0f172a', rendered)
         self.assertIn("grid-cols-1 2xl:grid-cols-2", rendered)
 
+    def test_monthly_source_coverage_is_rendered_without_changing_quarterly_history(self):
+        import json
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            for name in (builder.QUARTERLY_DATA, builder.QUARTERLY_CONSENSUS):
+                shutil.copyfile(builder.QUARTERLY_RESEARCH_DIR / name, stage / name)
+            overlay = stage / builder.QUARTERLY_MONTHLY_OVERLAY
+            overlay.write_text(json.dumps({
+                "schema": "v70-quarterly-monthly-overlay-v1", "banks": {},
+                "macro": {"date": "2026-12-01", "score": "60", "slope": "-2",
+                          "kind": "monthly_original_method", "measured_count": 20,
+                          "indicator_count": 22, "neutral_slots": ["m06", "s05"]}
+            }), encoding="utf-8")
+            view = builder._quarterly_chart_markup('<section id="v703-research-charts"></section>', stage)
+            self.assertIn("實測 20/22 欄", view)
+            self.assertIn("m06、s05 無正式測值", view)
+            self.assertIn("季度資料不插值成月資料", view)
+
     def test_shared_chart_viewer_is_present_for_all_links_and_survives_education_repack(self):
         import re
         view = builder._quarterly_chart_markup('<section id="v703-research-charts"></section>')

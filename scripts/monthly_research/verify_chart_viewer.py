@@ -39,6 +39,16 @@ def exercise(root):
                 const response = await fetch(link.href);
                 return response.ok && (await response.text()).includes('month_end,macro_observation_date');
             }""")
+            archive=page.locator("#v70-legacy-quarterly-plots summary")
+            if archive.count():
+                assert not page.locator("#v70-legacy-quarterly-plots").evaluate("node => node.open")
+                archive.tap()
+            if page.locator("#v70-spy-education-comparison").count():
+                comparison=page.locator("#v70-spy-education-comparison")
+                monthly=comparison.locator("#v70-education-msafe-chart").bounding_box()
+                mini=comparison.locator(".tradingview-widget-container").bounding_box()
+                assert monthly["y"] < mini["y"] and monthly["width"]>=280 and mini["width"]>=280
+                assert comparison.locator("script[src*=mini-symbol-overview]").count()==1
             box = page.locator("#v70-chart-zoom")
             assert not box.is_visible()
             for ix in range(15):

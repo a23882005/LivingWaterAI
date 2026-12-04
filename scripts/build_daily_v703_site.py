@@ -61,9 +61,9 @@ except ModuleNotFoundError:
     from scripts.monthly_research.v70_month_end import BANKS as MONTH_END_BANKS, MONTHLY_PUBLIC, MONTHLY_CSV
 
 try:
-    from monthly_research.spy_tradingview_widget import widget_markup as spy_widget_markup
+    from monthly_research.spy_tradingview_widget import education_layout, widget_markup as spy_widget_markup
 except ModuleNotFoundError:
-    from scripts.monthly_research.spy_tradingview_widget import widget_markup as spy_widget_markup
+    from scripts.monthly_research.spy_tradingview_widget import education_layout, widget_markup as spy_widget_markup
 
 RESEARCH_CHARTS = {
     "macro_raw.png": "Macro-SaFe_原始值_SP500後3M.png",
@@ -930,6 +930,8 @@ def build(macro_path, supplement_path, html_path, dest, batch_time=None):
     out.mkdir(parents=True, exist_ok=True)
     copy_research_charts(out)
     updated_html = show_latest_wallstreet_forecasts(_quarterly_chart_markup(updated_html))
+    if Path(html_path).name.endswith("-education-candidate.html"):
+        updated_html = education_layout(updated_html)
     rolling_history = history_payload()
     updated_html = embed_history(updated_html, rolling_history)
     (out / "V70_macro_latest.json").write_text(json.dumps(feed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

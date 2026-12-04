@@ -35,6 +35,7 @@ jobs:
     env:
       SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
       RELEASE: quarterly-${{ github.run_id }}-${{ github.run_attempt }}
+      V70_EDUCATION_WIDGET_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, 'education SPY Mini') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,7 +82,7 @@ jobs:
           username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
           password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
           port: 65002
-          envs: LW_DIR,RELEASE
+          envs: LW_DIR,RELEASE,V70_EDUCATION_WIDGET_ONLY
           script: |
             set -eu
             cd "$LW_DIR"
@@ -107,6 +108,7 @@ jobs:
             restore() {
               if [ "$done_ok" = false ]; then
                 for name in education engineering; do
+                  [ "${V70_EDUCATION_WIDGET_ONLY:-false}" != true ] || [ "$name" != engineering ] || continue
                   front="$live"
                   [ "$name" != engineering ] || front="$live/v70-engineering"
                   cp -pf "$work/backup/$name/index.html" "$front/index.html" || true
@@ -123,6 +125,7 @@ jobs:
             }
             trap restore EXIT
             for name in education engineering; do
+              [ "${V70_EDUCATION_WIDGET_ONLY:-false}" != true ] || [ "$name" != engineering ] || continue
               front="$live"
               [ "$name" != engineering ] || front="$live/v70-engineering"
               mkdir -p "$front/v70-research-charts"

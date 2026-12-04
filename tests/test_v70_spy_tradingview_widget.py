@@ -34,3 +34,18 @@ class SpyWidgetTests(unittest.TestCase):
             restore_widget_after_education_projection(widget_markup()*2)
         with self.assertRaises(ValueError):
             restore_widget_after_education_projection('<div id="v70-spy-tradingview"></div>')
+
+    def test_education_comparison_is_full_width_and_does_not_duplicate_monthly_series(self):
+        from scripts.monthly_research.spy_tradingview_widget import education_layout, MINI_SCRIPT_URL
+        template=Path("系統工程/總經V70/教育版/V70-3-27-education-candidate.html").read_text(encoding="utf-8")
+        model=_quarterly_chart_markup(template)
+        page=education_layout(model)
+        self.assertIn(SCRIPT_URL,model)
+        self.assertNotIn(MINI_SCRIPT_URL,model)
+        self.assertNotIn(SCRIPT_URL,page)
+        self.assertEqual(page.count(MINI_SCRIPT_URL),1)
+        self.assertIn('"dateRange":"12M"',page)
+        self.assertEqual(page.count('src="v70-research-charts/macro_monthly.png"'),1)
+        self.assertLess(page.index('id="v70-education-msafe-chart"'),page.index(MINI_SCRIPT_URL))
+        self.assertIn('<details id="v70-legacy-quarterly-plots"',page)
+        self.assertEqual(education_layout(page),page)

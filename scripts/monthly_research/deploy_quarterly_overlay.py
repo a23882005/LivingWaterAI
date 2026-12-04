@@ -79,6 +79,12 @@ def stage(out):
         page = original.decode("utf-8")
         replacement = show_latest_wallstreet_forecasts(_quarterly_chart_markup(page, QUARTERLY_RESEARCH_DIR),
                                                      QUARTERLY_RESEARCH_DIR)
+        education_only=os.environ.get("V70_EDUCATION_WIDGET_ONLY") == "true"
+        if name == "education":
+            from scripts.monthly_research.spy_tradingview_widget import education_layout
+            replacement = education_layout(replacement)
+        elif education_only:
+            replacement = page
         preserve_other_sections(page, replacement)
         if not all(marker in replacement for marker in ('id="v70-quarterly-monthly"', 'id="v703-wallstreet-latest"', 'id="v70-month-end-comparison"')):
             raise ValueError(f"No monthly overlay in {name}")

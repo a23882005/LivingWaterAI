@@ -300,10 +300,10 @@ showAvailability();"""
         if any(text in check.locator("body").inner_text() for text in ("Rule Owner=V70", "22項計分輸入")):
             raise ValueError("Engineering header in education homepage")
         try:
-            from monthly_research.spy_tradingview_widget import restore_widget_after_education_projection
+            from monthly_research.spy_tradingview_widget import education_layout, restore_widget_after_education_projection
         except ModuleNotFoundError:
-            from scripts.monthly_research.spy_tradingview_widget import restore_widget_after_education_projection
-        html = restore_widget_after_education_projection(html)
+            from scripts.monthly_research.spy_tradingview_widget import education_layout, restore_widget_after_education_projection
+        html = education_layout(restore_widget_after_education_projection(html))
         (output / "index.html").write_text(add_viewer_script(html), encoding="utf-8")
         browser.close()
 

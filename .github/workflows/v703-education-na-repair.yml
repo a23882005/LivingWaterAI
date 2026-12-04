@@ -1,0 +1,97 @@
+name: V70 Education repair daily results without changing approved charts
+on:
+  push:
+    branches: [dot/v70-sixteen-chart-publication]
+    paths: ['.github/workflows/v703-education-na-repair.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lw-v703-site-deploy-refs/heads/main
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
+      RELEASE: education-na-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: repair
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -q playwright && python -m playwright install chromium --with-deps
+      - name: Validate source, render Education, test and preserve approved gallery
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: |
+          set -eu
+          cp repair/scripts/monthly_research/v703_repair_education_data.py scripts/monthly_research/
+          python -m scripts.monthly_research.v703_repair_education_data stage
+          python scripts/build_v70_education_results.py build/na-edu-model education/v70-education-demo.html build/na-edu-built
+          python -m scripts.monthly_research.v703_repair_education_data merge
+          python -m scripts.monthly_research.v703_repair_education_data preview
+      - name: Stage the static public projection outside the web directory
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          source: build/na-edu-release/*
+          target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/../v70-private/${{ env.RELEASE }}
+          strip_components: 2
+      - name: Promote only the public Education index
+        id: promote
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,RELEASE
+          script: |
+            set -eu
+            cd "$LW_DIR"
+            test "$(basename "$PWD")" = public_html
+            work="$(cd "../v70-private/$RELEASE" && pwd -P)"
+            test "$(sha256sum index.html | cut -d' ' -f1)" = "$(cat "$work/education.sha")"
+            test "$(sha256sum v70-engineering/index.html | cut -d' ' -f1)" = "$(cat "$work/engineering.sha")"
+            test "$(sha256sum v70-engineering/V70_macro_latest.json | cut -d' ' -f1)" = "$(cat "$work/engineering-feed.sha")"
+            cp -p index.html "$work/previous.html"
+            cp "$work/index.html" ".index.$RELEASE"
+            mv -f ".index.$RELEASE" index.html
+      - name: Verify live Education values and preserve Engineering
+        id: verify
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: python -m scripts.monthly_research.v703_repair_education_data verify
+      - name: Roll back only this release if verification fails
+        if: failure() && steps.promote.outcome == 'success' && steps.verify.outcome == 'failure'
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,RELEASE
+          script: |
+            set -eu
+            cd "$LW_DIR"
+            work="$(cd "../v70-private/$RELEASE" && pwd -P)"
+            cmp -s index.html "$work/index.html"
+            cp -p "$work/previous.html" ".index.rollback.$RELEASE"
+            mv -f ".index.rollback.$RELEASE" index.html

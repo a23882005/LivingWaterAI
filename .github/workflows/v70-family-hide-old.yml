@@ -1,0 +1,63 @@
+name: V70 retire old Engineering comparison charts
+on:
+  push:
+    branches: [dot/v70-sixteen-chart-publication]
+    paths: ['.github/workflows/v70-family-hide-old.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lw-v703-site-deploy-refs/heads/main
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
+      RELEASE: family-spy-retire-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read live Engineering and hide superseded series
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: python -m scripts.monthly_research.hide_old_engineering_charts stage build/family-snapshot
+      - name: Stage the corrected protected HTML
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          source: build/family-snapshot/*
+          target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/../v70-private/${{ env.RELEASE }}
+          strip_components: 2
+      - name: Promote Engineering HTML only
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,RELEASE
+          script: |
+            set -eu
+            cd "$LW_DIR"
+            test "$(basename "$PWD")" = public_html
+            live="$PWD/v70-engineering"
+            work="$(cd "../v70-private/$RELEASE" && pwd -P)"
+            test "$(sha256sum "$live/index.html" | cut -d' ' -f1)" = "$(cat "$work/original.sha")"
+            test "$(sha256sum "$live/V70_macro_latest.json" | cut -d' ' -f1)" = "$(cat "$work/daily.sha")"
+            test "$(sha256sum "$PWD/index.html" | cut -d' ' -f1)" = "$(cat "$work/education.sha")"
+            cp -p "$live/index.html" "$work/engineering-original.html"
+            cp "$work/index.html" "$live/.index.$RELEASE"
+            mv -f "$live/.index.$RELEASE" "$live/index.html"
+      - name: Read back Engineering and confirm Education unchanged
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: python -m scripts.monthly_research.hide_old_engineering_charts verify build/family-snapshot

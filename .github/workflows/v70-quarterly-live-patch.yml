@@ -55,6 +55,8 @@ jobs:
           actual="$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)"
           test -z "$REQUESTED_TREE" || test "$actual" = "$REQUESTED_TREE"
           python -m scripts.monthly_research.deploy_quarterly_overlay stage build/v70-quarterly-patch
+      - name: Protect both approved 16-chart layouts before publishing
+        run: python scripts/v70_release_contract.py charts build/v70-quarterly-patch/education/index.html build/v70-quarterly-patch/engineering/index.html
       - name: Check the single SPY widget on both staged editions
         run: python -m unittest discover -s tests -p 'test_v70_spy_tradingview_widget.py'
       - name: Exercise all charts in a mobile browser before publishing

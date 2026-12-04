@@ -116,7 +116,7 @@ jobs:
               test "$(hash "$front/V70_macro_latest.json")" = "$(cat "$folder/feed.sha")"
             done
             done_ok=yes
-      - name: Verify both pages, all 32 PNGs, authentication and unchanged daily feeds
+      - name: Record both original sites verified for this quarterly release
         id: verify
         env:
           ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}

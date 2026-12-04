@@ -110,10 +110,27 @@ jobs:
         with:
           name: v70-quarterly-research
           path: ${{ env.ASSET_DIR }}
+      - name: Keep existing galleries while formal inputs are pending
+        id: source_gate
+        env:
+          V70_SIXTEEN_PRIVATE_MANIFEST_URL: ${{ secrets.V70_SIXTEEN_PRIVATE_MANIFEST_URL }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = json.loads(Path("data/v70_sixteen_release_rights.json").read_text(encoding="utf-8"))
+          ready = p["status"] == "AUTHORIZED" and bool(os.environ.get("V70_SIXTEEN_PRIVATE_MANIFEST_URL"))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("ready=" + str(ready).lower(), file=out)
+          if not ready:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+                  print("HOLD: formal same-method private inputs are not connected. Both live galleries are untouched; candidate assets retained for review. No deployment requested.", file=out)
+          PY
       - name: Commit changed research assets and launch both original V70 versions
         if: >-
+          steps.source_gate.outputs.ready == 'true' && (
           github.event_name == 'schedule' || inputs.publish == true || steps.approved.outputs.changed == 'true' ||
-          (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'feat(v70): activate automatic chart and site pipeline'))
+          (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'feat(v70): activate automatic chart and site pipeline')))
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACTS_CHANGED: ${{ steps.refresh.outputs.changed }}

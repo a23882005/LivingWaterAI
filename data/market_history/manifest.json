@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-03T23:54:50.197364+00:00",
+  "generated_at_utc": "2026-12-04T00:13:20.678791+00:00",
   "source": "yfinance (unofficial Yahoo Finance wrapper)",
   "price_basis": "Close=unadjusted; Adj Close=provider-adjusted; dividend cashflows separate",
   "warning": "Adjusted Close is not a tax-adjusted, investor-specific total return",

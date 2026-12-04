@@ -10,6 +10,7 @@ on:
       - '.github/workflows/v70-quarterly-research-monthly.yml'
       - 'scripts/monthly_research/refresh_v70_quarterly.py'
       - 'scripts/monthly_research/v70_month_end.py'
+      - 'scripts/build_daily_v703_site.py'
       - 'tests/test_v70_month_end.py'
       - 'data/macro_safety_daily.csv'
       - 'data/wallstreet5_forecasts.json'
@@ -46,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Detect approved input update on main
+      - name: Detect data or scoped public chart publication update on main
         id: approved
         if: github.event_name == 'push'
         env:
@@ -56,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$BEFORE" != '0000000000000000000000000000000000000000'
-          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json config/v70_quarterly_bank_sources.json data/macro_safety_daily.csv data/wallstreet5_forecasts.json)"
+          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json config/v70_quarterly_bank_sources.json data/macro_safety_daily.csv data/wallstreet5_forecasts.json .github/workflows/v70-quarterly-research-monthly.yml scripts/monthly_research/v70_month_end.py scripts/build_daily_v703_site.py)"
           if [ -z "$changed" ]; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

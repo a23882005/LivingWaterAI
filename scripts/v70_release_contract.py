@@ -133,19 +133,19 @@ def section_span(page, section_id):
     matches, stack = [], []
 
     class Sections(HTMLParser):
-        def offset(self):
+        def absolute_position(self):
             row, column = self.getpos()
             return lines[row - 1] + column
 
         def handle_starttag(self, tag, attrs):
             if tag == "section":
-                stack.append((dict(attrs).get("id"), self.offset()))
+                stack.append((dict(attrs).get("id"), self.absolute_position()))
 
         def handle_endtag(self, tag):
             if tag == "section" and stack:
                 ident, pos = stack.pop()
                 if ident == section_id:
-                    matches.append((pos, page.index(">", self.offset()) + 1))
+                    matches.append((pos, page.index(">", self.absolute_position()) + 1))
 
     Sections().feed(page)
     if len(matches) != 1:

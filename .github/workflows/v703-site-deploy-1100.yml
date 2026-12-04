@@ -411,7 +411,9 @@ jobs:
           SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
           ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
           ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
-        run: python scripts/v70_release_contract.py carry-live build/education-results/index.html build/engineering/index.html
+        run: |
+          cp build/engineering/index.html build/engineering-github.html
+          python scripts/v70_release_contract.py carry-live build/education-results/index.html build/engineering/index.html
       - name: Protect both approved 16-chart layouts before publishing
         run: python scripts/v70_release_contract.py charts build/education-results/index.html build/engineering/index.html
       - name: Publish matching JSON beside official GitHub HTML
@@ -426,7 +428,7 @@ jobs:
               target=Path(name)
               atomic_write(target, source.read_bytes())
               assert json.loads(target.read_text(encoding='utf-8'))==data
-          atomic_write('系統工程/總經V70/V70-3-27.html',Path('build/engineering/index.html').read_bytes())
+          atomic_write('系統工程/總經V70/V70-3-27.html',Path('build/engineering-github.html').read_bytes())
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

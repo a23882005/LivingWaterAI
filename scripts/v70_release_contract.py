@@ -171,7 +171,7 @@ class NoRedirect(HTTPRedirectHandler):
 def fetch_live_gallery():
     base = (os.environ.get("SITE_BASE_URL") or "https://www.happihelp.com").rstrip("/")
     origin = urlsplit(base)
-    if (origin.scheme != "https" or not origin.netloc or origin.username or origin.password
+    if (origin.scheme != "https" or origin.hostname != "www.happihelp.com" or origin.port not in (443, None) or origin.username or origin.password
             or origin.query or origin.fragment or origin.path):
         raise ValueError("expected the canonical HTTPS site origin")
     user, password = os.environ["ENGINEERING_USER"], os.environ["ENGINEERING_PASSWORD"]

@@ -14,6 +14,7 @@ from scripts import build_daily_v703_site as builder
 from scripts.monthly_research import v70_sixteen_input_producer as source
 from scripts.monthly_research import v70_sixteen_publication as publication
 from scripts.monthly_research.spy_tradingview_widget import education_layout
+from scripts.monthly_research.v70_spy_forward_close import first_session, session_calendar
 
 
 def csv_bytes(rows):
@@ -38,12 +39,16 @@ class RendererRelease(unittest.TestCase):
         monthly = [{"snapshot_date": month(i), "health_score_neutral5_candidate": scores[i],
                     "slope_points_per_month": scores[i] - scores[i-1] if i else ""}
                    for i in range(82)]
+        targets = [date.fromisoformat(month((i+1)*3)) for i in range(28)]
+        calendar = session_calendar(targets)
         quarterly = []
         closes = []
         for i in range(28):
             matured = i < 27
-            row = {"季度觀察交易日": month(i*3), "三個月目標日": month((i+1)*3),
-                   "後三個月取價交易日": month((i+1)*3) if matured else "",
+            target = targets[i]
+            session = first_session(calendar, target).isoformat()
+            row = {"季度觀察交易日": month(i*3), "三個月目標日": target.isoformat(),
+                   "後三個月取價交易日": session if matured else "",
                    "Macro-SaFe原始體質分_0至100": scores[i*3],
                    "Macro-SaFe季度微分_分數點每季": scores[i*3] - scores[(i-1)*3] if i else ""}
             for bank in ("高盛", "摩根大通", "摩根士丹利", "美國銀行", "瑞銀"):
@@ -51,7 +56,7 @@ class RendererRelease(unittest.TestCase):
                 row[bank + "_季度微分_百分點每季"] = (i % 8 - (i-1) % 8) if i else ""
             quarterly.append(row)
             if matured:
-                closes.append({"date": month((i+1)*3), "close": 310 + 9*i})
+                closes.append({"date": session, "close": 310 + 9*i})
         base = "https://fixture.invalid/"
         data = {"monthly.csv": csv_bytes(monthly), "closes.csv": csv_bytes(closes)}
         mock_transport = {base + k: v for k, v in data.items()}

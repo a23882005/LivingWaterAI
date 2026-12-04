@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import hashlib
 import html
 import io
@@ -17,6 +17,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import ZipFile
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "data/v70_sixteen_release_rights.json"
@@ -25,6 +26,10 @@ REQUIRED_SCOPE = {"engineering", "spy-usd-unadjusted-close-display",
 NAMES = tuple(f"chart-{i:02d}.png" for i in range(1,17))
 INPUTS = ("monthly.csv", "quarterly.csv", "closes.csv", "provenance.json")
 GUIDE = Path(__file__).with_name("v70_sixteen_reading_guide.md")
+
+
+def source_today():
+    return datetime.now(ZoneInfo("America/New_York")).date()
 
 
 def rights(now, policy=None):
@@ -118,7 +123,7 @@ def selected(root=None, now=None):
     root=root or os.environ.get("V70_SIXTEEN_DIR")
     if not root:
         return None
-    if not rights(now or date.today()):
+    if not rights(now or source_today()):
         raise ValueError("Refusing to install unlicensed V70 chart assets")
     p=Path(root)
     return (p,checked_charts(p))
@@ -159,8 +164,8 @@ def main():
     parser.add_argument("--font",type=Path,default=Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"))
     args=parser.parse_args()
     if args.mode=="enabled":
-        print(str(bool(rights(date.today()))).lower())
-    elif prepare(args.out,args.font,date.today()):
+        print(str(bool(rights(source_today()))).lower())
+    elif prepare(args.out,args.font,source_today()):
         env=os.environ.get("GITHUB_ENV")
         if env:
             with open(env,"a",encoding="utf-8") as f:f.write(f"V70_SIXTEEN_DIR={args.out.resolve()}\n")

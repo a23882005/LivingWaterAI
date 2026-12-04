@@ -1,7 +1,7 @@
 """Render the 16 V70 images from explicit, independently checked source files."""
 from argparse import ArgumentParser
 import csv, math
-from datetime import date, timedelta
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
@@ -12,7 +12,7 @@ from matplotlib.font_manager import fontManager
 from matplotlib.ticker import MaxNLocator
 from fontTools.ttLib import TTCollection
 from tempfile import gettempdir
-from bisect import bisect_left
+from scripts.monthly_research.v70_spy_forward_close import forward_closes
 
 p=ArgumentParser()
 for flag in ('monthly','quarterly','closes','font','out'):
@@ -39,18 +39,7 @@ for row in read(args.closes):
  if not math.isfinite(value) or value<=0 or day in closes:
   raise ValueError('Invalid or duplicate licensed closing quote')
  if day<=args.as_of:closes[day]=value
-dr=sorted(closes)
-spot=[]
-for row in q:
- target=date.fromisoformat(row['三個月目標日'])
- if target>args.as_of:spot.append(math.nan);continue
- k=bisect_left(dr,target)
- if k==len(dr) or dr[k]-target>timedelta(days=5):
-  raise ValueError(f'Missing licensed SPY close on/after {target}')
- expected=row['後三個月取價交易日']
- if expected and date.fromisoformat(expected)!=dr[k]:
-  raise ValueError(f'Licensed close date disagrees with published calendar: {target}')
- spot.append(closes[dr[k]])
+spot=forward_closes(q, closes, args.as_of)
 last=max(i for i,v in enumerate(spot) if math.isfinite(v))
 font=args.font
 if font.suffix.lower()=='.ttc':

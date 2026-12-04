@@ -10,6 +10,6 @@
 
 ## 啟用條件
 1. 核實並記錄 合格資料商的 SPY 歷史收盤價公開展示授權，以及 MSAFE 模型使用之第三方資料的公開衍生圖權利、涵蓋範圍與有效期。填寫 data/v70_sixteen_release_rights.json；不得將 PENDING 人為改寫成已授權。
-2. 將正式、同口徑的月度研究資料及原五家的季度來源，以及合格的 SPY 日收盤價，交給有權限的既有來源流程自動供應私有 HTTPS 清單。不得把月底公式拼到歷史回算序列，也不要把指數點位或百分比代替 SPY 實際收盤價。清單只允許 monthly.csv 和 closes.csv 兩個帶 HTTPS URL、SHA-256 的檔案項。使用 v70-sixteen-licensed-source-v1，列 as_of、spy_evidence、msafe_derived_evidence、series（SPY USD unadjusted close）、msafe_frequency（monthly）和 msafe_method（須與權利配置完全相同）。Action 以同一提交的正式季度表補成第三份資料。輸入 as_of 可供月度週期重用，逾 40 天拒收。目標日依核准季度日曆，取當日或下一有效交易日；已成熟缺資料即停止。
+2. 將正式、同口徑的月度研究資料及原五家的季度來源，以及合格的 SPY 日收盤價，交給有權限的既有來源流程自動供應私有 HTTPS 清單。不得把月底公式拼到歷史回算序列，也不要把指數點位或百分比代替 SPY 實際收盤價。清單只允許 monthly.csv 和 closes.csv 兩個帶 HTTPS URL、SHA-256 的檔案項。使用 v70-sixteen-licensed-source-v1，列 as_of、spy_evidence、msafe_derived_evidence、series（SPY USD unadjusted close）、msafe_frequency（monthly）和 msafe_method（須與權利配置完全相同）。Action 以同一提交的正式季度表補成第三份資料。輸入 as_of 可供月度週期重用，逾 40 天拒收。SPY 取三個月目標日當天或之後第一個美股正常交易日。日期型來源清單以紐約日曆計：交易日當天仍留白，下一紐約日才檢查該日正式收盤價。休市不誤報缺值；成熟後缺精確交易日就停止，不以後一天代填。
 3. 在 GitHub Actions 環境設定 V70_SIXTEEN_PRIVATE_MANIFEST_URL 及需要時設定 V70_SIXTEEN_PRIVATE_INPUT_TOKEN；來源 host 與書面證據記錄須相符。私有資料包提供端未接通前，不要宣稱能全自動更新。
 4. 先跑 tests/test_v70_sixteen_publication.py、原圖表回歸與手機縮放驗證，再執行原雙版發布動作。工程版讀回 16 圖與說明，教育版讀回原有上下對照後，才能認定上線。權利或輸入有問題時保留既有網站，不發布不完整內容。

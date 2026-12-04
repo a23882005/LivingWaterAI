@@ -1,20 +1,20 @@
 {
   "region": "taiwan",
-  "generated_utc": "2026-12-03T08:00:39.707770+00:00",
+  "generated_utc": "2026-12-04T15:12:26.434389+00:00",
   "universe_source": "config/ib_taiwan_symbols.txt",
   "data_source": "Yahoo Finance via yfinance",
   "items": {
     "0050.TW": {
       "status": "OK",
-      "latest_observation": "2026-12-03",
-      "rows": 4386,
-      "last_verified_utc": "2026-12-03T08:00:39.707770+00:00"
+      "latest_observation": "2026-12-04",
+      "rows": 4387,
+      "last_verified_utc": "2026-12-04T15:12:26.434389+00:00"
     },
     "2330.TW": {
       "status": "OK",
-      "latest_observation": "2026-12-03",
-      "rows": 6692,
-      "last_verified_utc": "2026-12-03T08:00:39.707770+00:00"
+      "latest_observation": "2026-12-04",
+      "rows": 6693,
+      "last_verified_utc": "2026-12-04T15:12:26.434389+00:00"
     },
     "00679B.TW": {
       "status": "MISSING",

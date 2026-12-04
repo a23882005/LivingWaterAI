@@ -36,6 +36,18 @@ jobs:
           set -eu
           cp repair/scripts/monthly_research/v703_repair_education_data.py scripts/monthly_research/
           python -m scripts.monthly_research.v703_repair_education_data stage
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/build_v70_education_results.py')
+          s=p.read_text()
+          marker='raise ValueError("Engineering header in education homepage")'
+          start=s.index('\n',s.index(marker))+1
+          end=s.index('        browser.close()',start)
+          assert 'index.html' in s[start:end]
+          # The old optional comparison/widget tail is not part of this release:
+          # restore the entire approved public gallery verbatim in the next step.
+          p.write_text(s[:start]+'        (output / "index.html").write_text(add_viewer_script(html), encoding="utf-8")\n'+s[end:])
+          PY
           python scripts/build_v70_education_results.py build/na-edu-model education/v70-education-demo.html build/na-edu-built
           python -m scripts.monthly_research.v703_repair_education_data merge
           python -m scripts.monthly_research.v703_repair_education_data preview

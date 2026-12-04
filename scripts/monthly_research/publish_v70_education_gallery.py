@@ -1,4 +1,4 @@
-"""Publish only 16 MSAFE / forecast-target PNGs to Education."""
+"""Publish the 16 approved original-method Education charts without a benchmark overlay."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import html
@@ -12,13 +12,27 @@ from zipfile import ZipFile
 from scripts.monthly_research.hide_old_engineering_charts import section_span
 from scripts.monthly_research.publish_v70_family_snapshot import PROTECTED, TITLES, NAMES, digest, pull
 
-FILE = "1_J6lPy9rGgNqmDBvGhKhzhzDrWPbqNI-"
-HASH = "2ef4e979ec46e5494e726ea36e535c2f7364670ae85aabc0a5687cb5e8ec6c04"
+FILE = "1C2dxTi-LbMLq2XbKZ1l-3-E44N022RD5"
+HASH = "71e8ae01fded91f6c6e7dfdfae48119004b5d4021eb8d36c91ac327517c3b5ab"
 ASSETS = "v70-education-charts-" + HASH[:12]
-TITLES = TITLES[:4] + tuple(
-    f"{bank}｜{label}" for bank in ("高盛", "摩根大通", "摩根士丹利", "美國銀行", "瑞銀")
-    for label in ("年底目標季度觀察", "年底目標季變化")
-) + ("MSAFE季線／五家機構年底目標", "MSAFE季變化／五家機構年底目標季變化")
+TITLES = (
+    "MSAFE｜月線",
+    "MSAFE｜月變化",
+    "MSAFE｜季線",
+    "MSAFE｜季變化",
+    "高盛｜季線",
+    "高盛｜季變化",
+    "摩根大通｜季線",
+    "摩根大通｜季變化",
+    "摩根士丹利｜季線",
+    "摩根士丹利｜季變化",
+    "美國銀行｜季線",
+    "美國銀行｜季變化",
+    "瑞銀｜季線",
+    "瑞銀｜季變化",
+    "MSAFE季線／五家機構季線",
+    "MSAFE季變化／五家機構季變化",
+)
 
 
 def fetch():

@@ -363,6 +363,11 @@ class CurrentMonthlyCalendarRefreshTests(unittest.TestCase):
         clock = SimpleNamespace(**{n:getattr(dt,n) for n in dir(dt) if not n.startswith('__')})
         clock.datetime = Fixed
         with tempfile.TemporaryDirectory() as folder, patch.object(refresh,'ROOT',pathlib.Path(folder)), patch.object(refresh,'dt',clock):
+            before = copy.deepcopy(self.core)
+            calendar_only = refresh.refresh_monthly_release_calendars(
+                Session(), self.core, former, advance_services=False)
+            self.assertEqual(self.core, before)
+            self.assertEqual(calendar_only['items']['m15']['observation_month'], '2026-10')
             updated = refresh.refresh_monthly_release_calendars(Session(), self.core, former)
             self.assertEqual(self.core['items']['m15']['observation_date'], '2026-11-01')
             self.assertEqual(self.core['items']['m15']['value'], 55.8)

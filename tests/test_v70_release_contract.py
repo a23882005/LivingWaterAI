@@ -134,3 +134,34 @@ class WorkflowRegressions(unittest.TestCase):
         self.assertIn("types: [completed]", events)
         self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", mail)
         self.assertIn("SOURCE_RUN_PATH:", mail)
+
+
+class SourceObservationAudit(unittest.TestCase):
+    @staticmethod
+    def rows():
+        dates = [(y, m) for y in range(2020, 2027) for m in range(1, 13) if (y, m) <= (2026, 11)]
+        return [
+            f"{y:04d}-{m:02d}-05,method-a,50,{('0' if i else 'NA')}"
+            for i, (y, m) in enumerate(dates)
+        ]
+
+    @staticmethod
+    def audit(rows):
+        from datetime import date
+        from scripts.monthly_research.v70_sixteen_input_producer import audit_monthly
+        header = "snapshot_date,scoring_version,health_score_neutral5_candidate,slope_points_per_month\n"
+        return audit_monthly((header + "\n".join(rows)).encode(),
+                             date(2026, 12, 3), date(2026, 12, 4), "method-a")
+
+    def test_november_snapshot_can_be_published_in_early_december(self):
+        self.assertEqual(self.audit(self.rows()), "2026-11-05")
+
+    def test_fresh_manifest_does_not_make_october_rows_current(self):
+        with self.assertRaisesRegex(ValueError, "actual last monthly observation is stale"):
+            self.audit(self.rows()[:-1])
+
+    def test_same_frequency_does_not_make_a_different_method_or_fake_delta_valid(self):
+        good = self.rows()
+        for bad in ["2026-11-05,other,50,0", "2026-11-30,method-a,50,0", "2026-11-05,method-a,50,1"]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.audit(good[:-1] + [bad])

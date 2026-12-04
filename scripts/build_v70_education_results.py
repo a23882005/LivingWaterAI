@@ -4,7 +4,6 @@ from zoneinfo import ZoneInfo
 import argparse
 import json
 from pathlib import Path
-from playwright.sync_api import sync_playwright
 try:
     from v70_chart_viewer import add_viewer_script
 except ModuleNotFoundError:
@@ -61,6 +60,8 @@ def graft_education_research(page, education_page):
 
 
 def build(site, template, output, education_research=None):
+    from playwright.sync_api import sync_playwright
+
     feed = json.loads((site / "V70_macro_latest.json").read_text())
     with sync_playwright() as runtime:
         browser = runtime.chromium.launch()

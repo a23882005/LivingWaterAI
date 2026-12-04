@@ -1,0 +1,74 @@
+name: Configure Android pilot OpenAI credentials
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-pilot-openai.yml]
+permissions:
+  contents: read
+concurrency: android-pilot-hostinger-deploy
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      APP_OPENAI_KEY: ${{ secrets.LW_ANDROID_OPENAI_API_KEY }}
+      LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+    steps:
+      - name: Check authorized dedicated project key without showing it
+        id: ready
+        run: |
+          if [ -z "${APP_OPENAI_KEY:-}" ]; then
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo 'OpenAI is not configured; no production changes and no API charges.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$APP_OPENAI_KEY" =~ ^sk-[A-Za-z0-9_-]{20,500}$ ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Dedicated project secret has invalid format.'
+            exit 1
+          fi
+      - name: Check one minimal Responses call before enabling
+        if: steps.ready.outputs.ready == 'true'
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          body={'model':'gpt-5-mini','input':'Reply OK','max_output_tokens':50,'store':False}
+          req=urllib.request.Request('https://api.openai.com/v1/responses',data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+os.environ['APP_OPENAI_KEY'],'Content-Type':'application/json'})
+          with urllib.request.urlopen(req,timeout=22) as r:
+              result=json.load(r)
+          assert isinstance(result.get('id'),str)
+          print('Dedicated credential reached OpenAI Responses; no Family data sent.')
+          PY
+      - name: Enable OpenAI only on isolated Android cloud backend
+        if: steps.ready.outputs.ready == 'true'
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,APP_OPENAI_KEY
+          command_timeout: 90s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            private="$(dirname "$root")/.livingwater-android-pilot"
+            test -d "$private" && test ! -L "$private"
+            umask 077
+            python3 - "$private/host-settings.json" <<'PY'
+            import json, os, pathlib, re, stat, sys, tempfile
+            p=pathlib.Path(sys.argv[1])
+            assert p.is_file() and not p.is_symlink() and not (p.stat().st_mode & 0o077)
+            key=os.environ['APP_OPENAI_KEY']
+            assert re.fullmatch('sk-[A-Za-z0-9_-]{20,500}',key)
+            settings=json.loads(p.read_text())
+            settings.update(openai_api_key=key,openai_model='gpt-5-mini')
+            fd, candidate=tempfile.mkstemp(prefix='.settings-',dir=p.parent)
+            try:
+                with os.fdopen(fd,'w') as f:
+                    json.dump(settings,f); f.flush();os.fsync(f.fileno())
+                os.replace(candidate,p)
+            finally:
+                if os.path.exists(candidate): os.unlink(candidate)
+            print('ANDROID_OPENAI_ENABLED_ON_PRIVATE_SERVER')
+            PY

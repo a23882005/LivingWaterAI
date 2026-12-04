@@ -20,7 +20,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "data/v70_sixteen_release_rights.json"
-REQUIRED_SCOPE = {"education-public", "engineering", "spy-usd-unadjusted-close-display",
+REQUIRED_SCOPE = {"engineering", "spy-usd-unadjusted-close-display",
                   "msafe-derived-static-charts"}
 NAMES = tuple(f"chart-{i:02d}.png" for i in range(1,17))
 INPUTS = ("monthly.csv", "quarterly.csv", "closes.csv", "provenance.json")
@@ -31,7 +31,7 @@ def rights(now, policy=None):
     p = json.loads((policy or POLICY).read_text(encoding="utf-8"))
     if p.get("status") != "AUTHORIZED":
         return None
-    if not all(p.get(k) for k in ("spy_evidence", "msafe_derived_evidence", "valid_through", "source_hosts")):
+    if not all(p.get(k) for k in ("spy_evidence", "msafe_derived_evidence", "valid_through", "source_hosts", "msafe_method")):
         raise ValueError("Authorized policy lacks evidence, expiry or a source allowlist")
     if not REQUIRED_SCOPE.issubset(p.get("scope", [])):
         raise ValueError("Missing display scope")
@@ -88,10 +88,10 @@ def prepare(out, font, now):
     if policy is None:
         print("V70 chart16: HOLD, public display permission not recorded; keep current site")
         return False
-    url=os.environ.get("V70_SIXTEEN_PRIVATE_INPUT_URL")
-    if not url:
-        raise ValueError("Missing private licensed input source")
-    raw=read_input(url,policy["source_hosts"],os.environ.get("V70_SIXTEEN_PRIVATE_INPUT_TOKEN"))
+    from scripts.monthly_research.v70_sixteen_input_producer import source_bundle
+    def fetch(url):
+        return read_input(url,policy["source_hosts"],os.environ.get("V70_SIXTEEN_PRIVATE_INPUT_TOKEN"))
+    raw=source_bundle(ROOT,now,policy,fetch)
     with TemporaryDirectory() as tmp:
         temp=Path(tmp)
         source_date=unpack_checked(raw,temp,now,policy)

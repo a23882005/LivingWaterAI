@@ -311,7 +311,7 @@ jobs:
           fi
       - name: Build authorized 16-chart set once for this release
         env:
-          V70_SIXTEEN_PRIVATE_INPUT_URL: ${{ secrets.V70_SIXTEEN_PRIVATE_INPUT_URL }}
+          V70_SIXTEEN_PRIVATE_MANIFEST_URL: ${{ secrets.V70_SIXTEEN_PRIVATE_MANIFEST_URL }}
           V70_SIXTEEN_PRIVATE_INPUT_TOKEN: ${{ secrets.V70_SIXTEEN_PRIVATE_INPUT_TOKEN }}
         run: |
           set -euo pipefail
@@ -346,7 +346,7 @@ jobs:
           python scripts/build_daily_v703_site.py --batch-time "$batch_time" --html "系統工程/總經V70/V70-3-27_工程版_瀏覽統計候選版.html" --out build/engineering
           python scripts/build_daily_v703_site.py --batch-time "$batch_time" --html "系統工程/總經V70/教育版/V70-3-27-education-candidate.html" --out build/site
           cmp build/site/V70_macro_latest.json build/engineering/V70_macro_latest.json
-          diff -qr build/site/v70-research-charts build/engineering/v70-research-charts
+          diff -qr -x "chart-*.png" build/site/v70-research-charts build/engineering/v70-research-charts
           if [ -n "$REQUESTED_TREE" ]; then
             test "$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)" = "$REQUESTED_TREE"
           fi
@@ -444,7 +444,7 @@ jobs:
           path: build/site/
           if-no-files-found: warn
       - name: Render final education homepage before any site upload
-        run: python scripts/build_v70_education_results.py build/engineering education/v70-education-demo.html build/education-results
+        run: python scripts/build_v70_education_results.py build/engineering education/v70-education-demo.html build/education-results --education-research build/site/index.html
       - name: Check deployment configuration
         env:
           LW_HOST: ${{ secrets.HOSTINGER_SFTP_HOST }}
@@ -478,7 +478,9 @@ jobs:
           png=13
           csv=2
           if [ -f "$charts/v70_month_end.csv" ]; then png=15; csv=3; fi
-          test "$(find "$charts" -maxdepth 1 -name '*.png' | wc -l)" -eq "$png"
+          extra="$(find "$charts" -maxdepth 1 -name 'chart-*.png' | wc -l)"
+          [ "$extra" -eq 0 ] || [ "$extra" -eq 16 ]
+          test "$(find "$charts" -maxdepth 1 -name '*.png' | wc -l)" -eq "$((png + extra))"
           test "$(find "$charts" -maxdepth 1 -name '*.csv' | wc -l)" -eq "$csv"
       - name: Upload verified engineering files to the protected directory
         uses: appleboy/scp-action@v1
@@ -511,7 +513,9 @@ jobs:
           token = base64.b64encode(login.encode()).decode()
           build = Path('build/engineering-cap')
           assets = sorted(p.relative_to(build).as_posix() for p in (build/'v70-research-charts').iterdir())
-          assert len(assets) == 15
+          private_series=[n for n in assets if Path(n).name.startswith("chart-")]
+          assert len(private_series) in (0,16)
+          assert len(assets)-len(private_series) in (15,18)
           stamp = str(os.environ['GITHUB_RUN_ID']) + '-' + os.environ['GITHUB_RUN_ATTEMPT']
           for filename in ('index.html', 'V70_macro_latest.json', *assets):
               url = base + '/v70-engineering/' + urllib.parse.quote(filename) + '?release=' + stamp

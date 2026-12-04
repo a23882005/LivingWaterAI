@@ -62,8 +62,10 @@ except ModuleNotFoundError:
 
 try:
     from monthly_research import v70_sixteen_publication as sixteen
+    from monthly_research.spy_tradingview_widget import education_layout, widget_markup as spy_widget_markup
 except ModuleNotFoundError:
     from scripts.monthly_research import v70_sixteen_publication as sixteen
+    from scripts.monthly_research.spy_tradingview_widget import education_layout, widget_markup as spy_widget_markup
 
 RESEARCH_CHARTS = {
     "macro_raw.png": "Macro-SaFe_原始值_SP500後3M.png",
@@ -89,7 +91,7 @@ def _valid_png(path):
     return path.is_file() and path.stat().st_size >= 8 and path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
 
-def copy_research_charts(dest, source_dir=None):
+def copy_research_charts(dest, source_dir=None, *, include_sixteen=True):
     """Copy the fixed 12 quarterly charts, overview, and source tables."""
     source_dir = Path(source_dir) if source_dir else QUARTERLY_RESEARCH_DIR
     output_dir = Path(dest) / "v70-research-charts"
@@ -108,7 +110,7 @@ def copy_research_charts(dest, source_dir=None):
             raise ValueError("Incomplete monthly research assets")
         for path in monthly:
             shutil.copyfile(path, output_dir / path.name)
-    bundle=sixteen.selected()
+    bundle=sixteen.selected() if include_sixteen else None
     if bundle:
         sixteen.copy_into(output_dir, bundle)
     return output_dir, False
@@ -177,7 +179,7 @@ def _month_end_markup(source_dir):
         + f'</tr></thead><tbody>{"".join(cells)}</tbody></table></div></details></div>')
 
 
-def _quarterly_chart_markup(template, source_dir=None):
+def _quarterly_chart_markup(template, source_dir=None, *, include_sixteen=False):
     """Render the fixed quarterly chart set, consensus, and complete value table."""
     section_start = template.find('<section id="v703-research-charts"')
     section_end = template.find("</section>", section_start)
@@ -284,7 +286,7 @@ def _quarterly_chart_markup(template, source_dir=None):
         for kind, name, caption in (("原始值", raw, f"{label}｜原始值"), ("季度微分", diff, f"{label}｜季度微分")):
             figures.append(f'''<figure class="rounded-xl border border-slate-700 bg-slate-950/70 p-2"><figcaption class="text-sm font-semibold text-slate-100 mb-2">{caption}</figcaption><a class="v70-zoom-chart" href="v70-research-charts/{name}" target="_blank" rel="noopener noreferrer"><img src="v70-research-charts/{name}" alt="{label}{kind}與 S&amp;P 500 後三個月實際報酬季度研究圖" loading="lazy" decoding="async" class="w-full h-auto rounded-lg"></a></figure>''')
     overview = '<figure class="rounded-xl border border-slate-700 bg-slate-950/70 p-2"><figcaption class="text-sm font-semibold text-slate-100 mb-2">六組訊號總覽｜原始值與季度微分</figcaption><a class="v70-zoom-chart" href="v70-research-charts/overview.png" target="_blank" rel="noopener noreferrer"><img src="v70-research-charts/overview.png" alt="Macro-SaFe 與五大機構原始值和季度微分總覽，均搭配標普後三個月實際報酬" loading="lazy" decoding="async" class="w-full h-auto rounded-lg"></a></figure>'
-    bundle = sixteen.selected()
+    bundle = sixteen.selected() if include_sixteen else None
     legacy_grid = f'<div class="grid grid-cols-1 2xl:grid-cols-2 gap-5">{"".join(figures)}{overview}</div>'
     month_end = _month_end_markup(source_dir)
     guide_and_gallery = ""
@@ -298,6 +300,7 @@ def _quarterly_chart_markup(template, source_dir=None):
 <h2 id="v703-research-charts-title" class="text-xl font-bold text-emerald-200 mb-2">📈 Macro-SaFe 與五大機構季度研究圖表及數值</h2>
 <p class="text-sm leading-7 text-slate-300 mb-2">{intro}</p>
 <p class="text-xs leading-6 text-amber-200 mb-5">最後季度觀察為 {dated[-1].isoformat()}，不代表最新月度走勢。季度序列為研究候選資料，Macro-SaFe 歷史分數並非正式月度分數；正式月資料只保留真實驗證分數，缺值維持 NA，季度資料不插值成月資料。{maturity_note}五家機構共識家數不包含 Macro-SaFe；原始缺值及無前季值的微分不補值。</p>
+{spy_widget_markup()}
 {month_end}
 {overlay}
 {VIEWER_MARKUP}
@@ -940,8 +943,11 @@ def build(macro_path, supplement_path, html_path, dest, batch_time=None):
         raise ValueError("WALLSTREET5: placeholder still present after build")
     out = Path(dest)
     out.mkdir(parents=True, exist_ok=True)
-    copy_research_charts(out)
-    updated_html = show_latest_wallstreet_forecasts(_quarterly_chart_markup(updated_html))
+    educational = Path(html_path).name.endswith("-education-candidate.html")
+    copy_research_charts(out, include_sixteen=not educational)
+    updated_html = show_latest_wallstreet_forecasts(_quarterly_chart_markup(updated_html, include_sixteen=not educational))
+    if educational:
+        updated_html = education_layout(updated_html)
     rolling_history = history_payload()
     updated_html = embed_history(updated_html, rolling_history)
     (out / "V70_macro_latest.json").write_text(json.dumps(feed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

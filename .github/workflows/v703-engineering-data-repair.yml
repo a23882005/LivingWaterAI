@@ -1,0 +1,111 @@
+name: V70 repair stale Engineering macro data only
+on:
+  push:
+    branches: [dot/v70-sixteen-chart-publication]
+    paths: ['.github/workflows/v703-engineering-data-repair.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lw-v703-site-deploy-refs/heads/main
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
+      RELEASE: engineering-na-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: repair
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Collect fresh core 18 and update verified official inputs
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          CME_DATA_AUTOMATION_AUTHORIZED: ${{ vars.CME_DATA_AUTOMATION_AUTHORIZED }}
+        run: |
+          set -eu
+          python -m pip install -q requests pypdf lxml beautifulsoup4 yfinance 'exchange-calendars>=4.5,<5' 'pandas>=2.1,<3' 'openpyxl>=3.1,<4'
+          python -u "系統工程/總經V70/總經爬蟲18項.py" --out build/core18 --cache data/18_macro_verification.json
+          python scripts/validate_macro18_outputs.py build/core18
+          cp build/core18/18_macro_verification.json data/18_macro_verification.json
+          python -u scripts/refresh_v703_predeploy.py
+          python scripts/validate_macro_supplement.py data/8_macro_supplement_verified.json
+          python scripts/build_daily_v703_site.py --html "系統工程/總經V70/V70-3-27_工程版_瀏覽統計候選版.html" --out build/candidate
+      - name: Gate the new data and preserve current charts and UI
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: |
+          cp repair/scripts/monthly_research/v703_repair_engineering_data.py scripts/monthly_research/
+          python -m scripts.monthly_research.v703_repair_engineering_data stage
+      - name: Stage two files outside the public web directory
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          source: build/na-release/*
+          target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/../v70-private/${{ env.RELEASE }}
+          strip_components: 2
+      - name: Update only protected Engineering feed and history payload
+        id: promote
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,RELEASE
+          script: |
+            set -eu
+            cd "$LW_DIR"
+            test "$(basename "$PWD")" = public_html
+            work="$(cd "../v70-private/$RELEASE" && pwd -P)"
+            cd v70-engineering
+            for f in index.html V70_macro_latest.json; do
+              test "$(sha256sum "$f" | cut -d' ' -f1)" = "$(cat "$work/$f.before.sha")"
+              test -s "$work/$f"
+              cp -p "$f" "$work/$f.before"
+              cp "$work/$f" ".$f.$RELEASE"
+            done
+            mv -f ".V70_macro_latest.json.$RELEASE" V70_macro_latest.json
+            mv -f ".index.html.$RELEASE" index.html
+      - name: Verify both Engineering files and public Education unchanged
+        id: verify
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: python -m scripts.monthly_research.v703_repair_engineering_data verify
+      - name: Restore protected files if verification fails and no concurrent revision intervened
+        if: failure() && steps.promote.outcome == 'success' && steps.verify.outcome == 'failure'
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,RELEASE
+          script: |
+            set -eu
+            cd "$LW_DIR"
+            work="$(cd "../v70-private/$RELEASE" && pwd -P)"
+            cd v70-engineering
+            for f in index.html V70_macro_latest.json; do cmp -s "$f" "$work/$f"; done
+            for f in index.html V70_macro_latest.json; do
+              cp -p "$work/$f.before" ".$f.rollback.$RELEASE"
+              mv -f ".$f.rollback.$RELEASE" "$f"
+            done

@@ -480,7 +480,9 @@ def main():
     events = month_end.collect_events(
         manifest, json.loads(args.original_forecasts.read_text(encoding="utf-8")),
         live, previous_events, bank_forecasts_by_quarter(manifest.get("bank_forecasts", ())))
-    monthly_rows = month_end.build_rows(month_end.csv_rows(args.daily_archive), events, closed_cutoff)
+    monthly_rows = month_end.build_rows(month_end.csv_rows(args.daily_archive), events, closed_cutoff,
+                                       window_months=month_end.DISPLAY_MONTHS)
+    monthly_points, monthly_slopes = month_end.coverage(monthly_rows)
     event_blob = json.dumps({"schema": month_end.SCHEMA, "events": events},
                             ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     with TemporaryDirectory() as tmp:
@@ -521,7 +523,7 @@ def main():
             changed += 1
     print(f"{'UPDATED' if changed else 'UNCHANGED'} | quarter={new[-1][OBS]} | "
           f"new quarter rows={added} | new realized returns={filled} | "
-          f"closed month rows={len(monthly_rows)} | changed assets={changed}")
+          f"month-end coverage={monthly_points}/{len(monthly_rows)} scores, {monthly_slopes} differences | changed assets={changed}")
 
 
 if __name__ == "__main__":

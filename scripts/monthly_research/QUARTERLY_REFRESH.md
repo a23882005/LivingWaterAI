@@ -31,3 +31,23 @@
 - 每月 1 日 16:00 台灣為固定查核截點；延後執行或重跑仍按原截點，不吸收事後發布資料。月更審閱以已完成的紐約交易日、VIX 市場日期和封存時間辨識快照。V70 日檔常用台灣日期標籤（例如台灣 12/1 的快照，市場截點是紐約 11/30），不可只比字面日期。來源審閱另標不同的估值代理及其他待核口徑，不能直接晉升為原研究正式值。
 
 歷史估值採用 NDX／S&P 500 指數代理與 MSCI ACWI 財報口徑，不能拿 QQQ／SPY／VT 基金 Forward P/E 同名替代。歷史資料商 [History of Market 權利說明](https://historyofmarket.com/license/) 對第三方授權的 forward P/E 另有限制，不把整站 API 的一般授權當作該序列公開再用核准。
+
+### Macro-SaFe rolling five-year window
+
+The displayed window is the most recent 60 **completed New York calendar
+months**, with one row per month. Adjacent comparable differences are
+current score minus previous score (score points/month), with one additional
+preceding month read when it exists. NaN breaks lines at missing months.
+Render the actual monthly score/difference coverage in both editions; two
+archived observations are points, not a historical trend. Quarterly research
+remains separate and must not be interpolated as monthly observations.
+
+For 2026-11 the display window is 2021-12 to 2026-11. The official archived
+daily total begins in 2026-10. The older handoff contains quarterly
+research observations and explicitly does not contain corresponding monthly
+official totals. To backfill, archive the source observations available by
+each month-end, including release/vintage evidence, original input definitions
+and appropriate display permissions. Recompute using a pinned, comparable
+method. A reconstruction must be labeled as such; don't merge research values
+into the formal archive, silently change indicator definitions, use later
+revisions as then-known values, or report 60 dates as 60 verified scores.

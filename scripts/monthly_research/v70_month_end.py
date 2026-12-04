@@ -17,6 +17,7 @@ MONTHLY_PUBLIC = (*MONTHLY_PNGS, MONTHLY_CSV)
 FORECAST_EVENTS = "v70_verified_forecast_events.json"
 SCHEMA = "v70-verified-forecast-events-v1"
 NY = ZoneInfo("America/New_York")
+DISPLAY_MONTHS = 60
 
 
 def csv_rows(path):
@@ -32,6 +33,23 @@ def month_ends(first, cutoff):
             return
         yield end
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+
+
+def month_window(cutoff, months):
+    """Return a rolling window of completed New York calendar months."""
+    if months < 1:
+        raise ValueError("Month window must be positive")
+    month_number = cutoff.year * 12 + cutoff.month - 1
+    if cutoff.day != calendar.monthrange(cutoff.year, cutoff.month)[1]:
+        month_number -= 1
+    year, month = divmod(month_number - months + 1, 12)
+    return list(month_ends(date(year, month + 1, 1), cutoff))
+
+
+def coverage(rows):
+    points = sum(r["macro_score"] != "" for r in rows)
+    slopes = sum(r["macro_change_points"] != "" for r in rows)
+    return points, slopes
 
 
 def score_rows(raw):
@@ -90,7 +108,7 @@ def collect_events(manifest, original, live, previous, bank_snapshots):
     return [events[k] for k in sorted(events)]
 
 
-def build_rows(daily, events, cutoff, closes=None):
+def build_rows(daily, events, cutoff, closes=None, *, window_months=None):
     """Month-end using only information then available; no return on an unlicensed feed.
 
     closes, when supplied, must be an already-approved mapping from exact month
@@ -100,7 +118,11 @@ def build_rows(daily, events, cutoff, closes=None):
     if not scores:
         raise ValueError("No formal Macro-SaFe observations")
     table, previous = [], {}
-    for end in month_ends(scores[0][0], cutoff):
+    # Fetch one extra month where available, so the visible first month can have
+    # a real month-on-month difference. No interpolation and no cross-version delta.
+    ends = (month_window(cutoff, window_months + 1) if window_months is not None
+            else month_ends(scores[0][0], cutoff))
+    for end in ends:
         points = [x for x in scores if x[0].year == end.year and x[0].month == end.month
                   and x[0] <= end and x[1] <= end]
         record = points[-1] if points else None
@@ -112,6 +134,7 @@ def build_rows(daily, events, cutoff, closes=None):
                "macro_change_points": format(score - Decimal(prev_score), "f")
                if score is not None and prev_score and
                previous["macro_version"] == record[4]["v70_version"] else "",
+               "macro_status": "formal_archived" if record else "no_verified_month_end_observation",
                "macro_version": record[4]["v70_version"] if record else "",
                "macro_source_commit": record[4]["source_commit"] if record else ""}
         if record and row["macro_observation_date"] > row["month_end"]:
@@ -149,7 +172,7 @@ def build_rows(daily, events, cutoff, closes=None):
                 row[bank + "_benchmark_date"] = close_day.isoformat()
         table.append(row)
         previous = row
-    return table
+    return table[-window_months:] if window_months is not None else table
 
 
 def write_csv(path, rows):
@@ -169,26 +192,51 @@ def charts(rows, out):
     values = lambda key: [float(r[key]) if r[key] != "" else float("nan") for r in rows]
     x = list(range(len(rows)))
     ticks = x[::max(1, (len(x) + 8) // 9)]
+    if ticks[-1] != x[-1]:
+        if x[-1] - ticks[-1] < max(2, len(x) // 20):
+            ticks.pop()
+        ticks.append(x[-1])
     dates = [rows[i]["month_end"][:7] for i in ticks]
+    count, slopes = coverage(rows)
+    full = count == len(rows)
+    def macro_series(ax, key, color, label):
+        ys = values(key)
+        # NaN breaks any future gaps; don't depict the initial two points as a trend.
+        ax.plot(x, ys, color=color, marker="o", markersize=3.3,
+                linestyle="-" if count >= 3 else "None", linewidth=2, label=label)
+        ax.set_xlim(-.5, len(x) - .5)
+
+    def mark_missing(ax):
+        for i, row in enumerate(rows):
+            if row["macro_score"] == "":
+                ax.axvspan(i - .5, i + .5, color="#94a3b8", alpha=.10, lw=0)
 
     fig, (top, bottom) = plt.subplots(2, 1, figsize=(12, 7), sharex=True, layout="constrained")
-    top.plot(x, values("macro_score"), color="#087e8b", marker="o", linewidth=2, label="Formal month-end score")
+    macro_series(top, "macro_score", "#087e8b", "Formal month-end score")
+    mark_missing(top)
     top.axhline(50, color="#64748b", linestyle="--", linewidth=1, label="Neutral 50")
     top.set_ylabel("Macro-SaFe (points)")
     top.set_ylim(0, 100)
     top.legend(loc="best")
-    bottom.bar(x, values("macro_change_points"), color="#0f766e")
+    macro_series(bottom, "macro_change_points", "#0f766e", "First monthly difference")
+    mark_missing(bottom)
     bottom.axhline(0, color="#64748b", linewidth=1)
-    bottom.set_ylabel("Change vs prior month")
+    bottom.set_ylabel("Score points / month")
     bottom.set_xticks(ticks, dates, rotation=30)
     for ax in (top, bottom):
         ax.grid(axis="y", alpha=.2)
-    fig.suptitle("Macro-SaFe | Formal monthly observations")
+    title = "Monthly score and first difference" if full else "Historical coverage incomplete — do not read as a trend"
+    fig.suptitle(f"Macro-SaFe | {title}\n"
+                 f"{rows[0]['month_end'][:7]} to {rows[-1]['month_end'][:7]} | "
+                 f"{count}/{len(rows)} scores, {slopes} verified monthly differences")
+    if not full:
+        top.text(.03, .12, "Shaded months have no verified month-end observation",
+                 transform=top.transAxes, color="#475569", fontsize=9)
     fig.savefig(out / MONTHLY_PNGS[0], dpi=150)
     plt.close(fig)
 
     fig, macro = plt.subplots(figsize=(13, 6), layout="constrained")
-    macro.plot(x, values("macro_score"), color="#111827", marker="o", linewidth=2, label="Macro-SaFe")
+    macro_series(macro, "macro_score", "#111827", "Macro-SaFe")
     macro.set_ylabel("Macro-SaFe score (0–100)")
     macro.set_ylim(0, 100)
     macro.grid(axis="y", alpha=.18)
@@ -200,11 +248,12 @@ def charts(rows, out):
             key = bank + "_target"
             ys = [float(r[key]) if r[bank + "_target_date"] == horizon else float("nan") for r in rows]
             right.step(x, ys, where="post", color=color, linestyle=("-", "--", ":")[i % 3],
-                       marker=".", label=f"{LABELS_EN[bank]} {horizon[:4]}")
+                       marker=".", label=LABELS_EN[bank] if i == 0 else "_nolegend_")
     right.set_ylabel("Published year-end targets (index points)")
     a, al = macro.get_legend_handles_labels()
     b, bl = right.get_legend_handles_labels()
     macro.legend(a + b, al + bl, loc="lower center", bbox_to_anchor=(.5, 1.02), ncol=3, fontsize=8)
-    fig.suptitle("Month-end comparison | published targets, not returns")
+    fig.suptitle(f"Month-end comparison | {count}/{len(rows)} Macro-SaFe scores available\n"
+                 "Published targets, not returns; each target year plotted separately")
     fig.savefig(out / MONTHLY_PNGS[1], dpi=150)
     plt.close(fig)

@@ -121,8 +121,12 @@ def _month_end_markup(source_dir):
         "new_source_no_prior_month_comparison": "本月發布，無上月可比值",
         "carried_forward_no_new_release": "沿用，無新版",
     }
+    scores = sum(bool(row["macro_score"]) for row in rows)
+    changes = sum(bool(row["macro_change_points"]) for row in rows)
+    gap = (f'缺 {len(rows) - scores} 個月，歷史尚未補齊。缺月不補值、不跨月連線；不可視為完整趨勢。'
+           if scores < len(rows) else '期間分數已齊。')
     figures = []
-    for name, caption in (("macro_monthly.png", "Macro-SaFe｜正式月分數與月變化"),
+    for name, caption in (("macro_monthly.png", "Macro-SaFe｜月底體質分與逐月微分"),
                           ("five_banks_month_end.png", "月底對照｜Macro-SaFe 與五家已發布目標")):
         figures.append(f'<figure><figcaption>{caption}</figcaption>'
                        f'<a class="v70-zoom-chart" href="v70-research-charts/{name}" target="_blank" rel="noopener noreferrer">'
@@ -130,6 +134,8 @@ def _month_end_markup(source_dir):
     cells = []
     for row in reversed(rows):
         for bank, bank_name in MONTH_END_BANKS.items():
+            if not row[bank + "_target"]:
+                continue
             status = esc(label[row[bank + "_status"]])
             target = esc(row[bank + "_target"] or "NA")
             end = esc(row[bank + "_target_date"] or "NA")
@@ -146,10 +152,13 @@ def _month_end_markup(source_dir):
     headings = ("月底", "機構", "目標點位", "目標日", "發布日／來源", "狀態", "同期限修正點數")
     return (
         '<div id="v70-month-end-comparison" class="my-6 p-4 rounded-xl border border-cyan-700">'
-        '<h3 class="text-lg font-bold text-cyan-200">正式 M‑SaFe 月線與五家機構月底對照</h3>'
+        '<h3 class="text-lg font-bold text-cyan-200">M‑SaFe 月度資料與五家機構月底對照</h3>'
+        f'<p>{esc(rows[0]["month_end"][:7])} 至 {esc(last_month[:7])}：'
+        f'已核實 {scores}／{len(rows)} 個月底分數，共 {changes} 筆逐月微分。{gap}</p>'
         f'<p>最新已結月底：{last_month}。正式月分數：{score}（紐約觀察日 {observation}）；較前月變化：{change} 分。</p>'
         '<p>以紐約月底為共同截點，取同月最後可核實的正式分數，缺月留空；不混用季度研究分數。'
         '五家只使用當時已發布的目標，沒新版標沿用，不當修正；換目標年度斷線。</p>'
+        '<p>逐月微分＝本月體質分減前一個月體質分（分數點／月）；兩月皆有同口徑分數才計算。季度圖獨立保留。</p>'
         '<p>圖上採雙軸：M‑SaFe 分數與各家公開目標點位。新月圖未使用尚未取得公開展示授權的'
         '標普月末現價，故不算月度隱含報酬；也不將股價變動誤認為機構修正。</p>'
         f'<div class="grid grid-cols-1 2xl:grid-cols-2 gap-5">{"".join(figures)}</div>'

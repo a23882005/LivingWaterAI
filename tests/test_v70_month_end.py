@@ -60,6 +60,29 @@ class MonthEndTests(unittest.TestCase):
                             [], date(2026, 10, 31))
         self.assertEqual(rows[-1]["macro_change_points"], "")
 
+    def test_five_year_window_with_missing_history_and_only_completed_months(self):
+        rows = m.build_rows([score("2026-10-31", 59), score("2026-11-30", 58),
+                             score("2026-12-01", 70)],
+                            [], date(2026, 12, 4), window_months=60)
+        self.assertEqual(len(rows), 60)
+        self.assertEqual(rows[0]["month_end"], "2021-12-31")
+        self.assertEqual(rows[-1]["month_end"], "2026-11-30")
+        self.assertEqual(m.coverage(rows), (2, 1))
+        self.assertEqual(rows[-3]["macro_status"], "no_verified_month_end_observation")
+        self.assertEqual(rows[-3]["macro_score"], "")
+        self.assertEqual(rows[-2]["macro_change_points"], "")
+        self.assertEqual(rows[-1]["macro_change_points"], "-1")
+
+    def test_full_window_differences_include_real_preceding_month_when_available(self):
+        dates = m.month_window(date(2026, 11, 30), 61)
+        rows = m.build_rows([score(d.isoformat(), i) for i, d in enumerate(dates)],
+                            [], dates[-1], window_months=60)
+        self.assertEqual(m.coverage(rows), (60, 60))
+        self.assertTrue(all(r["macro_change_points"] == "1" for r in rows))
+        without_baseline = m.build_rows([score(d.isoformat(), i) for i, d in enumerate(dates[1:])],
+                                       [], dates[-1], window_months=60)
+        self.assertEqual(m.coverage(without_baseline), (60, 59))
+
     def test_approved_events_retained_and_conflict_rejected(self):
         original = {"forecasts": []}
         prior = event("2026-09-20", 8100)
@@ -80,5 +103,7 @@ class MonthEndTests(unittest.TestCase):
             self.assertIn("2026-10-31", page)
             self.assertIn("2026-09-20", page)
             self.assertIn("沿用，無新版", page)
+            self.assertIn("已核實 2／2 個月底分數，共 1 筆逐月微分", page)
+            self.assertIn("本月體質分減前一個月體質分", page)
             self.assertIn("不算月度隱含報酬", page)
             self.assertEqual(page.count('class="v70-zoom-chart"'), 2)

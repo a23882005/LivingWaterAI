@@ -1,4 +1,4 @@
-name: V70 retire old Engineering comparison charts
+name: V70 replace old Engineering gallery in place
 on:
   push:
     branches: [dot/v70-sixteen-chart-publication]
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Read live Engineering and hide superseded series
+      - name: Read live Engineering and remove superseded series
         env:
           ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
           ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}

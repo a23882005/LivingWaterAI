@@ -1,0 +1,107 @@
+import subprocess
+import unittest
+from unittest.mock import Mock
+from scripts.v70_release_contract import ENGINE_LABEL, TITLE, carry, refresh, validate
+
+
+def page(mode):
+    edu = mode == "education"
+    out = ['<section id="' + ("v703-research-charts" if edu else "v70-family-spy-approved") + '">']
+    for i, title in enumerate(TITLE, 1):
+        label = title.replace("五家", "<br>五家")
+        path = f"approved/chart-{i:02d}.png"
+        alt = title + ("" if edu else ENGINE_LABEL)
+        prefix = "v70-edu-chart-" if edu else "v70-chart-"
+        out.append(f'<figure id="{prefix}{i:02d}"><figcaption>{i:02d}｜{label}</figcaption>'
+                   f'<a href="{path}"><img src="{path}" alt="{alt}"></a></figure>')
+    if not edu:
+        out.append('<div id="v70-sixteen-reading-guide">微分 三個月之後 實際收盤價 政策 戰爭 黑天鵝</div>')
+    return "".join(out) + "</section>"
+
+
+class Publication(unittest.TestCase):
+    def test_approved_pair(self):
+        for mode in ("education", "engineering"):
+            validate(page(mode), mode)
+        validate(page("engineering").replace("chart-15.png", "chart-15-quarter.png")
+                 .replace("chart-16.png", "chart-16-quarter.png"), "engineering")
+        with self.assertRaises(ValueError):
+            validate(page("education").replace("chart-15.png", "chart-15-quarter.png"), "education")
+
+    def test_daily_keeps_approved_gallery_not_legacy_widget(self):
+        old = '<section id="v703-research-charts"><iframe>legacy</iframe></section>'
+        for mode in ("education", "engineering"):
+            source = page(mode)
+            self.assertEqual(carry("<main>new scores" + old + "</main>", source, mode),
+                             "<main>new scores" + source + "</main>")
+            with self.assertRaises(ValueError):
+                carry(old, old, mode)
+
+    def test_reject_fallbacks_and_mixed_frequency(self):
+        for mode, old, new in [
+            ("education", "</section>", "<iframe>TradingView</iframe></section>"),
+            ("education", "MSAFE季變化", "MSAFE月變化"),
+            ("education", "chart-16.png", "chart-15.png"),
+            ("education", "alt=", 'alt="SPY" data-alt='),
+            ("engineering", ENGINE_LABEL, "DEMO"),
+            ("engineering", "v70-sixteen-reading-guide", "old-guide"),
+        ]:
+            with self.subTest(mode=mode, former=old):
+                with self.assertRaises(ValueError):
+                    validate(page(mode).replace(old, new), mode)
+
+    def test_transient_recovers(self):
+        run = Mock(side_effect=[subprocess.CompletedProcess([], 1, "ReadTimeout"),
+                                subprocess.CompletedProcess([], 1, "HTTP 503"),
+                                subprocess.CompletedProcess([], 0, "OK")])
+        wait = Mock()
+        refresh(run, wait)
+        self.assertEqual([c.args[0] for c in wait.call_args_list], [20, 40])
+
+    def test_schema_error_not_retried(self):
+        run = Mock(return_value=subprocess.CompletedProcess([], 1, "22/22 schema invalid"))
+        wait = Mock()
+        with self.assertRaises(SystemExit):
+            refresh(run, wait)
+        run.assert_called_once()
+        wait.assert_not_called()
+
+    def test_missing_stays_failed(self):
+        run = Mock(return_value=subprocess.CompletedProcess([], 1, "HTTP 429"))
+        with self.assertRaises(SystemExit):
+            refresh(run, Mock())
+        self.assertEqual(run.call_count, 3)
+
+
+class OfficialRelease(unittest.TestCase):
+    def test_catchup_cutoff_timezone_and_already_released(self):
+        from datetime import datetime
+        from scripts.v703_release_catchup import pending, targets
+        row = {"observation_month": "2026-10", "publication_at_utc": "2026-11-06T13:30Z",
+               "next_release_at_utc": "2026-12-04T08:30:00-05:00",
+               "source_evidence": [1], "last_verified_at_utc": "2026-11-30T00:00Z"}
+        cal = {"schema": "V70.3/monthly-official-release-calendar-v1",
+               "items": {k: dict(row) for k in ("m18", "m19", "m20")}}
+        due = targets(cal, datetime.fromisoformat("2026-12-04T13:47+00:00"))
+        self.assertEqual(due["m18"][1], "2026-11")
+        self.assertEqual(targets(cal, datetime.fromisoformat("2026-12-04T13:00+00:00")), {})
+        self.assertEqual(targets(cal, datetime.fromisoformat("2026-12-04T19:31+00:00")), {})
+        feed = {"schema": "V70.3/family-macro-feed-v3", "indicators": {
+            k: {"status": "OK", "dataDate": "2026-11-01", "value": 0} for k in due}}
+        self.assertEqual(pending(feed, due), {})
+        feed["indicators"]["m18"]["dataDate"] = "2026-10-01"
+        self.assertEqual(set(pending(feed, due)), {"m18"})
+
+
+class DualEdition(unittest.TestCase):
+    def test_monthly_gallery_projection_complies_with_both_contracts(self):
+        from scripts.monthly_research.v70_dual_chart_release import gallery
+        rows = [{"name": f"chart-{n:02d}.png", "title": title.replace("五家", "／五家")}
+                for n, title in enumerate(TITLE, 1)]
+        edu = gallery("education", "v70-sixteen-education-a123", rows)
+        eng = gallery("engineering", "v70-sixteen-engineering-b123", rows)
+        self.assertEqual(len(validate(edu, "education")), 16)
+        self.assertEqual(len(validate(eng, "engineering")), 16)
+        self.assertNotIn("SPY", edu)
+        self.assertNotIn("engineering", edu)
+        self.assertEqual(eng.count("v70-sixteen-reading-guide"), 1)

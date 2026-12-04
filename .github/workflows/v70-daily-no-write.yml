@@ -1,0 +1,138 @@
+name: V70 daily no-write dress rehearsal
+on:
+  push:
+    branches: [dot/v70-operational-contract]
+    paths: ['.github/workflows/v70-daily-no-write.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Recheck real Fed evidence and refresh dated V70 inputs
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          CME_DATA_AUTOMATION_AUTHORIZED: ${{ vars.CME_DATA_AUTOMATION_AUTHORIZED }}
+        run: |
+          python -m pip install --disable-pip-version-check -q requests pypdf lxml beautifulsoup4 yfinance 'exchange-calendars>=4.5,<5' 'pandas>=2.1,<3' 'openpyxl>=3.1,<4'
+          mkdir -p build/site
+          bash scripts/v703_collect_due_core.sh
+          if ! python scripts/v70_release_contract.py refresh > build/site/predeploy.log 2>&1; then
+            cat build/site/predeploy.log
+            python -c 'import json,pathlib; p=pathlib.Path("build/site/predeploy.log"); e=p.read_text(encoding="utf-8"); pathlib.Path("build/site/QA.json").write_text(json.dumps({"ready":False,"valid":False,"problems":[e[-3000:]],"failureStage":"V70_PREDEPLOY_SOURCE_REFRESH"},ensure_ascii=False,indent=2),encoding="utf-8")'
+            exit 1
+          fi
+          cat build/site/predeploy.log
+          python scripts/validate_macro_supplement.py data/8_macro_supplement_verified.json
+      - name: Validate 18 core plus 8 supplement inputs; build V70-3-27
+        run: |
+          V703_SKIP_BROWSER=1 python -m unittest discover -s tests -p 'test_v703_rolling15.py' -v
+          python -m py_compile scripts/build_daily_v703_site.py
+          python -m py_compile scripts/refresh_v703_predeploy.py
+          test -s data/18_macro_verification.json
+          test -s data/8_macro_supplement_verified.json
+          test -s data/v703_official_monthly_release_calendar.json
+          python -m unittest discover -s tests -p 'test_v703_monthly_release.py' -v
+          python -m unittest discover -s tests -p 'test_v703_mmfi_fallback.py' -v
+          python -m unittest discover -s tests -p 'test_v703_policy*.py' -v
+          python -m unittest discover -s tests -p 'test_v703_publication.py' -v
+          python -m unittest discover -s tests -p 'test_v703_cpi_data_only.py' -v
+          python -m unittest discover -s tests -p 'test_v703_cpi_carry.py' -v
+          python -m unittest discover -s tests -p 'test_v703_hlw_carry.py' -v
+          python -m unittest discover -s tests -p 'test_v703_downstream_data_only.py' -v
+          python -m unittest discover -s tests -p 'test_macro_safety_daily_capture.py' -v
+          python -m unittest discover -s tests -p 'test_v703_research_charts.py' -v
+          python -m unittest discover -s tests -p 'test_macro_safety_monthly.py' -v
+          python -m unittest discover -s tests -p 'test_bank_macro_monthly.py' -v
+          python scripts/validate_macro_supplement.py data/8_macro_supplement_verified.json
+          batch_time=$(date -u +%Y-%m-%dT%H:%M:%S.%6N+00:00)
+          python scripts/build_daily_v703_site.py --batch-time "$batch_time" --html "系統工程/總經V70/V70-3-27_工程版_瀏覽統計候選版.html" --out build/engineering
+          python scripts/build_daily_v703_site.py --batch-time "$batch_time" --html "系統工程/總經V70/教育版/V70-3-27-education-candidate.html" --out build/site
+          cmp build/site/V70_macro_latest.json build/engineering/V70_macro_latest.json
+          diff -qr build/site/v70-research-charts build/engineering/v70-research-charts
+          if [ -n "$REQUESTED_TREE" ]; then
+            test "$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)" = "$REQUESTED_TREE"
+          fi
+        env:
+          REQUESTED_TREE: ''
+      - name: Require formal 22 of 22 or approved CPI data-only publication
+        id: publication_gate
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          feed=json.loads(Path('build/site/V70_macro_latest.json').read_text(encoding='utf-8'))
+          v=feed['verification']
+          assert feed['schema']=='V70.3/family-macro-feed-v3', 'wrong V70 feed schema'
+          from scripts.validate_v703_publication import validate_publication_gate
+          mode=validate_publication_gate(feed)
+          import os
+          with open(os.environ['GITHUB_OUTPUT'],'a') as output:
+              output.write('scoring_allowed='+str(mode=='FORMAL').lower()+'\n')
+          assert v['independentIndicators']==25
+          assert v['transportIndicators']==28 and len(feed['indicators'])==28
+          assert v['totalRequired']==26 and v['valid']==(26 if mode=='FORMAL' else 25)
+          assert v['requiredScoringIndicators']==22 and v['requiredScoringIndicatorsValidated']==(22 if mode=='FORMAL' else 21)
+          assert feed['monthlyReleaseCalendar']['schema']=='V70.3/monthly-official-release-calendar-v1'
+          assert len(feed['monthlyReleaseCalendar']['items'])==6
+          assert feed['sourceSnapshot']['officialReleaseCalendar']
+          assert feed.get('sourceSnapshot',{}).get('macro18') and feed.get('sourceSnapshot',{}).get('macro8')
+          assert feed['indicators']['m06']['status'] in ('OK','USABLE')
+          m06_raw = [feed['indicators'][key] for key in ('m06_rate','m06_inf','m06_rstar','m06_output_gap')]
+          assert all(row['status'] in ('OK','USABLE') and row['value'] is not None for row in m06_raw)
+          rate, inflation, rstar, output_gap = [float(row['value']) for row in m06_raw]
+          actual_gap = (rate - inflation) - rstar
+          taylor_gap = 0.5 * (inflation - 2.0) + 0.5 * output_gap
+          assert abs(float(feed['indicators']['m06']['value']) - (actual_gap - taylor_gap)) < 0.001
+          assert 'm06_taylor_infl' not in feed['indicators']
+          # Five public dated forecasts are display-only, not part of 22 macro scoring indicators.
+          five=feed['wallStreetFive']
+          assert five['schema']=='V70.3/wallstreet-five-forecast-v1'
+          assert [(row['firm_id'],row['target'],row['horizon_end_date']) for row in five['forecasts']]==[
+              ('goldman',8000,'2026-12-31'),('jpm',8000,'2026-12-31'),
+              ('morgan',8000,'2026-12-31'),('bofa',7400,'2026-12-31'),
+              ('ubs',8100,'2026-12-31')
+          ]
+          assert feed['sourceSnapshot']['wallstreet5']
+          content=Path('build/site/index.html').read_text(encoding='utf-8')
+          assert content.count('公開數字／自寫摘要／來源連結；全文未授權')==5
+          assert '待總經 Task 抓取' not in content
+          print('V703_WALLSTREET5_PUBLICATION_GATE_PASS',len(five['forecasts']))
+          for key in ('m03_qqq','m03_spy','m03_vt'):
+              row=feed['indicators'][key]
+              assert row['status'] in ('OK','USABLE') and row['value'] is not None
+              assert 'forward' in row['method'].lower() or 'fy1' in row['method'].lower()
+              assert 'ttm' not in row['method'].lower()
+          print('V70_3_27_QA_PASS',feed['asOf'])
+          PY
+      - name: Recheck policy freshness before any publication
+        run: python scripts/validate_v703_publication.py build/site/V70_macro_latest.json
+      - name: Verify approved CPI and HLW carry in Chromium before publishing
+        run: |
+          python -m pip install 'playwright>=1.50,<2'
+          python -m playwright install chromium --with-deps
+          python tests/check_v703_cpi_carry_browser.py
+      - name: Render final education homepage before any site upload
+        run: python scripts/build_v70_education_results.py build/engineering education/v70-education-demo.html build/education-results --skip-legacy-widget
+      - name: Carry only the already-approved galleries into the refreshed daily pages
+        env:
+          SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: |
+          cp build/engineering/index.html build/engineering-github.html
+          python scripts/v70_release_contract.py carry-live build/education-results/index.html build/engineering/index.html
+      - name: Protect both approved 16-chart layouts before publishing
+        run: python scripts/v70_release_contract.py charts build/education-results/index.html build/engineering/index.html
+      - name: Validate final protected output without publishing
+        run: |
+          python scripts/v70_cap/build.py build/engineering build/engineering-cap
+          python scripts/v70_release_contract.py charts build/education-results/index.html build/engineering-cap/index.html
+          printf 'Both production templates rendered with the live approved galleries without writing to the website or branch.\n' >> "$GITHUB_STEP_SUMMARY"

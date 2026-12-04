@@ -1,0 +1,32 @@
+name: V70 operational contract tests
+on:
+  push:
+    branches: [dot/v70-operational-contract]
+  pull_request:
+    paths:
+      - 'scripts/v70_release_contract.py'
+      - 'tests/test_v70_release_contract.py'
+      - '.github/workflows/v703-site-deploy-1100.yml'
+      - '.github/workflows/v70-quarterly-live-patch.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tests -p test_v70_release_contract.py -v
+      - name: Read both installed galleries without publishing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dot/v70-operational-contract'
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: |
+          python - <<'PY'
+          from scripts.v70_release_contract import fetch_live_gallery
+          fetch_live_gallery()
+          print("V70_LIVE_GALLERY_CONTRACT_PASS: 16 public and 16 authenticated PNGs")
+          PY

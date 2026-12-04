@@ -1,0 +1,37 @@
+name: V70 catch up after official employment and Sahm releases
+on:
+  schedule:
+    - cron: '17 13-20 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: v703-official-release-catchup
+  cancel-in-progress: false
+jobs:
+  check-release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Only request daily recovery when official data is due and host still shows the old observation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          need="$(python scripts/v703_release_catchup.py)"
+          printf 'V70 official catch-up queue: %s\n' "$need" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$need" = '{}' ]; then exit 0; fi
+          busy="$(gh run list -R "$GITHUB_REPOSITORY" -w v703-site-deploy-1100.yml -b main -L 40 --json status --jq '[.[]|select(.status!="completed")]|length')"
+          if [ "$busy" -gt 0 ]; then
+            printf 'A daily publisher is already queued/running; check again in the next bounded window.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run v703-site-deploy-1100.yml --ref main -R "$GITHUB_REPOSITORY"

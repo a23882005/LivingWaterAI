@@ -11,14 +11,6 @@ on:
         description: Upstream quarterly refresh run and attempt
         type: string
         required: true
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/v70-quarterly-live-patch.yml'
-      - 'scripts/monthly_research/deploy_quarterly_overlay.py'
-      - 'scripts/monthly_research/spy_tradingview_widget.py'
-      - 'scripts/v70_chart_viewer.py'
-      - 'scripts/monthly_research/verify_chart_viewer.py'
 permissions:
   contents: read
 concurrency:
@@ -26,16 +18,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   quarterly-only:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-      startsWith(github.event.head_commit.message, 'fix(v70): publish verified quarterly-only patch'))
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 25
     env:
       SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
       RELEASE: quarterly-${{ github.run_id }}-${{ github.run_attempt }}
-      V70_EDUCATION_WIDGET_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, 'education SPY Mini') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,26 +31,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Check quarterly asset tree and build two scoped page patches
+      - name: Stage matching 16-chart editions, without writing either daily feed
         env:
           REQUESTED_TREE: ${{ inputs.quarterly_asset_tree }}
+          UPSTREAM_RUN: ${{ inputs.quarterly_run }}
+          V70_SIXTEEN_PRIVATE_MANIFEST_URL: ${{ secrets.V70_SIXTEEN_PRIVATE_MANIFEST_URL }}
+          V70_SIXTEEN_PRIVATE_INPUT_TOKEN: ${{ secrets.V70_SIXTEEN_PRIVATE_INPUT_TOKEN }}
           ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
           ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
-          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
         run: |
           set -euo pipefail
-          case "$LW_DIR" in public_html|*/public_html|*/public_html/) ;; *) exit 1 ;; esac
-          actual="$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)"
-          test -z "$REQUESTED_TREE" || test "$actual" = "$REQUESTED_TREE"
-          python -m scripts.monthly_research.deploy_quarterly_overlay stage build/v70-quarterly-patch
-      - name: Check the single SPY widget on both staged editions
-        run: python -m unittest discover -s tests -p 'test_v70_spy_tradingview_widget.py'
-      - name: Exercise all charts in a mobile browser before publishing
-        run: |
-          python -m pip install 'playwright>=1.50,<2'
-          python -m playwright install chromium --with-deps
-          python -m scripts.monthly_research.verify_chart_viewer build/v70-quarterly-patch
-      - name: Stage both patches outside the public tree
+          [[ "$REQUESTED_TREE" =~ ^[0-9a-f]{40}$ && "$UPSTREAM_RUN" =~ ^[0-9]+-[0-9]+$ ]]
+          test "$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)" = "$REQUESTED_TREE"
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+          python -m pip install 'exchange-calendars>=4.5,<5' 'matplotlib>=3.9,<4' fonttools pillow
+          python -m scripts.monthly_research.v70_dual_chart_release stage build/v70-quarterly-patch
+          python scripts/v70_release_contract.py charts build/v70-quarterly-patch/education/index.html build/v70-quarterly-patch/engineering/index.html
+      - name: Stage both editions outside the web tree
         uses: appleboy/scp-action@v1
         with:
           host: ${{ secrets.HOSTINGER_SFTP_HOST }}
@@ -72,76 +57,96 @@ jobs:
           source: build/v70-quarterly-patch/*
           target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/../v70-private/${{ env.RELEASE }}
           strip_components: 2
-      - name: Promote exactly both quarterly sections and their charts; preserve the daily feeds
+      - name: Back up both pages and promote only chart sections and images
+        id: promote
         uses: appleboy/ssh-action@v1
         env:
           LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
-          RELEASE: ${{ env.RELEASE }}
         with:
           host: ${{ secrets.HOSTINGER_SFTP_HOST }}
           username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
           password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
           port: 65002
-          envs: LW_DIR,RELEASE,V70_EDUCATION_WIDGET_ONLY
+          envs: LW_DIR,RELEASE
           script: |
             set -eu
             cd "$LW_DIR"
             test "$(basename "$PWD")" = public_html
             live="$PWD"
             work="$(cd "../v70-private/$RELEASE" && pwd -P)"
-            files="$work/shared/v70-research-charts"
-            test "$(find "$files" -maxdepth 1 -name '*.png' | wc -l)" -eq 15
-            test "$(find "$files" -maxdepth 1 -name '*.csv' | wc -l)" -eq 3
-            umask 022
-            mkdir -p "$work/backup/education" "$work/backup/engineering"
-            for name in education engineering; do
+            hash() { sha256sum "$1" | cut -d' ' -f1; }
+            for mode in education engineering; do
               front="$live"
-              [ "$name" != engineering ] || front="$live/v70-engineering"
-              test "$(sha256sum "$front/index.html" | cut -d ' ' -f 1)" = "$(cat "$work/$name/original.sha")"
-              test "$(sha256sum "$front/V70_macro_latest.json" | cut -d ' ' -f 1)" = "$(cat "$work/$name/daily-feed.sha")"
-              cp -p "$front/index.html" "$work/backup/$name/index.html"
-              if [ -d "$front/v70-research-charts" ]; then
-                cp -a "$front/v70-research-charts" "$work/backup/$name/"
-              fi
+              [ "$mode" != engineering ] || front="$live/v70-engineering"
+              folder="$work/$mode"
+              assets="$(cat "$folder/assets.txt")"
+              printf '%s' "$assets" | grep -Eq "^v70-sixteen-$mode-[0-9a-f]{20}$"
+              test "$(hash "$front/index.html")" = "$(cat "$folder/original.sha")"
+              test "$(hash "$front/V70_macro_latest.json")" = "$(cat "$folder/feed.sha")"
+              test "$(find "$folder/$assets" -maxdepth 1 -type f -name 'chart-*.png' | wc -l)" -eq 16
+              cp -p "$front/index.html" "$folder/index.previous"
             done
-            done_ok=false
-            restore() {
-              if [ "$done_ok" = false ]; then
-                for name in education engineering; do
-                  [ "${V70_EDUCATION_WIDGET_ONLY:-false}" != true ] || [ "$name" != engineering ] || continue
-                  front="$live"
-                  [ "$name" != engineering ] || front="$live/v70-engineering"
-                  cp -pf "$work/backup/$name/index.html" "$front/index.html" || true
-                  for file in "$files"/*; do
-                    n="$(basename "$file")"
-                    if [ -f "$work/backup/$name/v70-research-charts/$n" ]; then
-                      cp -pf "$work/backup/$name/v70-research-charts/$n" "$front/v70-research-charts/$n" || true
-                    else
-                      rm -f -- "$front/v70-research-charts/$n"
-                    fi
-                  done
-                done
-              fi
-            }
-            trap restore EXIT
-            for name in education engineering; do
-              [ "${V70_EDUCATION_WIDGET_ONLY:-false}" != true ] || [ "$name" != engineering ] || continue
-              front="$live"
-              [ "$name" != engineering ] || front="$live/v70-engineering"
-              mkdir -p "$front/v70-research-charts"
-              for file in "$files"/*; do
-                n="$(basename "$file")"
-                cp "$file" "$front/v70-research-charts/.$n.$RELEASE"
-                mv -f -- "$front/v70-research-charts/.$n.$RELEASE" "$front/v70-research-charts/$n"
+            revert() {
+              for mode in education engineering; do
+                front="$live"
+                [ "$mode" != engineering ] || front="$live/v70-engineering"
+                folder="$work/$mode"
+                if [ "$(hash "$front/index.html")" = "$(hash "$folder/index.html")" ]; then
+                  cp -p "$folder/index.previous" "$front/.restore-$RELEASE"
+                  mv -f "$front/.restore-$RELEASE" "$front/index.html"
+                fi
               done
-              cp "$work/$name/index.html" "$front/.index.$RELEASE"
-              mv -f -- "$front/.index.$RELEASE" "$front/index.html"
+            }
+            done_ok=no
+            trap '[ "$done_ok" = yes ] || revert' EXIT
+            for mode in education engineering; do
+              front="$live"
+              [ "$mode" != engineering ] || front="$live/v70-engineering"
+              folder="$work/$mode"
+              assets="$(cat "$folder/assets.txt")"
+              if [ -d "$front/$assets" ]; then
+                diff -qr "$folder/$assets" "$front/$assets"
+              else
+                cp -R "$folder/$assets" "$front/.$assets.$RELEASE"
+                mv "$front/.$assets.$RELEASE" "$front/$assets"
+              fi
+              cp "$folder/index.html" "$front/.publish-$RELEASE"
+              chmod 644 "$front/.publish-$RELEASE"
+              mv -f "$front/.publish-$RELEASE" "$front/index.html"
+              test "$(hash "$front/V70_macro_latest.json")" = "$(cat "$folder/feed.sha")"
             done
-            done_ok=true
-      - name: Record both original sites verified for this quarterly release
+            done_ok=yes
+      - name: Verify both pages, all 32 PNGs, authentication and unchanged daily feeds
+        id: verify
         env:
           ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
           ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
         run: |
-          set -euo pipefail
-          python -m scripts.monthly_research.deploy_quarterly_overlay verify build/v70-quarterly-patch | tee -a "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          python -m scripts.monthly_research.v70_dual_chart_release verify build/v70-quarterly-patch | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Restore both previous pages if any authenticated readback fails
+        if: always() && steps.promote.outcome == 'success' && steps.verify.outcome != 'success'
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,RELEASE
+          script: |
+            set -eu
+            cd "$LW_DIR"
+            test "$(basename "$PWD")" = public_html
+            live="$PWD"
+            work="$(cd "../v70-private/$RELEASE" && pwd -P)"
+            for mode in education engineering; do
+              front="$live"
+              [ "$mode" != engineering ] || front="$live/v70-engineering"
+              folder="$work/$mode"
+              if cmp -s "$front/index.html" "$folder/index.html"; then
+                cp -p "$folder/index.previous" "$front/.restore-$RELEASE"
+                mv -f "$front/.restore-$RELEASE" "$front/index.html"
+              fi
+            done

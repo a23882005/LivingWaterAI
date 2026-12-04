@@ -40,7 +40,7 @@ def render_market_alert(page, feed):
     return level
 
 
-def build(site, template, output):
+def build(site, template, output, *, skip_legacy_widget=False):
     feed = json.loads((site / "V70_macro_latest.json").read_text())
     with sync_playwright() as runtime:
         browser = runtime.chromium.launch()
@@ -299,11 +299,12 @@ showAvailability();"""
             raise ValueError("Education rendering requires the engineering bond calculation")
         if any(text in check.locator("body").inner_text() for text in ("Rule Owner=V70", "22項計分輸入")):
             raise ValueError("Engineering header in education homepage")
-        try:
-            from monthly_research.spy_tradingview_widget import education_layout, restore_widget_after_education_projection
-        except ModuleNotFoundError:
-            from scripts.monthly_research.spy_tradingview_widget import education_layout, restore_widget_after_education_projection
-        html = education_layout(restore_widget_after_education_projection(html))
+        if not skip_legacy_widget:
+            try:
+                from monthly_research.spy_tradingview_widget import education_layout, restore_widget_after_education_projection
+            except ModuleNotFoundError:
+                from scripts.monthly_research.spy_tradingview_widget import education_layout, restore_widget_after_education_projection
+            html = education_layout(restore_widget_after_education_projection(html))
         (output / "index.html").write_text(add_viewer_script(html), encoding="utf-8")
         browser.close()
 
@@ -312,5 +313,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for name in ("site","template","output"):
         parser.add_argument(name,type=Path)
+    parser.add_argument("--skip-legacy-widget", action="store_true")
     args = parser.parse_args()
-    build(args.site,args.template,args.output)
+    build(args.site,args.template,args.output,skip_legacy_widget=args.skip_legacy_widget)

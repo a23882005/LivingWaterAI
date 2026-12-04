@@ -12,7 +12,6 @@ on:
       - 'scripts/monthly_research/v70_sixteen_publication.py'
       - 'scripts/monthly_research/render_v70_sixteen.py'
       - 'data/v70_sixteen_release_rights.json'
-      - 'data/sp500_public_display_license.json'
       - 'scripts/monthly_research/v70_month_end.py'
       - 'scripts/build_daily_v703_site.py'
       - 'tests/test_v70_month_end.py'
@@ -61,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$BEFORE" != '0000000000000000000000000000000000000000'
-          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json config/v70_quarterly_bank_sources.json data/v70_sixteen_release_rights.json data/sp500_public_display_license.json data/macro_safety_daily.csv data/wallstreet5_forecasts.json .github/workflows/v70-quarterly-research-monthly.yml scripts/monthly_research/v70_month_end.py scripts/build_daily_v703_site.py)"
+          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json config/v70_quarterly_bank_sources.json data/v70_sixteen_release_rights.json data/macro_safety_daily.csv data/wallstreet5_forecasts.json .github/workflows/v70-quarterly-research-monthly.yml scripts/monthly_research/v70_month_end.py scripts/build_daily_v703_site.py)"
           if [ -z "$changed" ]; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

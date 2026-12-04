@@ -20,28 +20,24 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "data/v70_sixteen_release_rights.json"
-BENCHMARK_POLICY = ROOT / "data/sp500_public_display_license.json"
-REQUIRED_SCOPE = {"education-public", "engineering", "sp500-historical-index-points",
+REQUIRED_SCOPE = {"education-public", "engineering", "spy-usd-unadjusted-close-display",
                   "msafe-derived-static-charts"}
 NAMES = tuple(f"chart-{i:02d}.png" for i in range(1,17))
 INPUTS = ("monthly.csv", "quarterly.csv", "closes.csv", "provenance.json")
 GUIDE = Path(__file__).with_name("v70_sixteen_reading_guide.md")
 
 
-def rights(now, policy=None, benchmark=None):
+def rights(now, policy=None):
     p = json.loads((policy or POLICY).read_text(encoding="utf-8"))
-    old = json.loads((benchmark or BENCHMARK_POLICY).read_text(encoding="utf-8"))
-    if p.get("status") != "AUTHORIZED" or old.get("status") != "AUTHORIZED":
+    if p.get("status") != "AUTHORIZED":
         return None
-    if not all(p.get(k) for k in ("sp500_evidence", "msafe_derived_evidence", "valid_through", "source_hosts")):
+    if not all(p.get(k) for k in ("spy_evidence", "msafe_derived_evidence", "valid_through", "source_hosts")):
         raise ValueError("Authorized policy lacks evidence, expiry or a source allowlist")
-    if not old.get("license_id") or not old.get("license_evidence_url"):
-        raise ValueError("Missing written benchmark license")
     if not REQUIRED_SCOPE.issubset(p.get("scope", [])):
         raise ValueError("Missing display scope")
-    if date.fromisoformat(p["valid_through"]) < now or (
-        old.get("valid_through") and date.fromisoformat(old["valid_through"]) < now
-    ):
+    if p.get("benchmark") != "SPY":
+        raise ValueError("Wrong benchmark for the current release")
+    if date.fromisoformat(p["valid_through"]) < now:
         raise ValueError("Public display license expired")
     return p
 
@@ -75,9 +71,9 @@ def unpack_checked(raw, out, as_of, policy):
         source_date=date.fromisoformat(meta["as_of"])
         if meta.get("schema") != "v70-sixteen-approved-input-v1" or not as_of-timedelta(days=40)<=source_date<=as_of:
             raise ValueError("Invalid or stale input provenance")
-        if meta.get("sp500_evidence") != policy["sp500_evidence"] or meta.get("msafe_derived_evidence") != policy["msafe_derived_evidence"]:
+        if meta.get("spy_evidence") != policy["spy_evidence"] or meta.get("msafe_derived_evidence") != policy["msafe_derived_evidence"]:
             raise ValueError("Inputs not covered by the approved display evidence")
-        if meta.get("series") != "S&P 500 price index close" or meta.get("frequency") != {"MSAFE":"monthly", "banks":"quarterly"}:
+        if meta.get("series") != "SPY USD unadjusted close" or meta.get("frequency") != {"MSAFE":"monthly", "banks":"quarterly"}:
             raise ValueError("Wrong series type or frequency")
         for n in INPUTS[:3]:
             raw_file=z.read(n)
@@ -142,7 +138,7 @@ def gallery(charts):
         lines=title.split("／") if index in (15,16) else [title]
         heading="<br>".join(lines)
         path="v70-research-charts/"+c["name"]
-        blocks.append(f'<figure id="v70-chart-{index:02d}" style="display:block;width:100%;margin:0 0 clamp(24px,6vw,64px);border-bottom:1px solid #334155;padding-bottom:18px"><figcaption style="margin-bottom:12px;font-weight:700">{index:02d}｜{heading}</figcaption><a class="v70-zoom-chart" href="{path}" target="_blank" rel="noopener noreferrer"><img src="{path}" alt="{title}，S&amp;P 500 三個月之後的實際收盤點數" style="display:block;width:100%;height:auto" loading="lazy" decoding="async"></a></figure>')
+        blocks.append(f'<figure id="v70-chart-{index:02d}" style="display:block;width:100%;margin:0 0 clamp(24px,6vw,64px);border-bottom:1px solid #334155;padding-bottom:18px"><figcaption style="margin-bottom:12px;font-weight:700">{index:02d}｜{heading}</figcaption><a class="v70-zoom-chart" href="{path}" target="_blank" rel="noopener noreferrer"><img src="{path}" alt="{title}，SPY 三個月之後的實際收盤價（美元）" style="display:block;width:100%;height:auto" loading="lazy" decoding="async"></a></figure>')
     return "".join(blocks)+"</div>"
 
 

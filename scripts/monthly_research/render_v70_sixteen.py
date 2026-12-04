@@ -46,7 +46,7 @@ for row in q:
  if target>args.as_of:spot.append(math.nan);continue
  k=bisect_left(dr,target)
  if k==len(dr) or dr[k]-target>timedelta(days=5):
-  raise ValueError(f'Missing licensed S&P 500 close on/after {target}')
+  raise ValueError(f'Missing licensed SPY close on/after {target}')
  expected=row['後三個月取價交易日']
  if expected and date.fromisoformat(expected)!=dr[k]:
   raise ValueError(f'Licensed close date disagrees with published calendar: {target}')
@@ -67,10 +67,10 @@ import json
 out=args.out
 out.mkdir(parents=True,exist_ok=True)
 if any(out.iterdir()): raise ValueError('Output directory must be empty')
-PAL={'MSAFE':'#087a8a','高盛':'#315faa','摩根大通':'#111318','摩根士丹利':'#9b7208','美國銀行':'#8438bf','瑞銀':'#378544','S&P 500':'#c81e32'}
+PAL={'MSAFE':'#087a8a','高盛':'#315faa','摩根大通':'#111318','摩根士丹利':'#9b7208','美國銀行':'#8438bf','瑞銀':'#378544','SPY':'#c81e32'}
 assert len(set(PAL.values()))==7
 styles={n:(ls,mark) for n,_,ls,mark in styles}
-ref='S&P 500'
+ref='SPY'
 manifest=[]
 def advance(dataset,key):return [numeric(row[key]) for row in dataset]
 def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
@@ -85,7 +85,7 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
     for axis in [a,b]+([m_ax] if overlay else []):
         axis.spines['top'].set_visible(False)
         axis.set_xlim(min(mx[0],qx[0]),max(mx[-1],qx[-1]))
-    for axis,lab,col in [(a,leftlabel,PAL[main]),(b,'S&P 500 實際收盤（指數點）',PAL[ref])]+([(m_ax,midlabel,'#4b5563')] if overlay else []):
+    for axis,lab,col in [(a,leftlabel,PAL[main]),(b,'SPY 實際收盤（美元）',PAL[ref])]+([(m_ax,midlabel,'#4b5563')] if overlay else []):
        side='left' if axis is a else 'right'
        axis.spines[side].set_color(col)
        axis.tick_params(axis='y',colors=col,labelsize=11)
@@ -111,13 +111,12 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
         ls,mark=styles.get(n,('-','o')) if overlay else ('-','o')
         line,=ax.plot(x,y,label=(n+('（月）' if j==0 else '（季）')) if overlay else label,color=PAL[n],lw=2.35 if j==0 else 1.75,ls=ls,marker=mark,markersize=3.2 if len(x)==82 else 4)
         assert line.get_color()==PAL[n];handles.append(line)
-    line,=b.plot(qx,spot,label='S&P 500｜三個月之後的實際收盤點數',color=PAL[ref],lw=2.2,marker='D',markersize=3.6)
+    line,=b.plot(qx,spot,label='SPY｜三個月之後的實際收盤價',color=PAL[ref],lw=2.2,marker='D',markersize=3.6)
     handles.append(line)
-    annotation=b.annotate('S&P 500 三個月之後的實際收盤點數', xy=(qx[last],spot[last]),
-        xytext=(.965,.985),textcoords='axes fraction',ha='right',va='bottom',
-        color=PAL[ref],fontsize=12,fontweight='bold',zorder=25,
-        bbox={'facecolor':'#f8fafc','edgecolor':'none','pad':1.7})
-    assert annotation.get_text()=='S&P 500 三個月之後的實際收盤點數'
+    b.annotate('SPY 三個月之後的實際收盤價',xy=(qx[last],spot[last]),
+               xytext=(.965,.985),textcoords='axes fraction',ha='right',va='bottom',
+               color=PAL[ref],fontsize=12,fontweight='bold',
+               bbox={'facecolor':'#f8fafc','edgecolor':'none','pad':1.7})
     assert sum(h.get_color()==PAL[ref] for h in handles)==1
     assert len(line.get_ydata())==len(qx) and sum(map(math.isfinite,line.get_ydata()))>=1
     if overlay:
@@ -128,8 +127,8 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
        f.text(.10,.921,label,fontsize=27,fontweight='bold',color='#142139')
        f.text(.10,.858,short,fontsize=13,color='#46536c')
     f.legend(handles,[h.get_label() for h in handles],loc='upper left',bbox_to_anchor=(.094,.759 if overlay else .831),ncol=4 if overlay else 2,fontsize=11,frameon=False)
-    f.text(.10,.116,'紅線的點數畫在原季度觀察日，對應該日三個月之後的實際收盤；最右邊紅色刻度是指數點。',fontsize=11,color='#4a5568')
-    f.text(.10,.076,'研究預覽｜未滿三個月或來源缺值不補；紅線是收盤點數，不是報酬率。',fontsize=10.5,color='#80502d')
+    f.text(.10,.116,'紅線的點數畫在原季度觀察日，對應該日三個月之後的實際收盤；最右邊紅色刻度是指美元。',fontsize=11,color='#4a5568')
+    f.text(.10,.076,'研究預覽｜未滿三個月或來源缺值不補；紅線是 SPY 收盤價，不是報酬率。',fontsize=10.5,color='#80502d')
     f.canvas.draw();renderer=f.canvas.get_renderer()
     for t in f.texts:
        bb=t.get_window_extent(renderer)

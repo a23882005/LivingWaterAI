@@ -42,15 +42,19 @@ class V703ResearchChartsTests(unittest.TestCase):
         self.assertNotIn("# 最後修改日期時間", page[:200])
         self.assertNotIn("最後程式更新（台灣時間）", page)
         expected = [f"v70-research-charts/{name}" for name in builder.RESEARCH_CHARTS]
-        self.assertEqual(parser.figures, 13)
-        self.assertEqual(parser.images, expected)
+        has_month_end = 'id="v70-month-end-comparison"' in page
+        monthly_prefix = ["v70-research-charts/macro_monthly.png",
+                          "v70-research-charts/five_banks_month_end.png"] if has_month_end else []
+        self.assertEqual(parser.figures, 13 + len(monthly_prefix))
+        self.assertEqual(parser.images, monthly_prefix + expected)
         # The checked-in page may lag newly committed assets until automated publication.
         self.assertRegex(page, r"完整逐季數值表（\d+ 季）")
         self.assertIn("2026-10-01", page)
         self.assertIn("季度資料不插值成月資料", page)
         self.assertIn("五家機構微分上修數", page)
         self.assertIn("五家機構微分下修數", page)
-        self.assertTrue(all("後三個月實際報酬" in alt for alt in parser.alts))
+        self.assertTrue(all("後三個月實際報酬" in alt for alt in parser.alts[len(monthly_prefix):]))
+        self.assertTrue(all("實際報酬" not in alt for alt in parser.alts[:len(monthly_prefix)]))
         names = ("Macro-SaFe｜原始值", "高盛｜原始值", "美國銀行｜原始值", "摩根士丹利｜原始值", "瑞銀｜原始值", "摩根大通｜原始值")
         positions = [page.index(f"<figcaption class=\"text-sm font-semibold text-slate-100 mb-2\">{name}") for name in names]
         self.assertEqual(positions, sorted(positions))

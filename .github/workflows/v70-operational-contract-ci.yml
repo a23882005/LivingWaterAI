@@ -1,9 +1,18 @@
 name: V70 operational contract tests
 on:
-  push:
-    branches: [dot/v70-operational-contract]
+  workflow_dispatch:
   pull_request:
+    branches: [main]
     paths:
+      - '.github/workflows/v70-operational-contract-ci.yml'
+      - '.github/workflows/v70-quarterly-research-monthly.yml'
+      - '.github/workflows/email-action-results.yml'
+      - '.github/workflows/v703-official-release-catchup.yml'
+      - 'scripts/v703_release_catchup.py'
+      - 'scripts/v703_collect_due_core.sh'
+      - 'scripts/action_gmail_source.py'
+      - 'scripts/monthly_research/v70_dual_chart_release.py'
+      - 'scripts/monthly_research/render_v70_sixteen.py'
       - 'scripts/v70_release_contract.py'
       - 'tests/test_v70_release_contract.py'
       - '.github/workflows/v703-site-deploy-1100.yml'
@@ -18,9 +27,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m unittest discover -s tests -p test_v70_release_contract.py -v
+      - run: |
+          python -m unittest discover -s tests -p test_v70_release_contract.py -v
+          python -m unittest discover -s tests -p 'test_action_gmail_*.py' -v
+          python -m unittest discover -s tests -p test_v703_research_charts.py -v
       - name: Read both installed galleries without publishing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dot/v70-operational-contract'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         env:
           ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
           ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}

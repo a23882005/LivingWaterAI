@@ -105,3 +105,32 @@ class DualEdition(unittest.TestCase):
         self.assertNotIn("SPY", edu)
         self.assertNotIn("engineering", edu)
         self.assertEqual(eng.count("v70-sixteen-reading-guide"), 1)
+
+
+class WorkflowRegressions(unittest.TestCase):
+    def test_only_one_ordinary_ci_trigger_and_no_pr_secret_readback(self):
+        from pathlib import Path
+        ci = Path(".github/workflows/v70-operational-contract-ci.yml").read_text()
+        self.assertIn("  pull_request:", ci)
+        self.assertNotIn("  push:", ci)
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'", ci)
+        
+    def test_monthly_hold_is_not_a_release_and_receipt_names_match(self):
+        from pathlib import Path
+        upstream = Path(".github/workflows/v70-quarterly-research-monthly.yml").read_text()
+        deploy = Path(".github/workflows/v70-quarterly-live-patch.yml").read_text()
+        self.assertIn("steps.source_gate.outputs.ready == 'true'", upstream)
+        self.assertLess(upstream.index("id: source_gate"), upstream.index("gh workflow run"))
+        name = "Record both original sites verified for this quarterly release"
+        self.assertIn('select(.name == "' + name + '" and .conclusion == "success")', upstream)
+        self.assertIn("- name: " + name, deploy)
+        self.assertIn("v70_dual_chart_release verify", deploy)
+        
+    def test_mailer_only_reports_default_production_branch(self):
+        from pathlib import Path
+        mail = Path(".github/workflows/email-action-results.yml").read_text()
+        events = mail.split("  workflow_run:", 1)[1].split("permissions:", 1)[0]
+        self.assertIn("branches: [main]", events)
+        self.assertIn("types: [completed]", events)
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", mail)
+        self.assertIn("SOURCE_RUN_PATH:", mail)

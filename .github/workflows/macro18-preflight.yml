@@ -37,6 +37,11 @@ concurrency:
 jobs:
   family-source-intake:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/v70-family-shared-json-20261117'
+    # The live publisher updates the formal baseline that intake verifies.
+    # Serialize these jobs across workflows, without canceling an active write.
+    concurrency:
+      group: v70-family-private-json-publisher
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

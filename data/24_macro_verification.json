@@ -1,6 +1,6 @@
 {
   "schema": "V70.2/24-macro-research-v1",
-  "generated_at": "2026-12-05T03:37:10.715771+08:00",
+  "generated_at": "2026-12-05T03:52:55.997657+08:00",
   "note": "僅供研究與人工審核，非V70_live自動更新payload；未驗證項目不得進入風控計算",
   "summary": {
     "OK": 14,
@@ -140,7 +140,7 @@
     "m09": {
       "id": "m09",
       "label": "DXY",
-      "value": 104.914001,
+      "value": 104.910004,
       "unit": "",
       "observation_date": "2026-12-04",
       "source_url": "https://finance.yahoo.com/quote/DX-Y.NYB/",
@@ -152,7 +152,7 @@
     "m10": {
       "id": "m10",
       "label": "WTI",
-      "value": 83.129997,
+      "value": 83.279999,
       "unit": "USD/bbl",
       "observation_date": "2026-12-04",
       "source_url": "https://finance.yahoo.com/quote/CL=F/",
@@ -164,7 +164,7 @@
     "m12": {
       "id": "m12",
       "label": "MOVE",
-      "value": 90.810097,
+      "value": 90.814697,
       "unit": "",
       "observation_date": "2026-12-04",
       "source_url": "https://finance.yahoo.com/quote/%5EMOVE/",
@@ -284,7 +284,7 @@
     "s04": {
       "id": "s04",
       "label": "CNN Fear & Greed",
-      "value": 40.628571,
+      "value": 40.857143,
       "unit": "",
       "observation_date": "2026-12-04",
       "source_url": "https://production.dataviz.cnn.io/index/fearandgreed/graphdata",

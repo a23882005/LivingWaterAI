@@ -1,0 +1,41 @@
+name: V70 Engineering live NA readback
+on:
+  push:
+    branches: [dot/v70-sixteen-chart-publication]
+    paths: ['.github/workflows/v703-engineering-na-browser-readback.yml']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -q playwright && python -m playwright install chromium --with-deps
+      - name: Verify the three reported Engineering panels
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import json,os
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              b=p.chromium.launch()
+              context=b.new_context(locale='zh-TW',timezone_id='Asia/Taipei',http_credentials={'username':os.environ['ENGINEERING_USER'],'password':os.environ['ENGINEERING_PASSWORD'],'origin':'https://www.happihelp.com'})
+              page=context.new_page()
+              page.route('**/cdn.tailwindcss.com/**',lambda route:route.abort())
+              page.route('**/fonts.googleapis.com/**',lambda route:route.abort())
+              assert page.goto('https://www.happihelp.com/v70-engineering/index.html?check=macro-na-fix',wait_until='domcontentloaded',timeout=45000).status==200
+              page.wait_for_function("window.v703FeedVerified===true && window.v703CanPublishFormalAllocation?.()===true && window.v703Latest && window.v703Rolling15?.state",timeout=45000)
+              result=page.evaluate("""() => {
+                const a=window.v703Latest,s=window.v703Rolling15.state,d=window.v703FeedDocument;
+                return {sahm:d.indicators.m18.dataDate, score:a.macroSafety, bScore:document.querySelector('#bond-score-display').textContent.trim(), session:s.latest.date, dayDelta:s.latest.delta, missing:s.missingDates, allocationValid:['stock','bond','dryPowder'].every(k=>Number.isFinite(a.totals[k])) && Math.abs(a.totals.all-100)<0.01, gallery:!!document.querySelector('#v70-family-spy-approved')};
+              }""")
+              print('NA_LIVE_READBACK',json.dumps(result,ensure_ascii=False))
+              assert result['sahm']=='2026-11-01' and result['allocationValid'] and result['gallery']
+              assert result['dayDelta'] is not None and result['bScore'] not in ('','NA')
+              b.close()
+          PY

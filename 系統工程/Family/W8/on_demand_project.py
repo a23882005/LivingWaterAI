@@ -187,7 +187,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                                   "family_w8_nohost_report_delivery")
             renderer=report_module.OnDemandW6Renderer(
                 trusted_w6_current_input_producer, approved_w6_renderer,
-                approved_w6_archive=approved_w6_archive)
+                approved_w6_archive=approved_w6_archive,
+                workbook_required=True)
 
             def stage_latest_report(payload):
                 snapshot=entry.current_snapshot()

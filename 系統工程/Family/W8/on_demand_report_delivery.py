@@ -14,13 +14,16 @@ import re
 TAIPEI = timezone(timedelta(hours=8))
 ALIASES = {"JO": "Joseph", "MOU": "mou", "AR": "Arthur", "LI": "Lilian"}
 REQUIRED = ("report.pdf", "index.html")
+WORKBOOK_ARTIFACTS = ("report_data.xlsx", "report_chapters.zip")
 ARTIFACT_SUFFIX = {
     "report.pdf": ".pdf", "index.html": ".html",
     "report.html": "_內文.html", "report.zip": ".zip",
+    "report_data.xlsx": "_產報資料.xlsx", "report_chapters.zip": "_逐章CSV.zip",
 }
 MIMES = {
     ".pdf": "application/pdf", ".html": "text/html",
     ".zip": "application/zip",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
 
@@ -60,6 +63,9 @@ def prepare_report_delivery(rendered, *, account, client_id, folder_id,
         raise ValueError("W6_REQUIRED_ARTIFACTS_MISSING")
     if set(artifacts) - set(ARTIFACT_SUFFIX):
         raise ValueError("W6_UNEXPECTED_ARTIFACT")
+    data_artifacts = set(WORKBOOK_ARTIFACTS) & set(artifacts)
+    if (data_artifacts or "W6-v16-Excel-" in rendered["analysis_version"]) and data_artifacts != set(WORKBOOK_ARTIFACTS):
+        raise ValueError("W6_WORKBOOK_ARTIFACTS_INCOMPLETE")
     for name, value in artifacts.items():
         if not isinstance(value, bytes) or not value or len(value) > 64*1024*1024:
             raise ValueError("W6_INVALID_ARTIFACT")

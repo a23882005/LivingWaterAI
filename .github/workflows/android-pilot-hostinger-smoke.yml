@@ -1,0 +1,97 @@
+name: Android pilot Hostinger compatibility
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-pilot-hostinger-smoke.yml]
+permissions:
+  contents: read
+concurrency: android-pilot-hostinger-smoke
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Deploy independent synthetic pilot only; leave all existing routes intact
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 90s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            base="$(dirname "$root")"
+            dest="$root/livingwater-android-pilot"
+            worker="$base/.livingwater-android-pilot"
+            test -d "$root" && test ! -L "$root"
+            test ! -e "$dest" && test ! -L "$dest"
+            test ! -e "$worker" && test ! -L "$worker"
+            command -v python3 >/dev/null
+            command -v php >/dev/null
+            umask 077
+            mkdir "$worker"
+            cat > "$worker/worker.py" <<'PY'
+            import json, sqlite3
+            with sqlite3.connect(':memory:') as c:
+                assert c.execute('SELECT 1').fetchone() == (1,)
+            print(json.dumps({'service':'livingwater-android-pilot','check':'HOST_PHP_PYTHON_SQLITE_OK','data':'synthetic','formal_menus':False,'openai_live':False}))
+            PY
+            cat > "$worker/index.php" <<'PHP'
+            <?php
+            declare(strict_types=1);
+            ini_set('display_errors','0');
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Cache-Control: no-store');
+            header('X-Content-Type-Options: nosniff');
+            header('X-Robots-Tag: noindex, nofollow');
+            function reply(int $code, string $msg): void {
+              http_response_code($code); echo json_encode(['error'=>$msg]); exit;
+            }
+            if (($_SERVER['HTTPS'] ?? '') !== 'on') reply(400,'HTTPS_REQUIRED');
+            if (($_SERVER['HTTP_HOST'] ?? '') !== 'www.happihelp.com') reply(403,'HOST_REJECTED');
+            if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+              if (!preg_match('/^Bearer [^\s]{40,240}$/D',$_SERVER['HTTP_AUTHORIZATION'] ?? '')) reply(401,'PILOT_AUTH_REQUIRED');
+              reply(503,'PILOT_NOT_CONFIGURED');
+            }
+            $uri = $_SERVER['REQUEST_URI'] ?? '';
+            if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET' || $uri !== '/livingwater-android-pilot/index.php') reply(404,'NOT_FOUND');
+            $script=dirname(__DIR__,2).'/.livingwater-android-pilot/worker.py';
+            if (!is_file($script) || is_link($script)) reply(503,'PILOT_UNAVAILABLE');
+            $p=proc_open(['python3',$script],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','w']],$pipes);
+            if (!is_resource($p)) reply(503,'PILOT_UNAVAILABLE');
+            stream_set_timeout($pipes[1],4);
+            $out=stream_get_contents($pipes[1],2048);
+            fclose($pipes[1]);
+            if (proc_close($p)!==0 || !is_array(json_decode($out?:'',true))) reply(503,'PILOT_UNAVAILABLE');
+            echo $out;
+            PHP
+            php -l "$worker/index.php" >/dev/null
+            python3 "$worker/worker.py" >/dev/null
+            mkdir -m 755 "$dest"
+            install -m 644 "$worker/index.php" "$dest/index.php"
+            echo 'ANDROID_PILOT_FRESH_DIRECTORY_CREATED'
+      - name: Verify public TLS health and unauthenticated refusal
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request,urllib.error,time
+          url='https://www.happihelp.com/livingwater-android-pilot/index.php'
+          for i in range(4):
+            try:
+              with urllib.request.urlopen(url,timeout=9) as r: d=json.load(r)
+              assert d=={'service':'livingwater-android-pilot','check':'HOST_PHP_PYTHON_SQLITE_OK','data':'synthetic','formal_menus':False,'openai_live':False}
+              break
+            except Exception:
+              if i==3: raise
+              time.sleep(3)
+          req=urllib.request.Request(url,data=b'{}',headers={'Content-Type':'application/json'},method='POST')
+          try: urllib.request.urlopen(req,timeout=9); raise RuntimeError('unexpected acceptance')
+          except urllib.error.HTTPError as e:
+            assert e.code==401 and json.load(e).get('error')=='PILOT_AUTH_REQUIRED'
+          print('TLS + private Python + SQLite + unauthorized 401 verified; no formal account or API configured.')
+          PY

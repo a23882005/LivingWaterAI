@@ -2,7 +2,7 @@ name: V70 publish Education target-point charts without SPY
 on:
   push:
     branches: [dot/v70-sixteen-chart-publication]
-    paths: ['.github/workflows/v70-education-targets-snapshot.yml']
+    paths: ['.github/workflows/v70-education-sixteen-snapshot.yml']
 permissions:
   contents: read
 concurrency:

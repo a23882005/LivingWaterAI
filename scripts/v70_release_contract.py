@@ -1,6 +1,7 @@
 """Fail closed before V70 publish; retry only recognized refresh failures."""
 import argparse
 import base64
+import hashlib
 import os
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -17,6 +18,10 @@ TITLE = ("MSAFE｜月線", "MSAFE｜月變化", "MSAFE｜季線", "MSAFE｜季�
          *(f"{b}｜{kind}" for b in BANKS for kind in ("季線", "季變化")),
          "MSAFE季線五家機構季線", "MSAFE季變化五家機構季變化")
 ENGINE_LABEL = "SPY 三個月之後的實際收盤價"
+QUARTER_PATCHES = {
+    "chart-15-quarter.png": "041cf553e7f09155f6696f7db2f6aaeea7d9f5920c0120bab3b1df574a869536",
+    "chart-16-quarter.png": "5a4642a0042f36ce4d3ec99621e542b2c3448cea5c4fb035e5a467005842c1c6",
+}
 POLICY = "scripts/monthly_research/V70_OPERATIONS.md"
 
 
@@ -104,7 +109,10 @@ def validate(html, mode):
         if ident != f"{page.prefix}{n:02d}" or page.ids.count(ident) != 1 or len(images) != 1 or links != images:
             raise ValueError(f"{mode}: chart {n:02d} missing, duplicated or not linked to the full image")
         path = PurePosixPath(images[0])
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+/chart-[0-9]{2}\.png", images[0]) or path.parts[0].startswith(".") or path.name != f"chart-{n:02d}.png":
+        allowed = {f"chart-{n:02d}.png"}
+        if mode == "engineering" and n in (15, 16):
+            allowed.add(f"chart-{n:02d}-quarter.png")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/chart-[0-9]{2}(?:-quarter)?\.png", images[0]) or path.parts[0].startswith(".") or path.name not in allowed:
             raise ValueError(f"{mode}: unsafe or incorrect asset path for chart {n:02d}")
         namespace.add(path.parts[0])
         normalized = re.sub(r"\s+", "", caption).removeprefix(f"{n:02d}｜").replace("／", "")
@@ -208,7 +216,11 @@ def fetch_live_gallery():
         for name in validate(old[mode], mode):
             if private:
                 expect_protected(name)
-            if not get(prefix, name, private).startswith(b"\x89PNG\r\n\x1a\n"):
+            data = get(prefix, name, private)
+            digest = QUARTER_PATCHES.get(PurePosixPath(name).name)
+            if digest and hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"{mode}: approved quarter patch checksum changed")
+            if not data.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise ValueError(f"{mode}: non-PNG chart asset")
     return old
 

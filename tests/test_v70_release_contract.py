@@ -23,6 +23,10 @@ class Publication(unittest.TestCase):
     def test_approved_pair(self):
         for mode in ("education", "engineering"):
             validate(page(mode), mode)
+        validate(page("engineering").replace("chart-15.png", "chart-15-quarter.png")
+                 .replace("chart-16.png", "chart-16-quarter.png"), "engineering")
+        with self.assertRaises(ValueError):
+            validate(page("education").replace("chart-15.png", "chart-15-quarter.png"), "education")
 
     def test_daily_keeps_approved_gallery_not_legacy_widget(self):
         old = '<section id="v703-research-charts"><iframe>legacy</iframe></section>'

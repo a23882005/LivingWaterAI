@@ -1,6 +1,6 @@
 {
   "schema": "V70.2/24-macro-research-v1",
-  "generated_at": "2026-12-04T09:15:37.559601+08:00",
+  "generated_at": "2026-12-04T09:33:05.979628+08:00",
   "note": "僅供研究與人工審核，非V70_live自動更新payload；未驗證項目不得進入風控計算",
   "summary": {
     "OK": 14,
@@ -35,10 +35,10 @@
       "value": 0.22,
       "unit": "%",
       "observation_date": "2026-12-03",
-      "source_url": "https://api.stlouisfed.org/fred/series/observations",
-      "method": "FRED_OFFICIAL_API 官方或鏡像時間序列",
+      "source_url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
+      "method": "Treasury official daily_treasury_yield_curve daily CSV",
       "status": "OK",
-      "detail": "",
+      "detail": "Matched observation date for nominal 10Y minus 2Y",
       "error": ""
     },
     "m06": {
@@ -56,13 +56,13 @@
     "m08": {
       "id": "m08",
       "label": "10Y 實質殖利率",
-      "value": 2.91,
+      "value": 2.95,
       "unit": "%",
-      "observation_date": "2026-12-02",
-      "source_url": "https://api.stlouisfed.org/fred/series/observations",
-      "method": "FRED_OFFICIAL_API 官方或鏡像時間序列",
+      "observation_date": "2026-12-03",
+      "source_url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
+      "method": "Treasury official daily_treasury_real_yield_curve daily CSV",
       "status": "OK",
-      "detail": "",
+      "detail": "10Y TIPS real yield",
       "error": ""
     },
     "m03_qqq": {
@@ -140,7 +140,7 @@
     "m09": {
       "id": "m09",
       "label": "DXY",
-      "value": 105.153,
+      "value": 105.127998,
       "unit": "",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/DX-Y.NYB/",
@@ -152,7 +152,7 @@
     "m10": {
       "id": "m10",
       "label": "WTI",
-      "value": 84.480003,
+      "value": 84.43,
       "unit": "USD/bbl",
       "observation_date": "2026-12-03",
       "source_url": "https://finance.yahoo.com/quote/CL=F/",
@@ -179,10 +179,10 @@
       "value": 2.15,
       "unit": "%",
       "observation_date": "2026-12-03",
-      "source_url": "https://api.stlouisfed.org/fred/series/observations",
-      "method": "FRED_OFFICIAL_API 官方或鏡像時間序列",
+      "source_url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv | https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
+      "method": "Treasury derived five-year breakeven; not direct FRED T5YIE",
       "status": "OK",
-      "detail": "",
+      "detail": "5Y nominal minus 5Y TIPS real yield on same day",
       "error": ""
     },
     "m17": {
@@ -191,10 +191,10 @@
       "value": -0.24,
       "unit": "pp",
       "observation_date": "2026-12-03",
-      "source_url": "https://fred.stlouisfed.org/series/T5YIE",
-      "method": "近1個月前最近交易日差值（百分點）",
+      "source_url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv | https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
+      "method": "Treasury derived five-year breakeven; not direct FRED T5YIE",
       "status": "OK",
-      "detail": "起點 2026-11-03",
+      "detail": "5Y breakeven change from 2026-11-03",
       "error": ""
     },
     "m14": {

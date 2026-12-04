@@ -67,3 +67,23 @@ class Publication(unittest.TestCase):
         with self.assertRaises(SystemExit):
             refresh(run, Mock())
         self.assertEqual(run.call_count, 3)
+
+
+class OfficialRelease(unittest.TestCase):
+    def test_catchup_cutoff_timezone_and_already_released(self):
+        from datetime import datetime
+        from scripts.v703_release_catchup import pending, targets
+        row = {"observation_month": "2026-10", "publication_at_utc": "2026-11-06T13:30Z",
+               "next_release_at_utc": "2026-12-04T08:30:00-05:00",
+               "source_evidence": [1], "last_verified_at_utc": "2026-11-30T00:00Z"}
+        cal = {"schema": "V70.3/monthly-official-release-calendar-v1",
+               "items": {k: dict(row) for k in ("m18", "m19", "m20")}}
+        due = targets(cal, datetime.fromisoformat("2026-12-04T13:47+00:00"))
+        self.assertEqual(due["m18"][1], "2026-11")
+        self.assertEqual(targets(cal, datetime.fromisoformat("2026-12-04T13:00+00:00")), {})
+        self.assertEqual(targets(cal, datetime.fromisoformat("2026-12-04T19:31+00:00")), {})
+        feed = {"schema": "V70.3/family-macro-feed-v3", "indicators": {
+            k: {"status": "OK", "dataDate": "2026-11-01", "value": 0} for k in due}}
+        self.assertEqual(pending(feed, due), {})
+        feed["indicators"]["m18"]["dataDate"] = "2026-10-01"
+        self.assertEqual(set(pending(feed, due)), {"m18"})

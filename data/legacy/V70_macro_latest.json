@@ -1,6 +1,6 @@
 {
   "schema": "V70.3/macro-feed-v1",
-  "asOf": "2026-12-05T03:52:55.997657+08:00",
+  "asOf": "2026-12-05T03:59:29.603539+08:00",
   "indicators": {
     "m07": {
       "value": 18.46,
@@ -31,14 +31,14 @@
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m09": {
-      "value": 104.910004,
+      "value": 104.903,
       "dataDate": "2026-12-04",
       "source": "https://finance.yahoo.com/quote/DX-Y.NYB/",
       "unit": "",
       "method": "yfinance Yahoo Finance DX-Y.NYB 日K Close"
     },
     "m10": {
-      "value": 83.279999,
+      "value": 83.260002,
       "dataDate": "2026-12-04",
       "source": "https://finance.yahoo.com/quote/CL=F/",
       "unit": "USD/bbl",

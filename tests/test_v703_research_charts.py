@@ -112,7 +112,8 @@ class V703ResearchChartsTests(unittest.TestCase):
         self.assertEqual(view.count('id="v70-chart-zoom-script"'), 1)
         self.assertIn('<dialog id="v70-chart-zoom"', view)
         without_scripts = re.sub(r'<script\b[^>]*>.*?</script>', '', view, flags=re.S)
-        restored = builder.add_viewer_script(without_scripts)
+        from scripts.monthly_research.spy_tradingview_widget import restore_widget_after_education_projection
+        restored = restore_widget_after_education_projection(builder.add_viewer_script(without_scripts))
         self.assertEqual(restored, view)
         self.assertEqual(builder.add_viewer_script(restored), restored)
 

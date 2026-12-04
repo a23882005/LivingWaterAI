@@ -16,6 +16,7 @@ on:
     paths:
       - '.github/workflows/v70-quarterly-live-patch.yml'
       - 'scripts/monthly_research/deploy_quarterly_overlay.py'
+      - 'scripts/monthly_research/spy_tradingview_widget.py'
       - 'scripts/v70_chart_viewer.py'
       - 'scripts/monthly_research/verify_chart_viewer.py'
 permissions:
@@ -53,6 +54,8 @@ jobs:
           actual="$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)"
           test -z "$REQUESTED_TREE" || test "$actual" = "$REQUESTED_TREE"
           python -m scripts.monthly_research.deploy_quarterly_overlay stage build/v70-quarterly-patch
+      - name: Check the single SPY widget on both staged editions
+        run: python -m unittest discover -s tests -p 'test_v70_spy_tradingview_widget.py'
       - name: Exercise all charts in a mobile browser before publishing
         run: |
           python -m pip install 'playwright>=1.50,<2'

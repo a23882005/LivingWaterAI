@@ -60,6 +60,11 @@ try:
 except ModuleNotFoundError:
     from scripts.monthly_research.v70_month_end import BANKS as MONTH_END_BANKS, MONTHLY_PUBLIC, MONTHLY_CSV
 
+try:
+    from monthly_research.spy_tradingview_widget import widget_markup as spy_widget_markup
+except ModuleNotFoundError:
+    from scripts.monthly_research.spy_tradingview_widget import widget_markup as spy_widget_markup
+
 RESEARCH_CHARTS = {
     "macro_raw.png": "Macro-SaFe_原始值_SP500後3M.png",
     "macro_diff.png": "Macro-SaFe_季度微分_SP500後3M.png",
@@ -280,6 +285,7 @@ def _quarterly_chart_markup(template, source_dir=None):
 <h2 id="v703-research-charts-title" class="text-xl font-bold text-emerald-200 mb-2">📈 Macro-SaFe 與五大機構季度研究圖表及數值</h2>
 <p class="text-sm leading-7 text-slate-300 mb-2">六組訊號各含原始值及季度微分，共 12 張圖；每張僅搭配同一口徑的 S&amp;P 500 後三個月實際價格報酬，另附總覽圖。機構年底目標隱含報酬與三個月實際報酬期間不同，僅供研究觀察，不代表預測命中率或投資指示。</p>
 <p class="text-xs leading-6 text-amber-200 mb-5">最後季度觀察為 {dated[-1].isoformat()}，不代表最新月度走勢。季度序列為研究候選資料，Macro-SaFe 歷史分數並非正式月度分數；正式月資料只保留真實驗證分數，缺值維持 NA，季度資料不插值成月資料。{maturity_note}五家機構共識家數不包含 Macro-SaFe；原始缺值及無前季值的微分不補值。</p>
+{spy_widget_markup()}
 {_month_end_markup(source_dir)}
 {overlay}
 {VIEWER_MARKUP}

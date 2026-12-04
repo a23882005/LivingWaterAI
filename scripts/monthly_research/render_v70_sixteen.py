@@ -15,10 +15,14 @@ from tempfile import gettempdir
 from scripts.monthly_research.v70_spy_forward_close import forward_closes
 
 p=ArgumentParser()
-for flag in ('monthly','quarterly','closes','font','out'):
+for flag in ('monthly','quarterly','font','out'):
  p.add_argument('--'+flag,type=Path,required=True)
+p.add_argument('--closes',type=Path)
+p.add_argument('--education',action='store_true',help='Public educational aggregate charts; no SPY overlay or price input')
 p.add_argument('--as-of',type=date.fromisoformat,required=True)
 args=p.parse_args()
+if args.education == bool(args.closes):
+ p.error('Pass --closes for Engineering, or --education without a price file')
 def read(path):
  with path.open(encoding='utf-8-sig',newline='') as f:
   return list(csv.DictReader(f))
@@ -33,14 +37,15 @@ assert len(mx)>=82 and len(qx)>=28
 assert all(serial(b)-serial(a)==1 for a,b in zip(mx,mx[1:]))
 assert all(serial(b)-serial(a)==3 for a,b in zip(qx,qx[1:]))
 assert max(mx[-1],qx[-1])<=args.as_of
-closes={}
-for row in read(args.closes):
- day=date.fromisoformat(row['date']);value=float(row['close'])
- if not math.isfinite(value) or value<=0 or day in closes:
-  raise ValueError('Invalid or duplicate licensed closing quote')
- if day<=args.as_of:closes[day]=value
-spot=forward_closes(q, closes, args.as_of)
-last=max(i for i,v in enumerate(spot) if math.isfinite(v))
+if not args.education:
+ closes={}
+ for row in read(args.closes):
+  day=date.fromisoformat(row['date']);value=float(row['close'])
+  if not math.isfinite(value) or value<=0 or day in closes:
+   raise ValueError('Invalid or duplicate licensed closing quote')
+  if day<=args.as_of:closes[day]=value
+ spot=forward_closes(q, closes, args.as_of)
+ last=max(i for i,v in enumerate(spot) if math.isfinite(v))
 font=args.font
 if font.suffix.lower()=='.ttc':
  fontpath=args.out.parent/'noto-v70-tc.otf'
@@ -69,12 +74,12 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
     f.patch.set_facecolor('#f8fafc')
     f.subplots_adjust(left=.10,right=.775 if overlay else .875,bottom=.205,top=.67 if overlay else .76)
     m_ax=a.twinx() if overlay else None
-    b=a.twinx()
-    if overlay:b.spines['right'].set_position(('axes',1.14))
-    for axis in [a,b]+([m_ax] if overlay else []):
+    b=None if args.education else a.twinx()
+    if overlay and b is not None:b.spines['right'].set_position(('axes',1.14))
+    for axis in [a]+([b] if b is not None else [])+([m_ax] if overlay else []):
         axis.spines['top'].set_visible(False)
         axis.set_xlim(min(mx[0],qx[0]),max(mx[-1],qx[-1]))
-    for axis,lab,col in [(a,leftlabel,PAL[main]),(b,'SPY 實際收盤（美元）',PAL[ref])]+([(m_ax,midlabel,'#4b5563')] if overlay else []):
+    for axis,lab,col in [(a,leftlabel,PAL[main])]+([(b,'SPY 實際收盤（美元）',PAL[ref])] if b is not None else [])+([(m_ax,midlabel,'#4b5563')] if overlay else []):
        side='left' if axis is a else 'right'
        axis.spines[side].set_color(col)
        axis.tick_params(axis='y',colors=col,labelsize=11)
@@ -82,8 +87,9 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
     a.xaxis.set_major_locator(md.YearLocator())
     a.xaxis.set_major_formatter(md.DateFormatter('%Y/%m'));a.tick_params(axis='x',labelsize=11)
     a.grid(axis='y',alpha=.20);a.set_axisbelow(True)
-    b.yaxis.set_major_formatter(StrMethodFormatter('{x:,.0f}'))
-    b.set_ylim(min(v for v in spot if math.isfinite(v))*.9,max(v for v in spot if math.isfinite(v))*1.12)
+    if b is not None:
+     b.yaxis.set_major_formatter(StrMethodFormatter('{x:,.0f}'))
+     b.set_ylim(min(v for v in spot if math.isfinite(v))*.9,max(v for v in spot if math.isfinite(v))*1.12)
     if main=='MSAFE' and not diff:a.set_ylim(0,100)
     elif diff or not main=='MSAFE':a.axhline(0,color='#64748b',lw=.85,ls=':')
     if overlay:
@@ -100,14 +106,17 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
         ls,mark=styles.get(n,('-','o')) if overlay else ('-','o')
         line,=ax.plot(x,y,label=(n+'（季）') if overlay else label,color=PAL[n],lw=2.35 if j==0 else 1.75,ls=ls,marker=mark,markersize=3.2 if len(x)==82 else 4)
         assert line.get_color()==PAL[n];handles.append(line)
-    line,=b.plot(qx,spot,label='SPY｜三個月之後的實際收盤價',color=PAL[ref],lw=2.2,marker='D',markersize=3.6)
-    handles.append(line)
-    b.annotate('SPY 三個月之後的實際收盤價',xy=(qx[last],spot[last]),
-               xytext=(.965,.985),textcoords='axes fraction',ha='right',va='bottom',
-               color=PAL[ref],fontsize=12,fontweight='bold',
-               bbox={'facecolor':'#f8fafc','edgecolor':'none','pad':1.7})
-    assert sum(h.get_color()==PAL[ref] for h in handles)==1
-    assert len(line.get_ydata())==len(qx) and sum(map(math.isfinite,line.get_ydata()))>=1
+    if b is not None:
+     line,=b.plot(qx,spot,label='SPY｜三個月之後的實際收盤價',color=PAL[ref],lw=2.2,marker='D',markersize=3.6)
+     handles.append(line)
+     b.annotate('SPY 三個月之後的實際收盤價',xy=(qx[last],spot[last]),
+                xytext=(.965,.985),textcoords='axes fraction',ha='right',va='bottom',
+                color=PAL[ref],fontsize=12,fontweight='bold',
+                bbox={'facecolor':'#f8fafc','edgecolor':'none','pad':1.7})
+     assert sum(h.get_color()==PAL[ref] for h in handles)==1
+     assert len(line.get_ydata())==len(qx) and sum(map(math.isfinite,line.get_ydata()))>=1
+    else:
+        assert all(h.get_color()!=PAL[ref] for h in handles)
     if overlay:
        for yy,title,col in zip((.936,.868),label.split('\n'),(PAL['MSAFE'],'#142139')):
           f.text(.10,yy,title,fontsize=29,fontweight='bold',color=col,va='top')
@@ -116,8 +125,9 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
        f.text(.10,.921,label,fontsize=27,fontweight='bold',color='#142139')
        f.text(.10,.858,short,fontsize=13,color='#46536c')
     f.legend(handles,[h.get_label() for h in handles],loc='upper left',bbox_to_anchor=(.094,.759 if overlay else .831),ncol=4 if overlay else 2,fontsize=11,frameon=False)
-    f.text(.10,.116,'紅線的點數畫在原季度觀察日，對應該日三個月之後的實際收盤；最右邊紅色刻度是指美元。',fontsize=11,color='#4a5568')
-    f.text(.10,.076,'研究預覽｜未滿三個月或來源缺值不補；紅線是 SPY 收盤價，不是報酬率。',fontsize=10.5,color='#80502d')
+    if b is not None:
+     f.text(.10,.116,'紅線的點數畫在原季度觀察日，對應該日三個月之後的實際收盤；最右邊紅色刻度是指美元。',fontsize=11,color='#4a5568')
+     f.text(.10,.076,'研究預覽｜未滿三個月或來源缺值不補；紅線是 SPY 收盤價，不是報酬率。',fontsize=10.5,color='#80502d')
     f.canvas.draw();renderer=f.canvas.get_renderer()
     for t in f.texts:
        bb=t.get_window_extent(renderer)
@@ -131,7 +141,7 @@ for i,diff in enumerate((False,True),1):
  label='MSAFE｜'+('月變化' if diff else '月線')
  y=advance(m,'slope_points_per_month' if diff else 'health_score_neutral5_candidate')
  assert sum(map(math.isfinite,y))==(len(m)-1 if diff else len(m))
- save(i,label,[('MSAFE',mx,y)],'體質分月變化（分數點／月）' if diff else '體質分（0–100）',diff=diff,short=f'{mx[0]:%Y/%m} 至 {mx[-1]:%Y/%m}｜'+(f'{len(mx)-1} 筆月變化；首月沒有前月資料。' if diff else f'{len(mx)} 個月體質分。'))
+ save(i,label,[('MSAFE',mx,y)],'體質分月變化（分數點／月）' if diff else '體質分（0–100）',diff=diff,short=f'{mx[0]:%Y/%m} 至 {mx[-1]:%Y/%m}｜'+(f'{len(mx)-1} 筆月變化；首月沒有前月資料。' if diff else (f'{len(mx)} 個月歷史回建分數。' if args.education else f'{len(mx)} 個月體質分。')))
 for i,diff in enumerate((False,True),3):
  label='MSAFE｜'+('季變化' if diff else '季線')
  y=advance(q,'Macro-SaFe季度微分_分數點每季' if diff else 'Macro-SaFe原始體質分_0至100')

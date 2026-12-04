@@ -23,6 +23,22 @@ MONTHLY_SIX = ("m04", "m05", "m15", "m18", "m19", "m20")
 
 
 class OfficialMonthlyReleaseTests(unittest.TestCase):
+    def test_november_services_headline_and_schedule_have_the_same_period(self):
+        raw = ("News provided by Institute for Supply Management Dec 03, 2026, 10:00 ET "
+               "Services PMI® at 55.8%; November 2026 ISM® Services PMI® Report "
+               "The Services PMI ® registered 55.8 percent. "
+               "The next ISM® Services PMI® Report featuring December 2026 data will be "
+               "released at 10:00 a.m. ET on Thursday, January 7, 2027. "
+               "SOURCE Institute for Supply Management").encode()
+        value, release, upcoming = refresh.ism_services_headline(raw, "2026-11")
+        self.assertEqual(value, 55.8)
+        self.assertEqual(release.isoformat(), "2026-12-03T15:00:00+00:00")
+        self.assertEqual(upcoming.isoformat(), "2027-01-07T15:00:00+00:00")
+        with self.assertRaisesRegex(ValueError, "headline/body"):
+            refresh.ism_services_headline(raw.replace(b"registered 55.8", b"registered 54.5"), "2026-11")
+        with self.assertRaisesRegex(ValueError, "month/report"):
+            refresh.ism_services_headline(raw, "2026-10")
+
     def test_missing_cpi_base_is_diagnosed_without_accepting_stale_value(self):
         from copy import deepcopy
         item = {"label": "Core CPI YoY", "status": "STALE", "value": 2.565841,

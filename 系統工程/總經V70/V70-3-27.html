@@ -214,9 +214,9 @@
    if(!prior||Date.parse(row.feedAsOf)>=Date.parse(prior.feedAsOf))byDate.set(row.date,{...row});
   }
   const end=window.at(-1)?.date||null;
-  if(validRow(current,sessions,now)&&current.date===end&&current.kind==='current'){
-   const prior=byDate.get(end);
-   if(!prior||Date.parse(current.feedAsOf)>Date.parse(prior.feedAsOf))byDate.set(end,{...current});
+  if(validRow(current,sessions,now)&&window.some(row=>row.date===current.date)&&current.kind==='current'){
+   const prior=byDate.get(current.date);
+   if(!prior||Date.parse(current.feedAsOf)>Date.parse(prior.feedAsOf))byDate.set(current.date,{...current});
   }
   const rows=window.map(row=>byDate.get(row.date)||{date:row.date,score:null,kind:'missing'});
   rows.forEach((r,i)=>{
@@ -238,7 +238,9 @@
   if(window.v703DemoMode===true||window.v703FeedVerified!==true||latest?.syntheticInputs===true||String(latest?.status||'').startsWith('DEMO_'))return null;
   if(latest?.dataValidation?.allMacroValuesPresent!==true||latest?.dataValidation?.allDatesAndSourcesValid!==true||!batch?.asOf||!Number.isFinite(Date.parse(batch.asOf)))return null;
   const sessions=sessionsFor(payload),date=sessionFor(sessions,batch.asOf);
-  if(!date||date!==sessionFor(sessions,now)||Date.parse(batch.asOf)>now.getTime()||window.v703CanPublishFormalAllocation?.()!==true)return null;
+  // A formal batch can still be fresh just after the next NY close.
+  // Keep it on its actual session; the unreported next session stays missing.
+  if(!date||Date.parse(batch.asOf)>now.getTime()||window.v703CanPublishFormalAllocation?.()!==true)return null;
   return {date,snapshotDateTaipei:taipeiDate(new Date(batch.asOf)),score:latest.macroSafety,version:latest.ruleVersion,feedAsOf:batch.asOf,kind:'current'};
  }
  const numberFormat=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
@@ -400,7 +402,7 @@
 <div class="lg:col-span-5 space-y-6">
 <div class="lg:sticky lg:top-24 space-y-6">
 <div class="bg-slate-800 rounded-2xl border border-slate-700 p-6 shadow-xl relative overflow-hidden">
-<div class="flex justify-between items-center mb-4"><h3 class="text-xs text-slate-400 font-bold uppercase tracking-widest">Macro Safety (總倉位)</h3><div class="text-3xl font-mono font-bold text-purple-400" id="macro-safety-val">NA</div></div>
+<div class="flex justify-between items-center mb-4"><h3 class="text-xs text-slate-400 font-bold uppercase tracking-widest" id="macro-safety-label">Macro Safety｜體質分</h3><div class="text-3xl font-mono font-bold text-purple-400" id="macro-safety-val">NA</div></div>
 <div class="w-full bg-slate-900 h-4 rounded-full overflow-hidden border border-slate-700 relative mb-2"><div class="h-full bg-purple-500 transition-all duration-300 relative" id="macro-bar" style="width: 0%"></div></div>
 <div class="text-center mt-3 font-bold text-lg text-white" id="macro-zone-text">⚠ 資料不足（NA）</div>
 <div class="mt-4 rounded-xl border border-slate-700 bg-slate-900/60 p-3" aria-label="Macro-SaFe 體質分四段說明">
@@ -1723,6 +1725,9 @@ if (recBlack) {
             // --- UI 更新（mSafe_final 作為總倉位） ---
             const msEl = document.getElementById('macro-safety-val');
             if (msEl) msEl.innerText = Number.isFinite(mSafe_final) ? mSafe_final.toFixed(1) : "NA";
+            const scoreLabel = document.getElementById('macro-safety-label');
+            if(scoreLabel) scoreLabel.textContent = window.v703CanPublishFormalAllocation() ? 'Macro Safety｜本批正式體質分' :
+                (provisional ? 'Macro Safety｜暫行體質分' : 'Macro Safety｜研究試算（非正式）');
             const mbEl = document.getElementById('macro-bar');
             if (mbEl) mbEl.style.width = Number.isFinite(mSafe_final) ? `${clamp(mSafe_final,0,100)}%` : "0%";
 
@@ -4727,6 +4732,8 @@ if (recBlack) {
      sourceMode='hold';
      window.v703DataLoaded=false;
      v703SyncBondCard();
+     const bd = document.getElementById('bond-data-status');
+     if(bd) bd.textContent='本批總經快照未通過驗證（'+String(err.message||err)+'）；暫停 bScore，不代表名目 10Y 本身缺值。';
      window.v703ProvisionalFeedValidated=false;
      window.v703ProvisionalSnapshot=null;
      window.v703FeedVerified=false;

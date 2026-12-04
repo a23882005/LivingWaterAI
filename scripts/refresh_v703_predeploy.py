@@ -33,6 +33,7 @@ CALENDAR_TARGETS = ('m15', 'm18', 'm19', 'm20')
 # canonical ISM calendar remains the schedule reference; the evidence records
 # the actual delivery URL, without representing it as an ISM HTTP response.
 ISM_SERVICES_RELEASES = {
+    '2026-11': 'https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html',
     '2026-10': 'https://www.prnewswire.com/news-releases/services-pmi-at-54-5-october-2026-ism-services-pmi-report-302928112.html',
 }
 
@@ -198,6 +199,20 @@ def apply_monthly_calendar_updates(calendar, core, sources, now):
     return result, outcomes
 
 
+def ism_services_headline(raw, period):
+    """Cross-check the named publisher release headline against the report body."""
+    published, upcoming, basis = parse_ism_services_schedule(raw, period)
+    text = clean(raw)
+    month = dt.datetime.strptime(period, '%Y-%m').strftime('%B %Y')
+    heading = re.search(r'Services PMI\s*®?\s*at\s*(\d{1,3}(?:\.\d+)?)\s*%;\s*'
+                        + re.escape(month) + r'\s+ISM\s*®?\s*Services PMI', text, re.I)
+    body = set(re.findall(r'The Services PMI\s*®?\s*registered\s+(\d{1,3}(?:\.\d+)?)\s*percent', text, re.I))
+    if (basis != 'ISM_PUBLISHER_DISTRIBUTED_RELEASE' or not heading
+            or body != {heading[1]} or not 0 <= float(heading[1]) <= 100):
+        raise ValueError('ISM Services headline/body mismatch')
+    return float(heading[1]), published, upcoming
+
+
 def refresh_monthly_release_calendars(session, core, calendar):
     """Fetch each source once; archive evidence and continue other targets on failure."""
     sources = {}
@@ -239,8 +254,43 @@ def refresh_monthly_release_calendars(session, core, calendar):
                 'archive_sha256':hashlib.sha256(path.read_bytes()).hexdigest(), 'raw':raw}
         except (OSError, ValueError) as exc:
             print('CALENDAR_SOURCE_UNAVAILABLE',name,type(exc).__name__,flush=True)
-    period = core['items']['m15']['observation_date'][:7]
-    obtain('ism', ISM_SERVICES_RELEASES.get(period, ISM_CAL))
+    prior = core['items']['m15']
+    period = prior['observation_date'][:7]
+    next_period = _next_month(period)
+    candidate = None
+    now = dt.datetime.now(dt.timezone.utc)
+    old_schedule = calendar.get('items', {}).get('m15', {})
+    old_deadline = old_schedule.get('next_release_at_utc')
+    if (next_period in ISM_SERVICES_RELEASES and old_schedule.get('observation_month') == period
+            and old_deadline and now >= _utc_time(old_deadline)):
+        candidate_url = ISM_SERVICES_RELEASES[next_period]
+        period = next_period
+        obtain('ism', candidate_url)
+        try:
+            item = sources['ism']
+            _calendar_evidence(item, candidate_url, now=dt.datetime.now(dt.timezone.utc))
+            value, published, upcoming = ism_services_headline(item['raw'], period)
+            if not published <= now < upcoming:
+                raise ValueError('ISM Services outside the official publication window')
+            candidate = dict(prior, value=value, observation_date=period+'-01',
+                publication_date=published.date().isoformat(), source_url=candidate_url,
+                status='OK', method='ISM issuer-distributed services headline and schedule',
+                detail=f'{period} ISM 官方服務業 PMI {value}；標題與內文一致',
+                attempted_at=item['fetched_at_utc'], last_verified_at=item['fetched_at_utc'],
+                attempt_result='SUCCESS', cache_used=False, error='', retrieval_error='',
+                source_attempts={'ISM_m15':[dict(provider='ISM_PUBLISHER_DISTRIBUTED_RELEASE',
+                    result='OK', verified_at=item['fetched_at_utc'], observation_date=period+'-01',
+                    response_sha256=item['response_sha256'], source_url=candidate_url)]},
+                source_evidence={'provider':'ISM_PUBLISHER_DISTRIBUTED_RELEASE',
+                    'url':candidate_url, 'response_sha256':item['response_sha256'],
+                    'publication_at_utc':published.isoformat()})
+        except (KeyError, ValueError) as exc:
+            print('ISM_SERVICES_HEADLINE_NOT_UPDATED',str(exc)[:150],flush=True)
+            period = prior['observation_date'][:7]
+            sources.pop('ism', None)
+    if 'ism' not in sources:
+        obtain('ism', ISM_SERVICES_RELEASES.get(period, ISM_CAL))
+    calendar_core = {**core, 'items':{**core['items'], 'm15':candidate}} if candidate else core
     obtain('bls', BLS_EMP_CAL)
     try:
         rows = parse_employment_schedule(sources['bls']['raw'])
@@ -263,7 +313,7 @@ def refresh_monthly_release_calendars(session, core, calendar):
         obtain('fred',f'https://fred.stlouisfed.org/releases/calendar?rid=456&y={published.year}')
     except (ValueError, KeyError):
         pass
-    result, outcomes = apply_monthly_calendar_updates(calendar, core, sources, dt.datetime.now(dt.timezone.utc))
+    result, outcomes = apply_monthly_calendar_updates(calendar, calendar_core, sources, dt.datetime.now(dt.timezone.utc))
     # The original deployment workflow already commits PCAL. Carry the small
     # referenced archives inside that file too, so a future HTTP-body change
     # cannot leave a committed calendar pointing only at an untracked CI file.
@@ -281,6 +331,9 @@ def refresh_monthly_release_calendars(session, core, calendar):
     needed = {e['archive_sha256'] for row in result['items'].values() for e in row.get('source_evidence', [])}
     result['source_archives'] = {key:archives[key] for key in sorted(needed)}
     print('MONTHLY_CALENDAR_RESULTS',json.dumps(outcomes,ensure_ascii=False),flush=True)
+    if candidate and outcomes['m15']['status'] == 'VERIFIED':
+        core['items']['m15'] = candidate
+        print('ISM_SERVICES_HEADLINE_PASS', period, candidate['value'], flush=True)
     return result
 
 

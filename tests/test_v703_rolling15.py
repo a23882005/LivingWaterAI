@@ -153,8 +153,16 @@ class RollingBrowserTests(unittest.TestCase):
         current=page.evaluate('window.v703Rolling15.state.latest')
         self.assertEqual(current['date'],'2026-11-04');self.assertEqual(current['snapshotDateTaipei'],'2026-11-05')
         self.assertEqual(current['delta'],-4)
+        page.evaluate("""() => {
+          window.v703SourceBatch.asOf='2026-11-04T04:00:01Z';
+          window.v703Rolling15.render();
+        }""")
+        state=page.evaluate('window.v703Rolling15.state')
+        self.assertEqual(state['latest']['date'],'2026-11-03')
+        self.assertEqual(state['latest']['score'],54)
+        self.assertIn('2026-11-04',state['missingDates'])
         for code in ['window.v703DemoMode=true','window.v703DemoMode=false;window.v703CanPublishFormalAllocation=()=>false',
-                     "window.v703CanPublishFormalAllocation=()=>true;window.v703SourceBatch.asOf='2026-11-04T04:00:00Z'",
+                     "window.v703CanPublishFormalAllocation=()=>true;window.v703SourceBatch.asOf='2026-10-01T04:00:00Z'",
                      "window.v703SourceBatch.asOf='2026-11-05T04:00:00Z';window.v703Latest.syntheticInputs=true"]:
             page.evaluate(code+';window.v703Rolling15.render()')
             self.assertEqual(page.evaluate('window.v703Rolling15.state.latest.date'),'2026-11-03')

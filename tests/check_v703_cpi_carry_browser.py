@@ -52,4 +52,17 @@ with sync_playwright() as p:
   assert page.evaluate('window.v703CanPublishFormalAllocation()') is False,field
   feed['indicators']['m05'][field]=original
  verify_bond_cards(page, feed)
+ for edition in ('site', 'engineering'):
+  page.goto('http://repair.test/' + edition)
+  page.wait_for_function("""asOf => window.v703Latest && window.v703Rolling15?.state?.latest?.feedAsOf === asOf""",
+                         arg=feed['asOf'])
+  state=page.evaluate("""() => ({
+   shown:document.querySelector('#macro-safety-val').innerText,
+   score:window.v703Latest.macroSafety,
+   plotted:window.v703Rolling15.state.latest.score,
+   session:window.v703Rolling15.state.latest.date
+  })""")
+  assert abs(float(state['shown']) - state['plotted']) <= 0.05 + 1e-9, (edition,state)
+  assert abs(state['score'] - state['plotted']) <= 0.0005 + 1e-9, (edition,state)
+  print('V703_CARD_AND_TREND_PASS',edition,state)
  b.close()

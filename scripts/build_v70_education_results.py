@@ -198,6 +198,10 @@ new ResizeObserver(redraw).observe(svg.parentElement);
             page.locator("#" + ident).evaluate("(node,value)=>node.setAttribute('value',value)", value)
         width = model.locator("#macro-bar").evaluate("node=>node.style.width")
         page.locator("#macro-bar").evaluate("(node,width)=>node.style.width=width", width)
+        if model.evaluate("window.v703CanPublishFormalAllocation?.() === true"):
+            if (not observations or abs(float(model.locator("#macro-safety-val").text_content())
+                                        - observations[-1]["score"]) > 0.050000001):
+                raise ValueError("Education headline and the latest verified trend point must match")
         for ident in ("bond-data-status","bond-nominal-yield", "bond-cpi-yoy", "bond-real-yield",
                       "bond-score-display", "macro-safety-val"):
             value = model.locator("#" + ident).text_content()

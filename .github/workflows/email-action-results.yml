@@ -3,6 +3,12 @@ name: LivingWaterAI Gmail Action result reports
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/email-action-results.yml'
+      - 'scripts/action_gmail_source.py'
+      - 'tests/test_action_gmail_source.py'
   workflow_run:
     workflows:
       - LivingWaterAI 07h IB global market history
@@ -17,6 +23,14 @@ permissions:
   contents: read
 
 jobs:
+  routing-regression:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reproduce the V70 display-name incident without sending mail
+        run: python -m unittest discover -s tests -p 'test_action_gmail_*.py' -v
+
   email-result-report:
     if: ${{ github.event_name == 'workflow_run' && true }}
     runs-on: ubuntu-latest
@@ -24,23 +38,16 @@ jobs:
       - name: Checkout report sender
         uses: actions/checkout@v4
       - name: Verify notification conclusion classification
-        run: python -m unittest discover -s tests -p test_action_gmail_conclusions.py -v
+        run: python -m unittest discover -s tests -p 'test_action_gmail_*.py' -v
       - name: Select the source run artifact
         id: artifact
         env:
           SOURCE_RUN_NAME: ${{ github.event.workflow_run.name }}
+          SOURCE_RUN_PATH: ${{ github.event.workflow_run.path }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          case "$SOURCE_RUN_NAME" in
-            "LivingWaterAI 07h IB global market history") name="ib-global-history-$SOURCE_RUN_ID" ;;
-            "LivingWaterAI V70.3 09h Preflight 18 Macro") name="macro18-09h-$SOURCE_RUN_ID" ;;
-            "LivingWaterAI 11h Verified V70.3 Site Deploy") name="v70-3-27-qa-$SOURCE_RUN_ID" ;;
-            "LivingWaterAI 14h30 IB Taiwan market history") name="ib-taiwan-history-$SOURCE_RUN_ID" ;;
-            "LivingWaterAI Gmail Failure Notification QA") name="notification-qa-$SOURCE_RUN_ID" ;;
-            *) echo "::error::Unrecognized source workflow: $SOURCE_RUN_NAME"; exit 1 ;;
-          esac
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+        run: python scripts/action_gmail_source.py
       - name: Download actual output artifact when available (failure may have none)
+        if: ${{ github.event.workflow_run.conclusion != 'skipped' }}
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
@@ -52,7 +59,7 @@ jobs:
       - name: Send results and attached data through Gmail
         env:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          SOURCE_RUN_NAME: ${{ github.event.workflow_run.name }}
+          SOURCE_RUN_NAME: ${{ steps.artifact.outputs.workflow_name }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           SOURCE_RUN_URL: ${{ github.event.workflow_run.html_url }}
           SOURCE_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}

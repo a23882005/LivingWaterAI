@@ -91,3 +91,17 @@ class OfficialRelease(unittest.TestCase):
         self.assertEqual(pending(feed, due), {})
         feed["indicators"]["m18"]["dataDate"] = "2026-10-01"
         self.assertEqual(set(pending(feed, due)), {"m18"})
+
+
+class DualEdition(unittest.TestCase):
+    def test_monthly_gallery_projection_complies_with_both_contracts(self):
+        from scripts.monthly_research.v70_dual_chart_release import gallery
+        rows = [{"name": f"chart-{n:02d}.png", "title": title.replace("五家", "／五家")}
+                for n, title in enumerate(TITLE, 1)]
+        edu = gallery("education", "v70-sixteen-education-a123", rows)
+        eng = gallery("engineering", "v70-sixteen-engineering-b123", rows)
+        self.assertEqual(len(validate(edu, "education")), 16)
+        self.assertEqual(len(validate(eng, "engineering")), 16)
+        self.assertNotIn("SPY", edu)
+        self.assertNotIn("engineering", edu)
+        self.assertEqual(eng.count("v70-sixteen-reading-guide"), 1)

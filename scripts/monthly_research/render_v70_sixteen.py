@@ -98,7 +98,7 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
     for j,(n,x,y) in enumerate(series):
         ax=a if j==0 else m_ax
         ls,mark=styles.get(n,('-','o')) if overlay else ('-','o')
-        line,=ax.plot(x,y,label=(n+('（月）' if j==0 else '（季）')) if overlay else label,color=PAL[n],lw=2.35 if j==0 else 1.75,ls=ls,marker=mark,markersize=3.2 if len(x)==82 else 4)
+        line,=ax.plot(x,y,label=(n+('（月）' if j==0 and no==15 else '（季）')) if overlay else label,color=PAL[n],lw=2.35 if j==0 else 1.75,ls=ls,marker=mark,markersize=3.2 if len(x)==82 else 4)
         assert line.get_color()==PAL[n];handles.append(line)
     line,=b.plot(qx,spot,label='SPY｜三個月之後的實際收盤價',color=PAL[ref],lw=2.2,marker='D',markersize=3.6)
     handles.append(line)
@@ -111,7 +111,7 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
     if overlay:
        for yy,title,col in zip((.936,.868),label.split('\n'),(PAL['MSAFE'],'#142139')):
           f.text(.10,yy,title,fontsize=29,fontweight='bold',color=col,va='top')
-       f.text(.10,.779,'月資料與季資料各保留原觀察日期，使用同一時間軸。',fontsize=12,color='#46536c')
+       f.text(.10,.779,'MSAFE 與五家機構均採原季度資料計算季變化。' if no==16 else '月資料與季資料各保留原觀察日期，使用同一時間軸。',fontsize=12,color='#46536c')
     else:
        f.text(.10,.921,label,fontsize=27,fontweight='bold',color='#142139')
        f.text(.10,.858,short,fontsize=13,color='#46536c')
@@ -142,10 +142,13 @@ for n in styles:
     col=n+('_季度微分_百分點每季' if diff else '_原始隱含報酬_pct')
     save(len(manifest)+1,n+'｜'+('季變化' if diff else '季線'),[(n,qx,advance(q,col))],'隱含報酬季變化（百分點／季）' if diff else '目標隱含報酬（%）',diff=diff,short='沿用原季度展望。缺值留白，不拆成月。')
 for no,diff in [(15,False),(16,True)]:
- data=[('MSAFE',mx,advance(m,'slope_points_per_month' if diff else 'health_score_neutral5_candidate'))]
+ msafe_changes=advance(q,'Macro-SaFe季度微分_分數點每季')
+ data=[('MSAFE',qx,msafe_changes)] if diff else [('MSAFE',mx,advance(m,'health_score_neutral5_candidate'))]
+ if diff:
+    assert not math.isfinite(msafe_changes[0]) and sum(map(math.isfinite,msafe_changes)) == len(qx)-1
  for n in styles:
     data.append((n,qx,advance(q,n+('_季度微分_百分點每季' if diff else '_原始隱含報酬_pct'))))
- save(no,'MSAFE月變化\n五家機構季變化' if diff else 'MSAFE月線\n五家機構季線',data,'MSAFE 月變化（分數點／月）' if diff else 'MSAFE 體質分（0–100）','五家機構季變化（百分點／季）' if diff else '五家機構目標隱含報酬（%）',diff=diff)
+ save(no,'MSAFE季變化\n五家機構季變化' if diff else 'MSAFE月線\n五家機構季線',data,'MSAFE 季變化（分數點／季）' if diff else 'MSAFE 體質分（0–100）','五家機構季變化（百分點／季）' if diff else '五家機構目標隱含報酬（%）',diff=diff)
 assert [int(f[6:8]) for f,_,_ in manifest]==list(range(1,17))
 (out/'manifest.json').write_text(json.dumps({'charts':[{'name':n,'title':t,'sha256':sha256((out/n).read_bytes()).hexdigest()} for n,_,t in manifest]},ensure_ascii=False))
 print(json.dumps(manifest,ensure_ascii=False))

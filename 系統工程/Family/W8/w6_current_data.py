@@ -7,7 +7,9 @@ verified W5/Mentor same-run output. It never reads old Joseph report_data.
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 from hashlib import sha256
+import importlib.util
 import json
+from pathlib import Path
 
 def _number(value, code):
     if value is None or isinstance(value,bool):
@@ -177,6 +179,13 @@ def build_w6_current_data(source, market, engine):
                       "實際權重":str(cv/total),
                       "目標權重":str(tv/total),
                       "差異百分點":str((cv-tv)*Decimal(100)/total)})
+    approved_radar = engine.get("approved_report_radar")
+    if approved_radar is None and "report_asset_classifications" in engine:
+        spec = importlib.util.spec_from_file_location("family_w8_w6_report_radar",
+            Path(__file__).with_name("w6_report_radar.py"))
+        radar = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(radar)
+        approved_radar = radar.build_report_radar(actual, target_rows, engine)
     out={
         "schema_version":"Family.W8.W6CurrentData.v1",
         "client_id":client,"member_alias":source["member_alias"],
@@ -187,8 +196,7 @@ def build_w6_current_data(source, market, engine):
         "current_total_twd":str(total),"actual":actual,
         "target":target_rows,"drift":drift,
         "engine_result_sha256":_sha(engine),
-        # Four-panel six-stage radar belongs to approved C/Mentor output only.
-        "approved_radar":engine.get("approved_report_radar"),
+        "approved_radar":approved_radar,
         "verified_sections":engine.get("approved_w6_section_content"),
         "target_key":target[0]["target_key"],
         "target_version":target[0]["version_no"],

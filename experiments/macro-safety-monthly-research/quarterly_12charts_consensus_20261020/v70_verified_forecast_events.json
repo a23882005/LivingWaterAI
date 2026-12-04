@@ -1,0 +1,75 @@
+{
+  "events": [
+    {
+      "bank": "bofa",
+      "points": "7400",
+      "source_date": "2026-09-14",
+      "source_url": "https://www.thestreet.com/investing/stocks/bank-of-america-resets-its-sp-500-price-target-with-a-clause",
+      "target_date": "2026-12-31"
+    },
+    {
+      "bank": "bofa",
+      "points": "7800",
+      "source_date": "2026-12-01",
+      "source_url": "https://newsroom.bankofamerica.com/content/newsroom/press-releases/2026/12/bofa-global-research-sees-steady-global-economic-growth-in-2027-",
+      "target_date": "2027-12-31"
+    },
+    {
+      "bank": "goldman",
+      "points": "8000",
+      "source_date": "2026-05-28",
+      "source_url": "https://www.goldmansachs.com/insights/articles/s-and-p-500-forecast-to-climb-as-earnings-growth-powers-stocks-higher",
+      "target_date": "2026-12-31"
+    },
+    {
+      "bank": "goldman",
+      "points": "8700",
+      "source_date": "2026-11-19",
+      "source_url": "https://www.goldmansachs.com/insights/articles/us-stocks-predicted-to-extend-historic-rally-as-gains-moderate/",
+      "target_date": "2027-12-31"
+    },
+    {
+      "bank": "jpm",
+      "points": "8000",
+      "source_date": "2026-08-10",
+      "source_url": "https://www.reuters.com/business/jp-morgan-lifts-2026-end-target-sp-500-8000-ai-earnings-strength-2026-08-10/",
+      "target_date": "2026-12-31"
+    },
+    {
+      "bank": "jpm",
+      "points": "8200",
+      "source_date": "2026-12-02",
+      "source_url": "https://finance.yahoo.com/markets/world-indices/articles/factbox-major-brokerages-expect-p-093505993.html",
+      "target_date": "2027-12-31"
+    },
+    {
+      "bank": "morgan_stanley",
+      "points": "8000",
+      "source_date": "2026-05-15",
+      "source_url": "https://www.morganstanley.com/insights/articles/investment-outlook-midyear-2026",
+      "target_date": "2026-12-31"
+    },
+    {
+      "bank": "morgan_stanley",
+      "points": "8700",
+      "source_date": "2026-11-18",
+      "source_url": "https://www.morganstanley.com/insights/articles/stock-market-investment-outlook-2027",
+      "target_date": "2027-12-31"
+    },
+    {
+      "bank": "ubs",
+      "points": "8100",
+      "source_date": "2026-08-21",
+      "source_url": "https://www.investing.com/news/economy-news/ubs-global-wealth-management-lifts-sp-500-yearend-target-to-8100-4871173",
+      "target_date": "2026-12-31"
+    },
+    {
+      "bank": "ubs",
+      "points": "8200",
+      "source_date": "2026-11-18",
+      "source_url": "https://www.ubs.com/global/en/wealthmanagement/insights/marketnews/article.4025375.html",
+      "target_date": "2027-12-31"
+    }
+  ],
+  "schema": "v70-verified-forecast-events-v1"
+}

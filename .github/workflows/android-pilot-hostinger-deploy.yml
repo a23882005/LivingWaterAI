@@ -1,0 +1,118 @@
+name: Deploy isolated Android pilot backend to Hostinger
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-pilot-hostinger-deploy.yml]
+permissions:
+  contents: read
+concurrency: android-pilot-hostinger-deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+      LW_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test synthetic account isolation and package code only
+        run: |
+          set -eu
+          cd experiments/android-family-pilot
+          (cd backend && python -m unittest -v)
+          (cd backend/formal02 && python -m unittest -v)
+          php -l hostinger/dispatch.php
+          mkdir -p "$RUNNER_TEMP/lwapk/backend"
+          cp backend/server.py hostinger/dispatch.py "$RUNNER_TEMP/lwapk/backend/"
+          cp -r backend/formal02 "$RUNNER_TEMP/lwapk/backend/"
+          find "$RUNNER_TEMP/lwapk" -type d -name __pycache__ -prune -exec rm -r {} +
+          cp hostinger/dispatch.php hostinger/.htaccess "$RUNNER_TEMP/lwapk/"
+          tar -C "$RUNNER_TEMP/lwapk" -czf "$GITHUB_WORKSPACE/android-pilot-release.tgz" .
+          sha256sum "$GITHUB_WORKSPACE/android-pilot-release.tgz"
+      - name: Reserve unique private staging directory
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,LW_ID
+          command_timeout: 90s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            private="$(dirname "$root")/.livingwater-android-pilot"
+            public="$root/livingwater-android-pilot"
+            test -d "$private" && test ! -L "$private"
+            test -f "$public/index.php" && test ! -L "$public"
+            test ! -e "$private/runtime" && test ! -L "$private/runtime"
+            test ! -e "$public/v1" && test ! -L "$public/v1"
+            command -v timeout >/dev/null
+            umask 077
+            mkdir "$private/deploy-$LW_ID"
+      - name: Upload backend to private directory only
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          source: android-pilot-release.tgz
+          target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/../.livingwater-android-pilot/deploy-${{ github.run_id }}-${{ github.run_attempt }}
+          timeout: 90s
+          command_timeout: 90s
+      - name: Activate only fresh Android v1 pilot route
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,LW_ID
+          command_timeout: 90s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            private="$(dirname "$root")/.livingwater-android-pilot"
+            public="$root/livingwater-android-pilot"
+            stage="$private/deploy-$LW_ID"
+            test -d "$stage" && test ! -L "$stage"
+            test ! -e "$private/runtime" && test ! -L "$private/runtime"
+            test ! -e "$public/v1" && test ! -L "$public/v1"
+            umask 077
+            mkdir "$stage/runtime"
+            tar -xzf "$stage/android-pilot-release.tgz" -C "$stage/runtime"
+            php -l "$stage/runtime/dispatch.php"
+            python3 -m py_compile "$stage/runtime/backend/"*.py "$stage/runtime/backend/formal02/"*.py
+            mv "$stage/runtime" "$private/runtime"
+            printf '%s' '{"authorization":"Bearer not-a-real-key","request":{"op":"login","member":"Arthur"}}' | python3 "$private/runtime/backend/dispatch.py" | grep -q PILOT_NOT_CONFIGURED
+            mkdir -m 755 "$public/v1"
+            install -m 644 "$private/runtime/dispatch.php" "$public/v1/dispatch.php"
+            install -m 644 "$private/runtime/.htaccess" "$public/v1/.htaccess"
+            echo 'ANDROID_BACKEND_CODE_STAGED_NO_FORMAL_DATA_NO_KEYS'
+      - name: Verify real HTTPS endpoint fails closed; smoke route remains intact
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error, time
+          base='https://www.happihelp.com/livingwater-android-pilot/'
+          def post(headers):
+              req=urllib.request.Request(base+'v1/app',data=b'{"op":"login","member":"Arthur"}',headers={'Content-Type':'application/json',**headers})
+              try:
+                  with urllib.request.urlopen(req,timeout=10) as f: return f.status,json.load(f)
+              except urllib.error.HTTPError as e: return e.code,json.load(e)
+          for i in range(4):
+              try:
+                  assert post({})==(401,{'error':'PILOT_AUTH_REQUIRED'})
+                  assert post({'Authorization':'Bearer '+'a'*48})==(503,{'error':'PILOT_NOT_CONFIGURED'})
+                  break
+              except Exception:
+                  if i==3: raise
+                  time.sleep(4)
+          with urllib.request.urlopen(base+'index.php',timeout=8) as f:
+              assert json.load(f).get('check')=='HOST_PHP_PYTHON_SQLITE_OK'
+          print('Verified deployed backend via HTTPS: unauthenticated 401; no login settings 503; original smoke endpoint intact.')
+          PY

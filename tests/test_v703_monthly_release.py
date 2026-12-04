@@ -342,8 +342,7 @@ class CurrentMonthlyCalendarRefreshTests(unittest.TestCase):
                                  'A later refresh must preserve frozen originals')
 
     def test_headline_refresh_advances_data_and_calendar_together(self):
-        former, _ = self.apply()
-        now = dt.datetime(2026, 12, 4, 0, 30, tzinfo=dt.timezone.utc)
+        now = self.now
         raw = ("News provided by Institute for Supply Management Dec 03, 2026, 10:00 ET "
                "Services PMI® at 55.8%; November 2026 ISM® Services PMI® Report "
                "The Services PMI ® registered 55.8 percent. "
@@ -363,6 +362,9 @@ class CurrentMonthlyCalendarRefreshTests(unittest.TestCase):
         clock = SimpleNamespace(**{n:getattr(dt,n) for n in dir(dt) if not n.startswith('__')})
         clock.datetime = Fixed
         with tempfile.TemporaryDirectory() as folder, patch.object(refresh,'ROOT',pathlib.Path(folder)), patch.object(refresh,'dt',clock):
+            former = refresh.refresh_monthly_release_calendars(Session(), self.core, self.calendar)
+            self.assertEqual(former['target_refresh_results']['m15']['status'], 'VERIFIED')
+            now = dt.datetime(2026, 12, 4, 0, 30, tzinfo=dt.timezone.utc)
             before = copy.deepcopy(self.core)
             calendar_only = refresh.refresh_monthly_release_calendars(
                 Session(), self.core, former, advance_services=False)

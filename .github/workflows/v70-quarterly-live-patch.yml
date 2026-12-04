@@ -3,6 +3,10 @@ run-name: ${{ inputs.quarterly_run != '' && format('V70 quarterly dual publish {
 on:
   workflow_dispatch:
     inputs:
+      engineering_only:
+        description: Publish the 16 charts to protected Engineering only; leave Education unchanged
+        type: boolean
+        default: false
       quarterly_asset_tree:
         description: Exact quarterly asset tree for this release
         type: string
@@ -35,6 +39,7 @@ jobs:
     env:
       SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
       RELEASE: quarterly-${{ github.run_id }}-${{ github.run_attempt }}
+      V70_ENGINEERING_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.engineering_only }}
       V70_EDUCATION_WIDGET_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, 'education SPY Mini') }}
     steps:
       - uses: actions/checkout@v4
@@ -94,7 +99,7 @@ jobs:
           username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
           password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
           port: 65002
-          envs: LW_DIR,RELEASE,V70_EDUCATION_WIDGET_ONLY
+          envs: LW_DIR,RELEASE,V70_EDUCATION_WIDGET_ONLY,V70_ENGINEERING_ONLY
           script: |
             set -eu
             cd "$LW_DIR"
@@ -104,6 +109,7 @@ jobs:
             files="$work/shared/v70-research-charts"
             extra="$(find "$files" -maxdepth 1 -name 'chart-*.png' | wc -l)"
             [ "$extra" -eq 0 ] || [ "$extra" -eq 16 ]
+            [ "${V70_ENGINEERING_ONLY:-false}" != true ] || [ "$extra" -eq 16 ]
             test "$(find "$files" -maxdepth 1 -name '*.png' | wc -l)" -eq "$((15 + extra))"
             test "$(find "$files" -maxdepth 1 -name '*.csv' | wc -l)" -eq 3
             umask 022
@@ -122,6 +128,7 @@ jobs:
             restore() {
               if [ "$done_ok" = false ]; then
                 for name in education engineering; do
+                  [ "${V70_ENGINEERING_ONLY:-false}" != true ] || [ "$name" != education ] || continue
                   [ "${V70_EDUCATION_WIDGET_ONLY:-false}" != true ] || [ "$name" != engineering ] || continue
                   front="$live"
                   [ "$name" != engineering ] || front="$live/v70-engineering"
@@ -140,6 +147,7 @@ jobs:
             }
             trap restore EXIT
             for name in education engineering; do
+              [ "${V70_ENGINEERING_ONLY:-false}" != true ] || [ "$name" != education ] || continue
               [ "${V70_EDUCATION_WIDGET_ONLY:-false}" != true ] || [ "$name" != engineering ] || continue
               front="$live"
               [ "$name" != engineering ] || front="$live/v70-engineering"

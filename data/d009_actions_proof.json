@@ -1,9 +1,9 @@
 {
   "schema": "D009-actions-proof-v1",
-  "run_id": "46986773133",
+  "run_id": "47237077733",
   "run_attempt": "1",
-  "commit_sha": "d67af2db493e18379038b0a2d1ab8894f90c7249",
-  "verified_at_utc": "2026-12-02T22:38:08.555281+00:00",
+  "commit_sha": "d0f4f71d21d328df7472d7f352aa8702088d8d59",
+  "verified_at_utc": "2026-12-04T00:34:05.637138+00:00",
   "independent_indicators": 18,
   "rows": 19,
   "statuses": {

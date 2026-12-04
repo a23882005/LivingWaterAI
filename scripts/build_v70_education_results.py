@@ -146,7 +146,7 @@ def build(site, template, output):
             for selector, note in notes:
                 target.locator(selector).evaluate("(e,t)=>e.textContent=t", note)
         research = page.locator("#v703-research-charts")
-        research.locator("figcaption, th").evaluate_all("""nodes => nodes.forEach(n => {
+        research.locator("figcaption:not(#v70-sixteen-gallery figcaption), th").evaluate_all("""nodes => nodes.forEach(n => {
             n.textContent = n.textContent.replaceAll('季度微分','較上季變化').replaceAll('微分','變化')
                 .replaceAll('_pct','（%）').replaceAll('SP500','標普 500').replaceAll('_','｜');
         })""")

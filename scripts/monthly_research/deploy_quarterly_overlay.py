@@ -97,6 +97,11 @@ def verify_once(out):
     if monthly and len(monthly) != len(MONTHLY_PUBLIC):
         raise ValueError("Partial month-end release staged")
     filenames += monthly
+    from scripts.monthly_research.v70_sixteen_publication import NAMES
+    extra=[n for n in NAMES if (assets/n).is_file()]
+    if extra and len(extra)!=len(NAMES):
+        raise ValueError("Partial 16-chart release staged")
+    filenames += extra
     for name, prefix in ROOTS.items():
         protected = bool(prefix)
         if protected:

@@ -1,8 +1,8 @@
-name: V70 publish 16 Education charts and one SPY Mini
+name: V70 publish Education target-point charts without SPY
 on:
   push:
     branches: [dot/v70-sixteen-chart-publication]
-    paths: ['.github/workflows/v70-education-sixteen-snapshot.yml']
+    paths: ['.github/workflows/v70-education-targets-snapshot.yml']
 permissions:
   contents: read
 concurrency:
@@ -14,8 +14,8 @@ jobs:
     timeout-minutes: 12
     env:
       SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
-      RELEASE: education-sixteen-${{ github.run_id }}-${{ github.run_attempt }}
-      ASSETS: v70-education-charts-9d7fc224919a
+      RELEASE: education-targets-${{ github.run_id }}-${{ github.run_attempt }}
+      ASSETS: v70-education-charts-144f1a8668e1
     steps:
       - uses: actions/checkout@v4
         with:

@@ -1,4 +1,4 @@
-"""Put only 16 research PNGs and one TradingView widget on the Education edition."""
+"""Publish only 16 MSAFE / forecast-target PNGs to Education."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import html
@@ -11,12 +11,14 @@ from urllib.request import Request, urlopen
 from zipfile import ZipFile
 from scripts.monthly_research.hide_old_engineering_charts import section_span
 from scripts.monthly_research.publish_v70_family_snapshot import PROTECTED, TITLES, NAMES, digest, pull
-from scripts.monthly_research.spy_tradingview_widget import MINI_RANGE, MINI_SCRIPT_URL, SYMBOL, SYMBOL_URL
 
-FILE = "1YFFQ8xc7nBCnQWXpZyHHH4YeUKP9K5S0"
-HASH = "9d7fc224919a7782ae2725cb67645179d8f7bd099b22a9dcf0e89d369f642fa6"
+FILE = "1oHiR1yvlRWAZO8wDa-zPZdURwMVeLHjD"
+HASH = "144f1a8668e1a9ac01db6188903c0d81fc2b7e49386e213a64215e1d0ec96263"
 ASSETS = "v70-education-charts-" + HASH[:12]
-TITLES = TITLES[:-2] + ("MSAFE季線／五家機構季線", "MSAFE季變化／五家機構季變化")
+TITLES = TITLES[:4] + tuple(
+    f"{bank}｜{label}" for bank in ("高盛", "摩根大通", "摩根士丹利", "美國銀行", "瑞銀")
+    for label in ("年底目標季度觀察", "年底目標季變化")
+) + ("MSAFE季線／五家機構年底目標", "MSAFE季變化／五家機構年底目標季變化")
 
 
 def fetch():
@@ -34,8 +36,6 @@ def fetch():
 
 def replace(page):
     lo,hi=section_span(page,"v703-research-charts")
-    if page.count(MINI_SCRIPT_URL)!=1 or MINI_SCRIPT_URL not in page[lo:hi]:
-        raise ValueError("Existing Education widget not in expected research section")
     research = ['<section id="v703-research-charts" class="max-w-6xl mx-auto px-3 py-6 mt-6 rounded-2xl border border-emerald-800 bg-slate-900/70" aria-labelledby="v70-edu-title">',
                 '<h2 id="v70-edu-title" class="text-xl font-bold mb-4">總經教育版｜MSAFE 與五家機構 16 組研究圖</h2>',
                 '<div id="v70-education-chart-set">']
@@ -43,23 +43,13 @@ def replace(page):
         path=ASSETS+"/"+fn
         label="<br>".join(html.escape(t) for t in title.split("／"))
         research.append(f'<figure id="v70-edu-chart-{i:02d}" style="display:block;width:100%;margin:0 0 clamp(24px,6vw,60px)"><figcaption class="font-bold mb-3">{i:02d}｜{label}</figcaption><a href="{path}" target="_blank" rel="noopener noreferrer"><img src="{path}" alt="{html.escape(title)}" style="display:block;width:100%;height:auto" loading="lazy" decoding="async"></a></figure>')
-    settings=json.dumps({"symbol":SYMBOL,"width":"100%","height":310,"locale":"zh_TW","dateRange":MINI_RANGE,"colorTheme":"dark","isTransparent":False,"autosize":True,"largeChartUrl":""},separators=(",",":"))
-    research.append(f'''</div>
-<div id="v70-spy-education-comparison" style="display:block;width:100%;margin:28px 0">
-<h3 class="text-lg font-bold">SPY 走勢｜過去 12 個月</h3>
-<div class="tradingview-widget-container" style="width:100%;height:342px">
-<div class="tradingview-widget-container__widget" style="width:100%;height:310px"></div>
-<div class="tradingview-widget-copyright"><a href="{SYMBOL_URL}" rel="noopener nofollow" target="_blank">SPY 走勢圖</a><span>&nbsp;by TradingView</span></div>
-<script type="text/javascript" src="{MINI_SCRIPT_URL}" async>{settings}</script>
-</div></div>
-<div id="v70-edu-reading-guide" class="mt-8 space-y-3">
-<h3 class="text-lg font-bold">這組圖怎麼讀</h3>
-<p>MSAFE 月線與季線是歷史研究序列，歷史回建不等於當時發布的正式分數。五家機構線是各自公布目標所換算的隱含報酬，不是已實現報酬。第 15 張同用季線，第 16 張同用季變化；變化圖用微分概念觀察可能的轉折。</p>
-<p>SPY 由 TradingView 獨立顯示，沿用實際交易日期，不平移、不疊到這 16 組圖上。各圖時間範圍與刻度不同，不宜直接拿高度比較。突發政策、戰爭或黑天鵝事件都可能讓走勢偏離，不能把這些圖當成確定預測。</p>
-</div></section>''')
-    next_page=page[:lo]+"\n".join(research)+page[hi:]
-    if next_page.count(MINI_SCRIPT_URL)!=1 or next_page.count('id="v70-edu-chart-')!=16 or 'id="v70-family-spy-approved"' in next_page:
+    research.append('</div></section>')
+    block="\n".join(research)
+    if block.count('id="v70-edu-chart-')!=16 or any(x in block for x in ("TradingView", "SPY", "DEMO", "隱含報酬")):
         raise ValueError("Mixed or incomplete Education projection")
+    next_page=page[:lo]+block+page[hi:]
+    if 'id="v70-family-spy-approved"' in next_page or next_page.count('id="v70-edu-chart-') != 16:
+        raise ValueError("Unexpected duplicate or protected content")
     return next_page
 
 
@@ -84,7 +74,7 @@ def stage(out):
     (out/"index.html").write_text(replace(home.decode()),encoding="utf-8")
     for k,v in (("original",home),("engineering",engine),("daily",feed)):
         (out/(k+".sha")).write_text(digest(v)+"\n")
-    print("Staged 16 Education PNGs and one 12-month SPY widget. No Engineering pages or price files included.")
+    print("Staged 16 Education-only PNGs. No widgets, price files, or Engineering pages.")
 
 
 def verify(out):
@@ -101,7 +91,7 @@ def verify(out):
         raise ValueError("Engineering changed")
     if digest(pull("","V70_macro_latest.json"))!=(out/"daily.sha").read_text().strip():
         raise ValueError("Daily feed changed")
-    print("Education 16/16 + one widget verified; protected Engineering unchanged.")
+    print("Education 16/16 verified; protected Engineering and the daily feed are unchanged.")
 
 
 if __name__=="__main__":

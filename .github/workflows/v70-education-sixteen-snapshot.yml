@@ -15,7 +15,7 @@ jobs:
     env:
       SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
       RELEASE: education-targets-${{ github.run_id }}-${{ github.run_attempt }}
-      ASSETS: v70-education-charts-de6cdf13c69d
+      ASSETS: v70-education-charts-2ef4e979ec46
     steps:
       - uses: actions/checkout@v4
         with:

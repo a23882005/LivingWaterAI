@@ -12,8 +12,8 @@ from zipfile import ZipFile
 from scripts.monthly_research.hide_old_engineering_charts import section_span
 from scripts.monthly_research.publish_v70_family_snapshot import PROTECTED, TITLES, NAMES, digest, pull
 
-FILE = "1vpyTfkEo9k8toDMiFc4Txq3UG5SOWqLb"
-HASH = "de6cdf13c69dcab4f3ec07d19cc02692f34b361a707e8e5b1df0ed593c20c7ad"
+FILE = "1_J6lPy9rGgNqmDBvGhKhzhzDrWPbqNI-"
+HASH = "2ef4e979ec46e5494e726ea36e535c2f7364670ae85aabc0a5687cb5e8ec6c04"
 ASSETS = "v70-education-charts-" + HASH[:12]
 TITLES = TITLES[:4] + tuple(
     f"{bank}｜{label}" for bank in ("高盛", "摩根大通", "摩根士丹利", "美國銀行", "瑞銀")

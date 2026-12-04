@@ -45,9 +45,7 @@ def build_report_radar(actual, target, engine):
                 tenor = classification.get("tenor", "none")
                 source = classification.get("source_reference")
                 if (not isinstance(asset_class, str) or asset_class not in valid_classes
-                        or not isinstance(source, str)
-                        or not source.strip()
-                        or (asset_class in {"B05", "B06"} and tenor == "none")):
+                        or not isinstance(source, str) or not source.strip()):
                     raise ValueError(f"W6_REPORT_RADAR_INVALID_ASSET_CLASS: {symbol}")
             holdings[name].append({"asset_id": symbol, "weight": float(row["權重"]),
                                    "class_id": asset_class, "tenor": tenor})

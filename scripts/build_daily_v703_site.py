@@ -147,8 +147,8 @@ def _month_end_markup(source_dir):
     return (
         '<div id="v70-month-end-comparison" class="my-6 p-4 rounded-xl border border-cyan-700">'
         '<h3 class="text-lg font-bold text-cyan-200">正式 M‑SaFe 月線與五家機構月底對照</h3>'
-        f'<p>最新已結月底：{last_month}。正式月分數：{score}（觀察日 {observation}）；較前月變化：{change} 分。</p>'
-        '<p>取月底前同月最後可核實的正式分數，缺月留空；不混用季度研究分數。'
+        f'<p>最新已結月底：{last_month}。正式月分數：{score}（紐約觀察日 {observation}）；較前月變化：{change} 分。</p>'
+        '<p>以紐約月底為共同截點，取同月最後可核實的正式分數，缺月留空；不混用季度研究分數。'
         '五家只使用當時已發布的目標，沒新版標沿用，不當修正；換目標年度斷線。</p>'
         '<p>圖上採雙軸：M‑SaFe 分數與各家公開目標點位。新月圖未使用尚未取得公開展示授權的'
         '標普月末現價，故不算月度隱含報酬；也不將股價變動誤認為機構修正。</p>'

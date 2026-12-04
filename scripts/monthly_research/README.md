@@ -100,7 +100,10 @@ research quarterly plots, the existing 1–5 day monthly research archive, or
 the daily score calculation. For each completed month it chooses that month's
 last `FORMAL_VALID` observation from `data/macro_safety_daily.csv`, provided
 the source feed and run were available by the New York month end, and records
-the actual observation date and source commit. Missing months are blank, and
+the actual New York observation date, original Taipei archive label and
+source commit. A verified record labeled December 1 in Taipei may therefore
+belong to November 30 in New York, but no data available after the New York
+month-end cutoff may enter the November row. Missing months are blank, and
 month-to-month changes are not calculated across a missing month or a model
 version change.
 

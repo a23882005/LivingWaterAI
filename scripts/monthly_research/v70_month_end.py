@@ -51,8 +51,10 @@ def score_rows(raw):
             raise ValueError("Invalid formal Macro-SaFe archive row")
         # The V70 observation date is the archive's Taipei reporting date. Avoid
         # choosing later replays even if they claim an earlier observation date.
-        available = max(run.astimezone(NY).date(), feed.astimezone(NY).date())
-        valid.append((day, available, run, score, row))
+        feed_day = feed.astimezone(NY).date()
+        available = max(run.astimezone(NY).date(), feed_day)
+        market_day = min(day, feed_day)
+        valid.append((market_day, available, run, score, row))
     return sorted(valid, key=lambda x: (x[0], x[2]))
 
 
@@ -105,6 +107,7 @@ def build_rows(daily, events, cutoff, closes=None):
         score = record[3] if record else None
         prev_score = previous.get("macro_score")
         row = {"month_end": end.isoformat(), "macro_observation_date": record[0].isoformat() if record else "",
+               "macro_taipei_archive_date": record[4]["observation_date"] if record else "",
                "macro_score": format(score, "f") if score is not None else "",
                "macro_change_points": format(score - Decimal(prev_score), "f")
                if score is not None and prev_score and
@@ -172,6 +175,7 @@ def charts(rows, out):
     top.plot(x, values("macro_score"), color="#087e8b", marker="o", linewidth=2, label="Formal month-end score")
     top.axhline(50, color="#64748b", linestyle="--", linewidth=1, label="Neutral 50")
     top.set_ylabel("Macro-SaFe (points)")
+    top.set_ylim(0, 100)
     top.legend(loc="best")
     bottom.bar(x, values("macro_change_points"), color="#0f766e")
     bottom.axhline(0, color="#64748b", linewidth=1)
@@ -185,7 +189,8 @@ def charts(rows, out):
 
     fig, macro = plt.subplots(figsize=(13, 6), layout="constrained")
     macro.plot(x, values("macro_score"), color="#111827", marker="o", linewidth=2, label="Macro-SaFe")
-    macro.set_ylabel("Macro-SaFe score")
+    macro.set_ylabel("Macro-SaFe score (0–100)")
+    macro.set_ylim(0, 100)
     macro.grid(axis="y", alpha=.18)
     macro.set_xticks(ticks, dates, rotation=30)
     right = macro.twinx()

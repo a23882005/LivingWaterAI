@@ -32,6 +32,17 @@ class MonthEndTests(unittest.TestCase):
         self.assertEqual(rows[-1]["jpm_target_revision_points"], "")
         self.assertEqual(rows[-1]["jpm_implied_return_pct"], "")
 
+    def test_november_new_york_close_not_shifted_by_taipei_archive_label(self):
+        row = score("2026-12-01", "58.727", "2026-11-30T23:31:40Z")
+        row["feed_asof_utc"] = "2026-11-30T23:29:40Z"
+        older = score("2026-11-29", "58.574")
+        table = m.build_rows([score("2026-10-31", "59.081"), older, row], [], date(2026, 12, 4))
+        self.assertEqual(table[-1]["month_end"], "2026-11-30")
+        self.assertEqual(table[-1]["macro_observation_date"], "2026-11-30")
+        self.assertEqual(table[-1]["macro_taipei_archive_date"], "2026-12-01")
+        self.assertEqual(table[-1]["macro_score"], "58.727")
+        self.assertEqual(table[-1]["macro_change_points"], "-0.354")
+
     def test_target_revision_and_horizon_remain_distinct_from_implied_return(self):
         data = [score("2026-08-31", 60), score("2026-09-30", 58), score("2026-10-31", 62)]
         eve = [event("2026-08-20", 8000), event("2026-09-20", 8100),

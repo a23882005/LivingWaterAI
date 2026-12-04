@@ -1,0 +1,70 @@
+name: V70 update Engineering chart 15 to quarterly
+on:
+  push:
+    branches: [dot/v70-sixteen-chart-publication]
+    paths: ['.github/workflows/v70-family-quarter-chart15.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lw-v703-site-deploy-refs/heads/main
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
+      RELEASE: family-spy-q15-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stage approved quarterly chart 15 only
+        env:
+          FAMILY_DRIVE_CLIENT_ID: ${{ secrets.FAMILY_DRIVE_CLIENT_ID }}
+          FAMILY_DRIVE_CLIENT_SECRET: ${{ secrets.FAMILY_DRIVE_CLIENT_SECRET }}
+          FAMILY_DRIVE_REFRESH_TOKEN: ${{ secrets.FAMILY_DRIVE_REFRESH_TOKEN }}
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: python -m scripts.monthly_research.deploy_approved_chart15_quarter stage build/family-snapshot
+      - name: Stage the corrected protected HTML
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          source: build/family-snapshot/*
+          target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/../v70-private/${{ env.RELEASE }}
+          strip_components: 2
+      - name: Promote Engineering HTML only
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,RELEASE
+          script: |
+            set -eu
+            cd "$LW_DIR"
+            test "$(basename "$PWD")" = public_html
+            live="$PWD/v70-engineering"
+            work="$(cd "../v70-private/$RELEASE" && pwd -P)"
+            test "$(sha256sum "$live/index.html" | cut -d' ' -f1)" = "$(cat "$work/original.sha")"
+            test "$(sha256sum "$live/V70_macro_latest.json" | cut -d' ' -f1)" = "$(cat "$work/daily.sha")"
+            test "$(sha256sum "$PWD/index.html" | cut -d' ' -f1)" = "$(cat "$work/education.sha")"
+            cp -p "$live/index.html" "$work/engineering-original.html"
+            imgs="$live/v70-family-spy-16-02a8a872b1de"
+            test -f "$imgs/chart-16-quarter.png"
+            cp "$work/chart-15-quarter.png" "$imgs/.chart-15.$RELEASE"
+            mv -f "$imgs/.chart-15.$RELEASE" "$imgs/chart-15-quarter.png"
+            cp "$work/index.html" "$live/.index.$RELEASE"
+            mv -f "$live/.index.$RELEASE" "$live/index.html"
+      - name: Read back Engineering and confirm Education unchanged
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: python -m scripts.monthly_research.deploy_approved_chart15_quarter verify build/family-snapshot

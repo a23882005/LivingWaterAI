@@ -119,10 +119,11 @@ class V703ResearchChartsTests(unittest.TestCase):
 
     def test_deployment_upload_and_live_verification_cover_full_set(self):
         workflow = (ROOT / ".github" / "workflows" / "v703-site-deploy-1100.yml").read_text(encoding="utf-8")
-        self.assertIn("build/site/v70-research-charts/*", workflow)
-        self.assertIn(builder.QUARTERLY_DATA, workflow)
-        self.assertIn(builder.QUARTERLY_CONSENSUS, workflow)
-        self.assertIn("HOSTINGER_RESEARCH_CHARTS_LIVE_PASS", workflow)
+        self.assertNotIn("build/site/v70-research-charts/*", workflow)
+        self.assertNotIn("build/engineering-cap/v70-research-charts/*", workflow)
+        self.assertIn("v70_release_contract.py carry-live", workflow)
+        self.assertIn("v70_release_contract.py charts", workflow)
+        self.assertIn("assert charts.count() == 16", workflow)
         self.assertIn('--html "系統工程/總經V70/教育版/V70-3-27-education-candidate.html" --out build/site', workflow)
         self.assertIn('--html "系統工程/總經V70/V70-3-27_工程版_瀏覽統計候選版.html" --out build/engineering', workflow)
         self.assertNotIn('build/site/v70-engineering.html,', workflow)

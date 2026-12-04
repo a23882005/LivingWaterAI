@@ -99,7 +99,7 @@ def save(no, label, series, leftlabel, midlabel=None, diff=False, short=None):
     if overlay:
        if diff:
           for ax,vals in [(a,series[0][2]),(m_ax,[v for _,_,y in series[1:] for v in y])]:
-             lim=max(1.0,max((abs(v) for v in vals if math.isfinite(v)),default=0.0)*1.08
+             lim=max(1.0,max((abs(v) for v in vals if math.isfinite(v)),default=0.0)*1.08)
              ax.set_ylim(-lim,lim)
              ax.yaxis.set_major_locator(MaxNLocator(nbins=6,symmetric=True))
        else:m_ax.axhline(0,color='#64748b',lw=.85,ls=':')

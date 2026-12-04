@@ -7,12 +7,19 @@ import re
 from scripts.monthly_research.publish_v70_family_snapshot import PROTECTED, digest, pull
 from scripts.monthly_research.spy_tradingview_widget import MINI_SCRIPT_URL, MINI_RANGE, SYMBOL, SYMBOL_URL
 
-STYLE = '''<style id="v70-compact-spy-style">
+PREVIOUS_STYLE = '''<style id="v70-compact-spy-style">
 .v70-spy-pair{width:min(76%,500px);min-width:min(100%,225px);margin:-12px auto clamp(36px,7vw,72px) 0;display:block}
 .v70-spy-pair .tradingview-widget-container{width:100%;height:218px}
 .v70-spy-pair .tradingview-widget-container__widget{width:100%;height:188px}
 .v70-spy-pair h3{font-weight:600;font-size:.95rem;margin:0 0 5px}
 </style>'''
+# Measured all 16 Engineering PNGs: the left plot spine is 10% of image width.
+# A nominal quarter is 91.3125 of 2466 calendar days in that plot, so its
+# visual offset is 2.87% for 01–14 and 2.50% for the two narrower overlays.
+STYLE = PREVIOUS_STYLE.replace(
+    'margin:-12px auto clamp(36px,7vw,72px) 0;',
+    'margin:-12px auto clamp(36px,7vw,72px) 7.13%;',
+).replace('</style>', '#v70-edu-spy-15,#v70-edu-spy-16{margin-left:7.50%}\n</style>')
 SCRIPT = '''<script id="v70-compact-spy-loader">
 (() => {
   const hosts = [...document.querySelectorAll('[data-v70-spy-mini]')];
@@ -56,6 +63,12 @@ def widget(n):
 
 def transform(page):
     figs=FIG.findall(page)
+    if PREVIOUS_STYLE in page:
+        pairs=re.findall(r'\bid="v70-edu-spy-(\d\d)"',page)
+        if figs!=[f"{n:02d}" for n in range(1,17)] or pairs!=figs:
+            raise ValueError("Cannot align unexpected pairing")
+        return page.replace(PREVIOUS_STYLE,STYLE,1)
+
     if figs!=[f"{n:02d}" for n in range(1,17)] or page.count(MINI_SCRIPT_URL)!=1 or 'id="v70-family-spy-approved"' in page:
         raise ValueError("Unexpected Education source layout")
     replaced,count=OLD.subn(STYLE+SCRIPT+"\n", page)

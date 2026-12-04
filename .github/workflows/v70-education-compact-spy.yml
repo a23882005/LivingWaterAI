@@ -1,4 +1,4 @@
-name: V70 shrink and pair Education SPY Mini widgets
+name: V70 place Education SPY Minis using Engineering geometry
 on:
   push:
     branches: [dot/v70-sixteen-chart-publication]
@@ -14,12 +14,12 @@ jobs:
     timeout-minutes: 12
     env:
       SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
-      RELEASE: education-compact-spy-${{ github.run_id }}-${{ github.run_attempt }}
+      RELEASE: education-placed-spy-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Stage 16 compact SPY Minis without touching any chart PNG
+      - name: Apply Engineering plot margins to Education boxes only
         env:
           ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
           ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}

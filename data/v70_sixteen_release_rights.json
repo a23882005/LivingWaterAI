@@ -1,0 +1,10 @@
+{
+  "status": "PENDING",
+  "benchmark": "SPY",
+  "msafe_method": null,
+  "source_hosts": [],
+  "spy_evidence": null,
+  "msafe_derived_evidence": null,
+  "scope": [],
+  "valid_through": null
+}

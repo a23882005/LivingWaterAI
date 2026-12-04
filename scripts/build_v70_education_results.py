@@ -4,10 +4,15 @@ from zoneinfo import ZoneInfo
 import argparse
 import json
 from pathlib import Path
-from playwright.sync_api import sync_playwright
-from v70_chart_viewer import add_viewer_script
+try:
+    from v70_chart_viewer import add_viewer_script
+except ModuleNotFoundError:
+    from scripts.v70_chart_viewer import add_viewer_script
 
-from v70_cap.rules import evaluate, snapshot_inputs
+try:
+    from v70_cap.rules import evaluate, snapshot_inputs
+except ModuleNotFoundError:
+    from scripts.v70_cap.rules import evaluate, snapshot_inputs
 
 KEYS = "m01 m08 m05 m13 m17 m14 m18 m19 m20 m06_rate m06_inf m06_rstar m06_output_gap".split()
 
@@ -40,7 +45,23 @@ def render_market_alert(page, feed):
     return level
 
 
-def build(site, template, output):
+def graft_education_research(page, education_page):
+    """Keep the education section built by its own template; never import the 16-chart gallery."""
+    marker='<section id="v703-research-charts"'
+    def span(src):
+        start=src.index(marker)
+        return start,src.index("</section>",start)+len("</section>")
+    a,b=span(page)
+    c,d=span(education_page)
+    segment=education_page[c:d]
+    if 'id="v70-spy-education-comparison"' not in segment or 'id="v70-sixteen-gallery"' in segment:
+        raise ValueError("Wrong edition of the V70 research section")
+    return page[:a]+segment+page[b:]
+
+
+def build(site, template, output, education_research=None):
+    from playwright.sync_api import sync_playwright
+
     feed = json.loads((site / "V70_macro_latest.json").read_text())
     with sync_playwright() as runtime:
         browser = runtime.chromium.launch()
@@ -146,7 +167,7 @@ def build(site, template, output):
             for selector, note in notes:
                 target.locator(selector).evaluate("(e,t)=>e.textContent=t", note)
         research = page.locator("#v703-research-charts")
-        research.locator("figcaption, th").evaluate_all("""nodes => nodes.forEach(n => {
+        research.locator("figcaption:not(#v70-sixteen-gallery figcaption), th").evaluate_all("""nodes => nodes.forEach(n => {
             n.textContent = n.textContent.replaceAll('季度微分','較上季變化').replaceAll('微分','變化')
                 .replaceAll('_pct','（%）').replaceAll('SP500','標普 500').replaceAll('_','｜');
         })""")
@@ -265,6 +286,8 @@ showAvailability();"""
         if page.locator("#edu-indicators tbody tr").count() != 13:
             raise ValueError("Public homepage must display thirteen indicator rows")
         html = page.content()
+        if education_research is not None:
+            html=graft_education_research(html,education_research.read_text(encoding="utf-8"))
         check = browser.new_page()
         check.route("**/*", lambda route: route.abort())
         check.set_content(html)
@@ -303,7 +326,8 @@ showAvailability();"""
             from monthly_research.spy_tradingview_widget import education_layout, restore_widget_after_education_projection
         except ModuleNotFoundError:
             from scripts.monthly_research.spy_tradingview_widget import education_layout, restore_widget_after_education_projection
-        html = education_layout(restore_widget_after_education_projection(html))
+        if education_research is None:
+            html = education_layout(restore_widget_after_education_projection(html))
         (output / "index.html").write_text(add_viewer_script(html), encoding="utf-8")
         browser.close()
 
@@ -312,5 +336,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for name in ("site","template","output"):
         parser.add_argument(name,type=Path)
+    parser.add_argument("--education-research",type=Path)
     args = parser.parse_args()
-    build(args.site,args.template,args.output)
+    build(args.site,args.template,args.output,args.education_research)

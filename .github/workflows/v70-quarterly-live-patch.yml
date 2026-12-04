@@ -3,6 +3,10 @@ run-name: ${{ inputs.quarterly_run != '' && format('V70 quarterly dual publish {
 on:
   workflow_dispatch:
     inputs:
+      engineering_only:
+        description: Publish the 16 charts to protected Engineering only; leave Education unchanged
+        type: boolean
+        default: false
       quarterly_asset_tree:
         description: Exact quarterly asset tree for this release
         type: string
@@ -35,6 +39,7 @@ jobs:
     env:
       SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
       RELEASE: quarterly-${{ github.run_id }}-${{ github.run_attempt }}
+      V70_ENGINEERING_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.engineering_only }}
       V70_EDUCATION_WIDGET_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, 'education SPY Mini') }}
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +48,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Build authorized 16-chart set once for this release
+        if: env.V70_EDUCATION_WIDGET_ONLY != 'true'
+        env:
+          V70_SIXTEEN_PRIVATE_MANIFEST_URL: ${{ secrets.V70_SIXTEEN_PRIVATE_MANIFEST_URL }}
+          V70_SIXTEEN_PRIVATE_INPUT_TOKEN: ${{ secrets.V70_SIXTEEN_PRIVATE_INPUT_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$(python -m scripts.monthly_research.v70_sixteen_publication enabled)" = true ]; then
+            python -m pip install 'matplotlib>=3.9,<4' 'fonttools>=4.50,<5' 'exchange-calendars>=4.5,<5' 'Pillow>=10,<13'
+            sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
+          fi
+          python -m scripts.monthly_research.v70_sixteen_publication prepare | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check quarterly asset tree and build two scoped page patches
         env:
           REQUESTED_TREE: ${{ inputs.quarterly_asset_tree }}
@@ -82,7 +99,7 @@ jobs:
           username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
           password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
           port: 65002
-          envs: LW_DIR,RELEASE,V70_EDUCATION_WIDGET_ONLY
+          envs: LW_DIR,RELEASE,V70_EDUCATION_WIDGET_ONLY,V70_ENGINEERING_ONLY
           script: |
             set -eu
             cd "$LW_DIR"
@@ -90,7 +107,10 @@ jobs:
             live="$PWD"
             work="$(cd "../v70-private/$RELEASE" && pwd -P)"
             files="$work/shared/v70-research-charts"
-            test "$(find "$files" -maxdepth 1 -name '*.png' | wc -l)" -eq 15
+            extra="$(find "$files" -maxdepth 1 -name 'chart-*.png' | wc -l)"
+            [ "$extra" -eq 0 ] || [ "$extra" -eq 16 ]
+            [ "${V70_ENGINEERING_ONLY:-false}" != true ] || [ "$extra" -eq 16 ]
+            test "$(find "$files" -maxdepth 1 -name '*.png' | wc -l)" -eq "$((15 + extra))"
             test "$(find "$files" -maxdepth 1 -name '*.csv' | wc -l)" -eq 3
             umask 022
             mkdir -p "$work/backup/education" "$work/backup/engineering"
@@ -108,12 +128,14 @@ jobs:
             restore() {
               if [ "$done_ok" = false ]; then
                 for name in education engineering; do
+                  [ "${V70_ENGINEERING_ONLY:-false}" != true ] || [ "$name" != education ] || continue
                   [ "${V70_EDUCATION_WIDGET_ONLY:-false}" != true ] || [ "$name" != engineering ] || continue
                   front="$live"
                   [ "$name" != engineering ] || front="$live/v70-engineering"
                   cp -pf "$work/backup/$name/index.html" "$front/index.html" || true
                   for file in "$files"/*; do
                     n="$(basename "$file")"
+                    case "$name:$n" in education:chart-*.png) continue;; esac
                     if [ -f "$work/backup/$name/v70-research-charts/$n" ]; then
                       cp -pf "$work/backup/$name/v70-research-charts/$n" "$front/v70-research-charts/$n" || true
                     else
@@ -125,12 +147,14 @@ jobs:
             }
             trap restore EXIT
             for name in education engineering; do
+              [ "${V70_ENGINEERING_ONLY:-false}" != true ] || [ "$name" != education ] || continue
               [ "${V70_EDUCATION_WIDGET_ONLY:-false}" != true ] || [ "$name" != engineering ] || continue
               front="$live"
               [ "$name" != engineering ] || front="$live/v70-engineering"
               mkdir -p "$front/v70-research-charts"
               for file in "$files"/*; do
                 n="$(basename "$file")"
+                    case "$name:$n" in education:chart-*.png) continue;; esac
                 cp "$file" "$front/v70-research-charts/.$n.$RELEASE"
                 mv -f -- "$front/v70-research-charts/.$n.$RELEASE" "$front/v70-research-charts/$n"
               done

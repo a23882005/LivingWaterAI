@@ -9,6 +9,9 @@ on:
       - 'data/v70_quarterly_approved_inputs.json'
       - '.github/workflows/v70-quarterly-research-monthly.yml'
       - 'scripts/monthly_research/refresh_v70_quarterly.py'
+      - 'scripts/monthly_research/v70_sixteen_publication.py'
+      - 'scripts/monthly_research/render_v70_sixteen.py'
+      - 'data/v70_sixteen_release_rights.json'
       - 'scripts/monthly_research/v70_month_end.py'
       - 'scripts/build_daily_v703_site.py'
       - 'tests/test_v70_month_end.py'
@@ -57,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$BEFORE" != '0000000000000000000000000000000000000000'
-          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json config/v70_quarterly_bank_sources.json data/macro_safety_daily.csv data/wallstreet5_forecasts.json .github/workflows/v70-quarterly-research-monthly.yml scripts/monthly_research/v70_month_end.py scripts/build_daily_v703_site.py)"
+          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json config/v70_quarterly_bank_sources.json data/v70_sixteen_release_rights.json data/macro_safety_daily.csv data/wallstreet5_forecasts.json .github/workflows/v70-quarterly-research-monthly.yml scripts/monthly_research/v70_month_end.py scripts/build_daily_v703_site.py)"
           if [ -z "$changed" ]; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -73,6 +76,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_v70_month_end.py'
           python -m unittest discover -s tests -p 'test_refresh_v70_quarterly.py'
           python -m unittest discover -s tests -p 'test_v703_research_charts.py'
+          python -m unittest discover -s tests -p 'test_v70_sixteen_publication.py'
           python -m unittest discover -s tests -p 'test_deploy_quarterly_overlay.py'
           python -m unittest discover -s tests -p 'test_collect_v70_quarterly_bank_sources.py'
           python -m unittest discover -s tests -p 'test_review_v70_quarterly_macro_inputs.py'
@@ -135,7 +139,9 @@ jobs:
           fi
           tree="$(git rev-parse "HEAD:$ASSET_DIR")"
           receipt=data/v70_quarterly_verified_release.json
-          if [ -f "$receipt" ] && [ "$(jq -r .asset_tree "$receipt")" = "$tree" ]; then
+          charts16="$(python -m scripts.monthly_research.v70_sixteen_publication enabled)"
+          # The licensed monthly archive can change even when the legacy quarterly tree does not.
+          if [ "$charts16" = false ] && [ -f "$receipt" ] && [ "$(jq -r .asset_tree "$receipt")" = "$tree" ]; then
             printf '\nBoth sites already verified for unchanged quarterly asset tree %s.\n' "$tree" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi

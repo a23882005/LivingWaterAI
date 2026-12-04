@@ -68,7 +68,15 @@ def preserve_other_sections(original, replacement):
 def stage(out):
     if not (QUARTERLY_RESEARCH_DIR / QUARTERLY_MONTHLY_OVERLAY).is_file():
         raise ValueError("No verified monthly overlay in the quarterly assets")
-    copy_research_charts(out / "shared", QUARTERLY_RESEARCH_DIR)
+    education_only = os.environ.get("V70_EDUCATION_WIDGET_ONLY") == "true"
+    engineering_only = os.environ.get("V70_ENGINEERING_ONLY") == "true"
+    if education_only and engineering_only:
+        raise ValueError("Conflicting V70 publication scope")
+    copy_research_charts(out / "shared", QUARTERLY_RESEARCH_DIR, include_sixteen=not education_only)
+    if engineering_only:
+        from scripts.monthly_research.v70_sixteen_publication import NAMES
+        if not all((out / "shared/v70-research-charts" / n).is_file() for n in NAMES):
+            raise ValueError("Engineering-only publish requires all 16 approved charts")
     for name, prefix in ROOTS.items():
         protected = bool(prefix)
         if protected:
@@ -77,16 +85,17 @@ def stage(out):
         original = pull(prefix, "index.html", protected)
         feed = pull(prefix, "V70_macro_latest.json", protected)
         page = original.decode("utf-8")
-        replacement = show_latest_wallstreet_forecasts(_quarterly_chart_markup(page, QUARTERLY_RESEARCH_DIR),
-                                                     QUARTERLY_RESEARCH_DIR)
-        education_only=os.environ.get("V70_EDUCATION_WIDGET_ONLY") == "true"
-        if name == "education":
-            from scripts.monthly_research.spy_tradingview_widget import education_layout
-            replacement = education_layout(replacement)
-        elif education_only:
+        if (name == "education" and engineering_only) or (protected and education_only):
             replacement = page
+        else:
+            replacement = show_latest_wallstreet_forecasts(
+                _quarterly_chart_markup(page, QUARTERLY_RESEARCH_DIR, include_sixteen=protected),
+                QUARTERLY_RESEARCH_DIR)
+            if name == "education":
+                from scripts.monthly_research.spy_tradingview_widget import education_layout
+                replacement = education_layout(replacement)
         preserve_other_sections(page, replacement)
-        if not all(marker in replacement for marker in ('id="v70-quarterly-monthly"', 'id="v703-wallstreet-latest"', 'id="v70-month-end-comparison"')):
+        if not (engineering_only and name == "education") and not all(marker in replacement for marker in ('id="v70-quarterly-monthly"', 'id="v703-wallstreet-latest"', 'id="v70-month-end-comparison"')):
             raise ValueError(f"No monthly overlay in {name}")
         site = out / name
         site.mkdir(parents=True, exist_ok=True)
@@ -103,6 +112,10 @@ def verify_once(out):
     if monthly and len(monthly) != len(MONTHLY_PUBLIC):
         raise ValueError("Partial month-end release staged")
     filenames += monthly
+    from scripts.monthly_research.v70_sixteen_publication import NAMES
+    extra=[n for n in NAMES if (assets/n).is_file()]
+    if extra and len(extra)!=len(NAMES):
+        raise ValueError("Partial 16-chart release staged")
     for name, prefix in ROOTS.items():
         protected = bool(prefix)
         if protected:
@@ -117,13 +130,17 @@ def verify_once(out):
         current_feed = hashlib.sha256(pull(prefix, "V70_macro_latest.json", protected)).hexdigest()
         if current_feed != (site / "daily-feed.sha").read_text().strip():
             raise ValueError(f"{name} daily feed changed unexpectedly")
-        for f in filenames:
+        if name == "education" and os.environ.get("V70_ENGINEERING_ONLY") == "true":
+            print("education live page and daily feed unchanged")
+            continue
+        version_files = filenames + (extra if protected else [])
+        for f in version_files:
             path = "v70-research-charts/" + f
             if protected:
                 pull(prefix, path, denied=True)
             if pull(prefix, path, protected) != (assets/f).read_bytes():
                 raise ValueError(f"{name} quarterly asset differs: {f}")
-        print(name, f"live page, {len(filenames)} chart/data files verified; daily feed unchanged")
+        print(name, f"live page, {len(version_files)} chart/data files verified; daily feed unchanged")
 
 
 def main():

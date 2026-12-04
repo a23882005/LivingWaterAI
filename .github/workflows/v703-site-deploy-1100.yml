@@ -309,6 +309,17 @@ jobs:
             done
             test "$published" = true
           fi
+      - name: Build authorized 16-chart set once for this release
+        env:
+          V70_SIXTEEN_PRIVATE_MANIFEST_URL: ${{ secrets.V70_SIXTEEN_PRIVATE_MANIFEST_URL }}
+          V70_SIXTEEN_PRIVATE_INPUT_TOKEN: ${{ secrets.V70_SIXTEEN_PRIVATE_INPUT_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$(python -m scripts.monthly_research.v70_sixteen_publication enabled)" = true ]; then
+            python -m pip install 'matplotlib>=3.9,<4' 'fonttools>=4.50,<5' 'exchange-calendars>=4.5,<5' 'Pillow>=10,<13'
+            sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
+          fi
+          python -m scripts.monthly_research.v70_sixteen_publication prepare | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Validate 18 core plus 8 supplement inputs; build V70-3-27
         run: |
           V703_SKIP_BROWSER=1 python -m unittest discover -s tests -p 'test_v703_rolling15.py' -v
@@ -327,6 +338,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_v703_downstream_data_only.py' -v
           python -m unittest discover -s tests -p 'test_macro_safety_daily_capture.py' -v
           python -m unittest discover -s tests -p 'test_v703_research_charts.py' -v
+          python -m unittest discover -s tests -p 'test_v70_sixteen_publication.py'
           python -m unittest discover -s tests -p 'test_macro_safety_monthly.py' -v
           python -m unittest discover -s tests -p 'test_bank_macro_monthly.py' -v
           python scripts/validate_macro_supplement.py data/8_macro_supplement_verified.json
@@ -334,7 +346,7 @@ jobs:
           python scripts/build_daily_v703_site.py --batch-time "$batch_time" --html "系統工程/總經V70/V70-3-27_工程版_瀏覽統計候選版.html" --out build/engineering
           python scripts/build_daily_v703_site.py --batch-time "$batch_time" --html "系統工程/總經V70/教育版/V70-3-27-education-candidate.html" --out build/site
           cmp build/site/V70_macro_latest.json build/engineering/V70_macro_latest.json
-          diff -qr build/site/v70-research-charts build/engineering/v70-research-charts
+          diff -qr -x "chart-*.png" build/site/v70-research-charts build/engineering/v70-research-charts
           if [ -n "$REQUESTED_TREE" ]; then
             test "$(git rev-parse HEAD:experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020)" = "$REQUESTED_TREE"
           fi
@@ -432,7 +444,7 @@ jobs:
           path: build/site/
           if-no-files-found: warn
       - name: Render final education homepage before any site upload
-        run: python scripts/build_v70_education_results.py build/engineering education/v70-education-demo.html build/education-results
+        run: python scripts/build_v70_education_results.py build/engineering education/v70-education-demo.html build/education-results --education-research build/site/index.html
       - name: Check deployment configuration
         env:
           LW_HOST: ${{ secrets.HOSTINGER_SFTP_HOST }}
@@ -466,7 +478,9 @@ jobs:
           png=13
           csv=2
           if [ -f "$charts/v70_month_end.csv" ]; then png=15; csv=3; fi
-          test "$(find "$charts" -maxdepth 1 -name '*.png' | wc -l)" -eq "$png"
+          extra="$(find "$charts" -maxdepth 1 -name 'chart-*.png' | wc -l)"
+          [ "$extra" -eq 0 ] || [ "$extra" -eq 16 ]
+          test "$(find "$charts" -maxdepth 1 -name '*.png' | wc -l)" -eq "$((png + extra))"
           test "$(find "$charts" -maxdepth 1 -name '*.csv' | wc -l)" -eq "$csv"
       - name: Upload verified engineering files to the protected directory
         uses: appleboy/scp-action@v1
@@ -499,7 +513,9 @@ jobs:
           token = base64.b64encode(login.encode()).decode()
           build = Path('build/engineering-cap')
           assets = sorted(p.relative_to(build).as_posix() for p in (build/'v70-research-charts').iterdir())
-          assert len(assets) == 15
+          private_series=[n for n in assets if Path(n).name.startswith("chart-")]
+          assert len(private_series) in (0,16)
+          assert len(assets)-len(private_series) in (15,18)
           stamp = str(os.environ['GITHUB_RUN_ID']) + '-' + os.environ['GITHUB_RUN_ATTEMPT']
           for filename in ('index.html', 'V70_macro_latest.json', *assets):
               url = base + '/v70-engineering/' + urllib.parse.quote(filename) + '?release=' + stamp
@@ -680,7 +696,15 @@ jobs:
                       check.goto(base+'/?v='+stamp, wait_until='domcontentloaded')
                       charts = check.locator('#v703-research-charts img')
                       expected_charts=len(list(Path("build/site/v70-research-charts").glob("*.png")))
-                      assert expected_charts in (13, 15)
+                      gallery=check.locator('#v70-sixteen-gallery')
+                      if gallery.count():
+                          assert expected_charts in (29,31)
+                          expected_charts=16
+                          assert gallery.locator('figure').count()==16
+                          assert gallery.locator('figcaption br').count()==2
+                          assert check.locator('#v70-sixteen-reading-guide').count()==1
+                      else:
+                          assert expected_charts in (13,15)
                       assert charts.count() == expected_charts
                       charts.evaluate_all("""async nodes => {
                           await Promise.all(nodes.map(async img => {
@@ -712,7 +736,10 @@ jobs:
                   assert len(live["indicators"])==28
                   chart_names=('macro_raw.png','macro_diff.png','goldman_raw.png','goldman_diff.png','bofa_raw.png','bofa_diff.png','morgan_stanley_raw.png','morgan_stanley_diff.png','ubs_raw.png','ubs_diff.png','jpm_raw.png','jpm_diff.png','overview.png')
                   asset_dir=Path('build/site/v70-research-charts')
-                  if (asset_dir/'v70_month_end.csv').is_file():
+                  if 'id="v70-sixteen-gallery"' in page:
+                      from scripts.monthly_research.v70_sixteen_publication import NAMES
+                      chart_names=NAMES
+                  elif (asset_dir/'v70_month_end.csv').is_file():
                       chart_names += ('macro_monthly.png','five_banks_month_end.png')
                   for name in chart_names:
                       page_asset='v70-research-charts/'+name

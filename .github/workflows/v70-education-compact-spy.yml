@@ -1,0 +1,63 @@
+name: V70 place Education SPY Minis using Engineering geometry
+on:
+  push:
+    branches: [dot/v70-sixteen-chart-publication]
+    paths: ['.github/workflows/v70-education-compact-spy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lw-v703-site-deploy-refs/heads/main
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SITE_BASE_URL: ${{ vars.V703_SITE_BASE_URL }}
+      RELEASE: education-placed-spy-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply Engineering plot margins to Education boxes only
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: python -m scripts.monthly_research.v70_education_compact_spy stage build/family-snapshot
+      - name: Stage Education HTML only
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          source: build/family-snapshot/*
+          target: ${{ vars.HOSTINGER_SITE_DIRECTORY }}/../v70-private/${{ env.RELEASE }}
+          strip_components: 2
+      - name: Promote Education only
+        uses: appleboy/ssh-action@v1
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,RELEASE
+          script: |
+            set -eu
+            cd "$LW_DIR"
+            test "$(basename "$PWD")" = public_html
+            live="$PWD"
+            work="$(cd "../v70-private/$RELEASE" && pwd -P)"
+            test "$(sha256sum "$live/index.html" | cut -d' ' -f1)" = "$(cat "$work/original.sha")"
+            test "$(sha256sum "$live/V70_macro_latest.json" | cut -d' ' -f1)" = "$(cat "$work/daily.sha")"
+            test "$(sha256sum "$PWD/v70-engineering/index.html" | cut -d' ' -f1)" = "$(cat "$work/engineering.sha")"
+            cp -p "$live/index.html" "$work/education-original.html"
+            cp "$work/index.html" "$live/.index.$RELEASE"
+            mv -f "$live/.index.$RELEASE" "$live/index.html"
+      - name: Read back compact Education and unchanged Engineering
+        env:
+          ENGINEERING_USER: ${{ secrets.V70_ENGINEERING_USER }}
+          ENGINEERING_PASSWORD: ${{ secrets.V70_ENGINEERING_PASSWORD }}
+        run: python -m scripts.monthly_research.v70_education_compact_spy verify build/family-snapshot

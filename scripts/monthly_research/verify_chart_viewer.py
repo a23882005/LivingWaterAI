@@ -29,8 +29,19 @@ def exercise(root):
             page.goto(f"https://charts.invalid/{version}/index.html", wait_until="domcontentloaded")
             links = page.locator("#v703-research-charts .v70-zoom-chart")
             assert page.locator("#v70-month-end-comparison").count() == 1
-            assert links.count() == 15
-            assert page.locator("#v703-research-charts figure img").count() == 15
+            gallery=page.locator("#v70-sixteen-gallery")
+            count=16 if gallery.count() else 15
+            assert links.count() == count
+            assert page.locator("#v703-research-charts figure img").count() == count
+            if count==16:
+                assert gallery.locator("figure").count()==16
+                assert page.locator("#v70-sixteen-reading-guide").count()==1
+                for i in (14,15):
+                    fig=gallery.locator("figure").nth(i)
+                    assert fig.locator("figcaption br").count()==1
+                    bb=fig.bounding_box()
+                    assert bb["width"]>=300
+                assert gallery.locator("figure").nth(14).bounding_box()["y"] < gallery.locator("figure").nth(15).bounding_box()["y"]
             monthly_download = page.locator('#v70-month-end-comparison a[download]')
             assert monthly_download.count() == 1
             # Links route through the page transport; fetch confirms the staged monthly CSV.
@@ -51,7 +62,7 @@ def exercise(root):
                 assert comparison.locator("script[src*=mini-symbol-overview]").count()==1
             box = page.locator("#v70-chart-zoom")
             assert not box.is_visible()
-            for ix in range(15):
+            for ix in range(count):
                 link = links.nth(ix)
                 link.tap()
                 box.wait_for(state="visible")
@@ -75,7 +86,7 @@ def exercise(root):
                     assert img.evaluate("img => img.clientWidth") > width
                 box.locator("#v70-zoom-close").tap()
                 box.wait_for(state="hidden")
-            print(f"{version}: 15/15 tap, original link and close; zoom controls and simulated pinch verified")
+            print(f"{version}: {count}/{count} tap, original link and close; zoom controls and simulated pinch verified")
             page.close()
         browser.close()
 

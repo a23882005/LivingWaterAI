@@ -1,7 +1,7 @@
 import subprocess
 import unittest
 from unittest.mock import Mock
-from scripts.v70_release_contract import ENGINE_LABEL, TITLE, refresh, validate
+from scripts.v70_release_contract import ENGINE_LABEL, TITLE, carry, refresh, validate
 
 
 def page(mode):
@@ -23,6 +23,15 @@ class Publication(unittest.TestCase):
     def test_approved_pair(self):
         for mode in ("education", "engineering"):
             validate(page(mode), mode)
+
+    def test_daily_keeps_approved_gallery_not_legacy_widget(self):
+        old = '<section id="v703-research-charts"><iframe>legacy</iframe></section>'
+        for mode in ("education", "engineering"):
+            source = page(mode)
+            self.assertEqual(carry("<main>new scores" + old + "</main>", source, mode),
+                             "<main>new scores" + source + "</main>")
+            with self.assertRaises(ValueError):
+                carry(old, old, mode)
 
     def test_reject_fallbacks_and_mixed_frequency(self):
         for mode, old, new in [

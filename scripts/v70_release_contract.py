@@ -1,11 +1,16 @@
 """Fail closed before V70 publish; retry only recognized refresh failures."""
 import argparse
+import base64
+import os
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
 import time
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 BANKS = ("高盛", "摩根大通", "摩根士丹利", "美國銀行", "瑞銀")
 TITLE = ("MSAFE｜月線", "MSAFE｜月變化", "MSAFE｜季線", "MSAFE｜季變化",
@@ -118,6 +123,104 @@ def validate(html, mode):
     elif page.ids.count("v70-sixteen-reading-guide") != 1 or not all(w in whole for w in ("微分", "三個月之後", "實際收盤價", "政策", "戰爭", "黑天鵝")):
         raise ValueError("engineering: missing single reading guide or required explanation")
 
+    return [card[1][0] for card in page.cards]
+
+
+def section_span(page, section_id):
+    lines = [0]
+    for line in page.splitlines(keepends=True):
+        lines.append(lines[-1] + len(line))
+    matches, stack = [], []
+
+    class Sections(HTMLParser):
+        def offset(self):
+            row, column = self.getpos()
+            return lines[row - 1] + column
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "section":
+                stack.append((dict(attrs).get("id"), self.offset()))
+
+        def handle_endtag(self, tag):
+            if tag == "section" and stack:
+                ident, pos = stack.pop()
+                if ident == section_id:
+                    matches.append((pos, page.index(">", self.offset()) + 1))
+
+    Sections().feed(page)
+    if len(matches) != 1:
+        raise ValueError(f"expected one complete section {section_id}")
+    return matches[0]
+
+
+def carry(candidate, live, mode):
+    validate(live, mode)
+    section = "v703-research-charts" if mode == "education" else "v70-family-spy-approved"
+    lo, hi = section_span(live, section)
+    a, b = section_span(candidate, "v703-research-charts")
+    result = candidate[:a] + live[lo:hi] + candidate[b:]
+    validate(result, mode)
+    return result
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def fetch_live_gallery():
+    base = (os.environ.get("SITE_BASE_URL") or "https://www.happihelp.com").rstrip("/")
+    origin = urlsplit(base)
+    if (origin.scheme != "https" or not origin.netloc or origin.username or origin.password
+            or origin.query or origin.fragment or origin.path):
+        raise ValueError("expected the canonical HTTPS site origin")
+    user, password = os.environ["ENGINEERING_USER"], os.environ["ENGINEERING_PASSWORD"]
+    if not user or not password:
+        raise ValueError("dedicated Engineering credential not configured")
+    auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+    opener = build_opener(NoRedirect())
+    stamp = str(time.time_ns())
+
+    def get(prefix, path, secret=False):
+        headers = {"Authorization": auth} if secret else {}
+        with opener.open(Request(base + prefix + "/" + path + "?v=" + stamp, headers=headers), timeout=20) as r:
+            data = r.read(8_000_001)
+        if len(data) > 8_000_000:
+            raise ValueError("approved gallery resource exceeds size limit")
+        return data
+
+    def expect_protected(path):
+        try:
+            get("/v70-engineering", path)
+        except HTTPError as exc:
+            if exc.code == 401:
+                return
+            raise
+        raise ValueError("Engineering gallery or image publicly accessible")
+
+    old = {}
+    for mode in ("education", "engineering"):
+        private = mode == "engineering"
+        prefix = "/v70-engineering" if private else ""
+        if private:
+            expect_protected("index.html")
+        old[mode] = get(prefix, "index.html", private).decode("utf-8")
+        for name in validate(old[mode], mode):
+            if private:
+                expect_protected(name)
+            if not get(prefix, name, private).startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError(f"{mode}: non-PNG chart asset")
+    return old
+
+
+def carry_live(education, engineering):
+    old = fetch_live_gallery()
+    paths = {"education": education, "engineering": engineering}
+    texts = {mode: carry(path.read_text(encoding="utf-8"), old[mode], mode)
+             for mode, path in paths.items()}
+    for mode, path in paths.items():
+        path.write_text(texts[mode], encoding="utf-8")
+
 
 TRANSIENT = re.compile(
     r"(?im)\b(?:TimeoutError|ReadTimeout|ConnectTimeout|ConnectionResetError|RemoteDisconnected|"
@@ -144,12 +247,15 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(epilog=POLICY)
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("refresh")
-    both = sub.add_parser("charts")
-    both.add_argument("education", type=Path)
-    both.add_argument("engineering", type=Path)
+    for command in ("charts", "carry-live"):
+        both = sub.add_parser(command)
+        both.add_argument("education", type=Path)
+        both.add_argument("engineering", type=Path)
     a = p.parse_args()
     if a.command == "refresh":
         refresh()
+    elif a.command == "carry-live":
+        carry_live(a.education, a.engineering)
     else:
         validate(a.education.read_text(encoding="utf-8"), "education")
         validate(a.engineering.read_text(encoding="utf-8"), "engineering")

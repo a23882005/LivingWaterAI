@@ -14,6 +14,8 @@ from scripts.build_daily_v703_site import (
     QUARTERLY_RESEARCH_DIR, _quarterly_chart_markup, copy_research_charts, show_latest_wallstreet_forecasts,
 )
 
+from scripts.monthly_research.v70_month_end import MONTHLY_PUBLIC
+
 ROOTS = {"education": "", "engineering": "/v70-engineering"}
 
 
@@ -78,7 +80,7 @@ def stage(out):
         replacement = show_latest_wallstreet_forecasts(_quarterly_chart_markup(page, QUARTERLY_RESEARCH_DIR),
                                                      QUARTERLY_RESEARCH_DIR)
         preserve_other_sections(page, replacement)
-        if not all(marker in replacement for marker in ('id="v70-quarterly-monthly"', 'id="v703-wallstreet-latest"')):
+        if not all(marker in replacement for marker in ('id="v70-quarterly-monthly"', 'id="v703-wallstreet-latest"', 'id="v70-month-end-comparison"')):
             raise ValueError(f"No monthly overlay in {name}")
         site = out / name
         site.mkdir(parents=True, exist_ok=True)
@@ -91,6 +93,10 @@ def stage(out):
 def verify_once(out):
     assets = out / "shared/v70-research-charts"
     filenames = sorted(set(RESEARCH_CHARTS) | {QUARTERLY_CONSENSUS, QUARTERLY_DATA})
+    monthly = [f for f in MONTHLY_PUBLIC if (assets / f).is_file()]
+    if monthly and len(monthly) != len(MONTHLY_PUBLIC):
+        raise ValueError("Partial month-end release staged")
+    filenames += monthly
     for name, prefix in ROOTS.items():
         protected = bool(prefix)
         if protected:
@@ -111,7 +117,7 @@ def verify_once(out):
                 pull(prefix, path, denied=True)
             if pull(prefix, path, protected) != (assets/f).read_bytes():
                 raise ValueError(f"{name} quarterly asset differs: {f}")
-        print(name, "live page, 13 PNG, 2 CSV verified; daily feed unchanged")
+        print(name, f"live page, {len(filenames)} chart/data files verified; daily feed unchanged")
 
 
 def main():

@@ -9,6 +9,10 @@ on:
       - 'data/v70_quarterly_approved_inputs.json'
       - '.github/workflows/v70-quarterly-research-monthly.yml'
       - 'scripts/monthly_research/refresh_v70_quarterly.py'
+      - 'scripts/monthly_research/v70_month_end.py'
+      - 'tests/test_v70_month_end.py'
+      - 'data/macro_safety_daily.csv'
+      - 'data/wallstreet5_forecasts.json'
       - 'scripts/monthly_research/v70_quarterly_research_score.py'
       - 'scripts/monthly_research/collect_v70_quarterly_bank_sources.py'
       - 'config/v70_quarterly_bank_sources.json'
@@ -52,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$BEFORE" != '0000000000000000000000000000000000000000'
-          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json config/v70_quarterly_bank_sources.json)"
+          changed="$(git diff --name-only "$BEFORE" "$HEAD_SHA" -- data/v70_quarterly_approved_inputs.json config/v70_quarterly_bank_sources.json data/macro_safety_daily.csv data/wallstreet5_forecasts.json)"
           if [ -z "$changed" ]; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -65,6 +69,7 @@ jobs:
         run: python -m pip install 'exchange-calendars>=4.5,<5' 'matplotlib>=3.9,<4' 'beautifulsoup4>=4.12,<5' 'pypdf>=5,<7'
       - name: Run quarterly regression tests
         run: |
+          python -m unittest discover -s tests -p 'test_v70_month_end.py'
           python -m unittest discover -s tests -p 'test_refresh_v70_quarterly.py'
           python -m unittest discover -s tests -p 'test_v703_research_charts.py'
           python -m unittest discover -s tests -p 'test_deploy_quarterly_overlay.py'

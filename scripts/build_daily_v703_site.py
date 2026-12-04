@@ -55,6 +55,11 @@ OFFICIAL_CALENDAR_DOMAINS = frozenset(("www.bls.gov", "www.ismworld.org", "fred.
 ACCEPTED_STATUS = frozenset(("OK", "USABLE"))
 CANDIDATE_STATUSES = frozenset(("FOUND", "NOT_FOUND", "BLOCKED", "METRIC_MISMATCH"))
 QUARTERLY_RESEARCH_DIR = Path(__file__).resolve().parents[1] / "experiments" / "macro-safety-monthly-research" / "quarterly_12charts_consensus_20261020"
+try:
+    from monthly_research.v70_month_end import BANKS as MONTH_END_BANKS, MONTHLY_PUBLIC, MONTHLY_CSV
+except ModuleNotFoundError:
+    from scripts.monthly_research.v70_month_end import BANKS as MONTH_END_BANKS, MONTHLY_PUBLIC, MONTHLY_CSV
+
 RESEARCH_CHARTS = {
     "macro_raw.png": "Macro-SaFe_原始值_SP500後3M.png",
     "macro_diff.png": "Macro-SaFe_季度微分_SP500後3M.png",
@@ -92,7 +97,67 @@ def copy_research_charts(dest, source_dir=None):
         shutil.copyfile(source_dir / source_name, output_dir / output_name)
     for name in (QUARTERLY_DATA, QUARTERLY_CONSENSUS):
         shutil.copyfile(source_dir / name, output_dir / name)
+    monthly = [source_dir / name for name in MONTHLY_PUBLIC]
+    if any(p.exists() for p in monthly):
+        if not (all(p.is_file() for p in monthly) and all(_valid_png(p) for p in monthly[:2])):
+            raise ValueError("Incomplete monthly research assets")
+        for path in monthly:
+            shutil.copyfile(path, output_dir / path.name)
     return output_dir, False
+
+
+def _month_end_markup(source_dir):
+    path = source_dir / MONTHLY_CSV
+    if not path.exists():
+        return ""
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    if not rows:
+        raise ValueError("Empty month-end comparison")
+    esc = html.escape
+    label = {
+        "no_published_target": "未見可用預估", "horizon_change": "目標年度換檔",
+        "updated_same_horizon": "本月同期限修正", "reconfirmed_same_horizon": "本月重申，點位不變",
+        "new_source_no_prior_month_comparison": "本月發布，無上月可比值",
+        "carried_forward_no_new_release": "沿用，無新版",
+    }
+    figures = []
+    for name, caption in (("macro_monthly.png", "Macro-SaFe｜正式月分數與月變化"),
+                          ("five_banks_month_end.png", "月底對照｜Macro-SaFe 與五家已發布目標")):
+        figures.append(f'<figure><figcaption>{caption}</figcaption>'
+                       f'<a class="v70-zoom-chart" href="v70-research-charts/{name}" target="_blank" rel="noopener noreferrer">'
+                       f'<img src="v70-research-charts/{name}" alt="{caption}" loading="lazy" class="w-full h-auto rounded-lg"></a></figure>')
+    cells = []
+    for row in reversed(rows):
+        for bank, bank_name in MONTH_END_BANKS.items():
+            status = esc(label[row[bank + "_status"]])
+            target = esc(row[bank + "_target"] or "NA")
+            end = esc(row[bank + "_target_date"] or "NA")
+            source_date = esc(row[bank + "_source_date"] or "NA")
+            delta = esc(row[bank + "_target_revision_points"] or "NA")
+            url = row[bank + "_source_url"]
+            source = (f'<a class="underline text-cyan-200" href="{esc(url, quote=True)}">{source_date}</a>'
+                      if urlparse(url).scheme == "https" else source_date)
+            vals = (esc(row["month_end"]), esc(bank_name), target, end, source, status, delta)
+            cells.append("<tr>" + "".join(f'<td class="px-2 py-1 whitespace-nowrap">{v}</td>' for v in vals) + "</tr>")
+    last = rows[-1]
+    last_month, score, change = (esc(last[k] or "NA") for k in ("month_end", "macro_score", "macro_change_points"))
+    observation = esc(last["macro_observation_date"] or "NA")
+    headings = ("月底", "機構", "目標點位", "目標日", "發布日／來源", "狀態", "同期限修正點數")
+    return (
+        '<div id="v70-month-end-comparison" class="my-6 p-4 rounded-xl border border-cyan-700">'
+        '<h3 class="text-lg font-bold text-cyan-200">正式 M‑SaFe 月線與五家機構月底對照</h3>'
+        f'<p>最新已結月底：{last_month}。正式月分數：{score}（觀察日 {observation}）；較前月變化：{change} 分。</p>'
+        '<p>取月底前同月最後可核實的正式分數，缺月留空；不混用季度研究分數。'
+        '五家只使用當時已發布的目標，沒新版標沿用，不當修正；換目標年度斷線。</p>'
+        '<p>圖上採雙軸：M‑SaFe 分數與各家公開目標點位。新月圖未使用尚未取得公開展示授權的'
+        '標普月末現價，故不算月度隱含報酬；也不將股價變動誤認為機構修正。</p>'
+        f'<div class="grid grid-cols-1 2xl:grid-cols-2 gap-5">{"".join(figures)}</div>'
+        f'<p><a class="underline text-cyan-200" href="v70-research-charts/{MONTHLY_CSV}" download>下載月度分數與機構原始資料 CSV</a></p>'
+        '<details><summary>展開五家來源、目標及修正紀錄</summary>'
+        '<div class="overflow-x-auto"><table class="min-w-full text-xs"><thead><tr>'
+        + "".join(f'<th class="px-2 py-1 whitespace-nowrap">{h}</th>' for h in headings)
+        + f'</tr></thead><tbody>{"".join(cells)}</tbody></table></div></details></div>')
 
 
 def _quarterly_chart_markup(template, source_dir=None):
@@ -205,7 +270,8 @@ def _quarterly_chart_markup(template, source_dir=None):
     section = f'''<section id="v703-research-charts" class="max-w-6xl mx-auto px-3 py-6 mt-6 rounded-2xl border border-emerald-800 bg-slate-900/70" aria-labelledby="v703-research-charts-title">
 <h2 id="v703-research-charts-title" class="text-xl font-bold text-emerald-200 mb-2">📈 Macro-SaFe 與五大機構季度研究圖表及數值</h2>
 <p class="text-sm leading-7 text-slate-300 mb-2">六組訊號各含原始值及季度微分，共 12 張圖；每張僅搭配同一口徑的 S&amp;P 500 後三個月實際價格報酬，另附總覽圖。機構年底目標隱含報酬與三個月實際報酬期間不同，僅供研究觀察，不代表預測命中率或投資指示。</p>
-<p class="text-xs leading-6 text-amber-200 mb-5">季度序列為研究候選資料，Macro-SaFe 歷史分數並非正式月度分數；正式月資料只保留真實驗證分數，缺值維持 NA，季度資料不插值成月資料。{maturity_note}五家機構共識家數不包含 Macro-SaFe；原始缺值及無前季值的微分不補值。</p>
+<p class="text-xs leading-6 text-amber-200 mb-5">最後季度觀察為 {dated[-1].isoformat()}，不代表最新月度走勢。季度序列為研究候選資料，Macro-SaFe 歷史分數並非正式月度分數；正式月資料只保留真實驗證分數，缺值維持 NA，季度資料不插值成月資料。{maturity_note}五家機構共識家數不包含 Macro-SaFe；原始缺值及無前季值的微分不補值。</p>
+{_month_end_markup(source_dir)}
 {overlay}
 {VIEWER_MARKUP}
 <div class="grid grid-cols-1 2xl:grid-cols-2 gap-5">{''.join(figures)}{overview}</div>

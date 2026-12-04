@@ -37,7 +37,7 @@ class QuarterlyReleaseTests(unittest.TestCase):
             out = Path(tmp)
             assets = out / "shared/v70-research-charts"
             assets.mkdir(parents=True)
-            for name in set(d.RESEARCH_CHARTS) | {d.QUARTERLY_CONSENSUS,d.QUARTERLY_DATA}:
+            for name in set(d.RESEARCH_CHARTS) | {d.QUARTERLY_CONSENSUS,d.QUARTERLY_DATA} | set(d.MONTHLY_PUBLIC):
                 (assets/name).write_bytes(name.encode())
             for name in d.ROOTS:
                 (out/name).mkdir()
@@ -55,6 +55,9 @@ class QuarterlyReleaseTests(unittest.TestCase):
                 d.verify_once(out)
                 self.assertIn((("/v70-engineering", "index.html"), {"denied": True}),
                               [(c.args,c.kwargs) for c in get.call_args_list])
+            with patch.object(d, "pull", side_effect=pull) as get:
+                d.verify_once(out)
+                self.assertIn((("", "v70-research-charts/v70_month_end.csv", False), {}), [(c.args,c.kwargs) for c in get.call_args_list])
             def corrupted(prefix, path, protected=False, denied=False):
                 if path == "v70-research-charts/macro_raw.png" and prefix and not denied:
                     return b"old chart"

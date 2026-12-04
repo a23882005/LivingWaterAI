@@ -1,0 +1,205 @@
+"""Point-in-time month-end comparison. No quarterly interpolation or synthetic forecasts."""
+import calendar
+import csv
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
+
+BANKS = {"goldman": "高盛", "jpm": "摩根大通", "morgan_stanley": "摩根士丹利",
+         "bofa": "美國銀行", "ubs": "瑞銀"}
+LABELS_EN = {"goldman": "Goldman Sachs", "jpm": "J.P. Morgan",
+             "morgan_stanley": "Morgan Stanley", "bofa": "BofA", "ubs": "UBS"}
+MONTHLY_PNGS = ("macro_monthly.png", "five_banks_month_end.png")
+MONTHLY_CSV = "v70_month_end.csv"
+MONTHLY_PUBLIC = (*MONTHLY_PNGS, MONTHLY_CSV)
+FORECAST_EVENTS = "v70_verified_forecast_events.json"
+SCHEMA = "v70-verified-forecast-events-v1"
+NY = ZoneInfo("America/New_York")
+
+
+def csv_rows(path):
+    with Path(path).open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def month_ends(first, cutoff):
+    y, m = first.year, first.month
+    while True:
+        end = date(y, m, calendar.monthrange(y, m)[1])
+        if end > cutoff:
+            return
+        yield end
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+
+
+def score_rows(raw):
+    """Keep only formal, dated scores with enough provenance to reproduce them."""
+    valid = []
+    for row in raw:
+        if row.get("score_status") != "FORMAL_VALID":
+            continue
+        day = date.fromisoformat(row["observation_date"])
+        run = datetime.fromisoformat(row["run_timestamp_utc"])
+        feed = datetime.fromisoformat(row["feed_asof_utc"])
+        score = Decimal(row["health_score"])
+        if (run.utcoffset() is None or feed.utcoffset() is None or feed > run
+                or not score.is_finite() or not 0 <= score <= 100
+                or row.get("neutral_imputed_items")
+                or not all(row.get(k) for k in ("source_commit", "feed_sha256", "v70_version"))):
+            raise ValueError("Invalid formal Macro-SaFe archive row")
+        # The V70 observation date is the archive's Taipei reporting date. Avoid
+        # choosing later replays even if they claim an earlier observation date.
+        available = max(run.astimezone(NY).date(), feed.astimezone(NY).date())
+        valid.append((day, available, run, score, row))
+    return sorted(valid, key=lambda x: (x[0], x[2]))
+
+
+def collect_events(manifest, original, live, previous, bank_snapshots):
+    """Merge dated approved releases, including prior validated automatic editions."""
+    items = list(previous)
+    bank_ids = {"morgan": "morgan_stanley"}
+    for row in original["forecasts"]:
+        items.append({"bank": bank_ids.get(row["firm_id"], row["firm_id"]),
+                      "target_date": row["horizon_end_date"], "source_date": row["publication_date"],
+                      "points": row["target"], "source_url": row["source_url"]})
+    for group in [*bank_snapshots.values(), *(r.get("banks", {}) for r in manifest.get("monthly_revisions", ())),
+                  (live or {}).get("banks", {})]:
+        for bank, row in group.items():
+            items.append({"bank": bank, "target_date": row["target_date"], "source_date": row["source_date"],
+                          "points": row.get("points", row.get("target")), "source_url": row["source_url"]})
+    events = {}
+    for row in items:
+        bank = row["bank"]
+        target, source = (date.fromisoformat(row[k]) for k in ("target_date", "source_date"))
+        point = Decimal(str(row["points"]))
+        u = urlsplit(row["source_url"])
+        if (bank not in BANKS or (target.month, target.day) != (12, 31) or source > target
+                or not point.is_finite() or not 1000 <= point <= 100000
+                or u.scheme != "https" or not u.hostname or u.username or u.password):
+            raise ValueError("Invalid event in approved five-institution archive")
+        key = (bank, target, source)
+        canonical = {**{k: row[k] for k in ("bank", "target_date", "source_date", "source_url")},
+                     "points": format(point.normalize(), "f")}
+        if key in events and events[key]["points"] != canonical["points"]:
+            raise ValueError(f"Conflicting approved forecasts: {key}")
+        events.setdefault(key, canonical)
+    return [events[k] for k in sorted(events)]
+
+
+def build_rows(daily, events, cutoff, closes=None):
+    """Month-end using only information then available; no return on an unlicensed feed.
+
+    closes, when supplied, must be an already-approved mapping from exact month
+    end to (final session date, public-display licensed close).
+    """
+    scores = score_rows(daily)
+    if not scores:
+        raise ValueError("No formal Macro-SaFe observations")
+    table, previous = [], {}
+    for end in month_ends(scores[0][0], cutoff):
+        points = [x for x in scores if x[0].year == end.year and x[0].month == end.month
+                  and x[0] <= end and x[1] <= end]
+        record = points[-1] if points else None
+        score = record[3] if record else None
+        prev_score = previous.get("macro_score")
+        row = {"month_end": end.isoformat(), "macro_observation_date": record[0].isoformat() if record else "",
+               "macro_score": format(score, "f") if score is not None else "",
+               "macro_change_points": format(score - Decimal(prev_score), "f")
+               if score is not None and prev_score and
+               previous["macro_version"] == record[4]["v70_version"] else "",
+               "macro_version": record[4]["v70_version"] if record else "",
+               "macro_source_commit": record[4]["source_commit"] if record else ""}
+        if record and row["macro_observation_date"] > row["month_end"]:
+            raise ValueError("Look-ahead observation")
+        for bank in BANKS:
+            choices = [e for e in events if e["bank"] == bank
+                       and e["source_date"] <= end.isoformat() <= e["target_date"]]
+            picked = max(choices, key=lambda e: (e["target_date"], e["source_date"]), default=None)
+            old = previous.get(bank + "_target_date")
+            status, revised = "no_published_target", ""
+            if picked:
+                newer = picked["source_date"][:7] == end.isoformat()[:7]
+                if old and old != picked["target_date"]:
+                    status = "horizon_change"
+                elif newer and old:
+                    revised = format(Decimal(picked["points"]) - Decimal(previous[bank + "_target"]), "f")
+                    status = "updated_same_horizon" if Decimal(revised) else "reconfirmed_same_horizon"
+                elif newer:
+                    status = "new_source_no_prior_month_comparison"
+                else:
+                    status = "carried_forward_no_new_release"
+            for k, field in (("target", "points"), ("target_date", "target_date"),
+                             ("source_date", "source_date"), ("source_url", "source_url")):
+                row[bank + "_" + k] = picked[field] if picked else ""
+            row[bank + "_status"] = status
+            row[bank + "_target_revision_points"] = revised
+            row[bank + "_implied_return_pct"] = ""
+            row[bank + "_benchmark_date"] = ""
+            if picked and closes and end in closes:
+                close_day, close = closes[end]
+                close = Decimal(str(close))
+                if close_day > end or (close_day.year, close_day.month) != (end.year, end.month) or not close.is_finite() or close <= 0:
+                    raise ValueError("Invalid duly approved month-end benchmark")
+                row[bank + "_implied_return_pct"] = f"{(Decimal(picked['points']) / close - 1) * 100:.4f}"
+                row[bank + "_benchmark_date"] = close_day.isoformat()
+        table.append(row)
+        previous = row
+    return table
+
+
+def write_csv(path, rows):
+    if not rows:
+        raise ValueError("No completed month-end available")
+    with path.open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def charts(rows, out):
+    """Static images use the existing two-site mobile zoom viewer."""
+    from matplotlib import use
+    use("Agg")
+    from matplotlib import pyplot as plt
+    values = lambda key: [float(r[key]) if r[key] != "" else float("nan") for r in rows]
+    x = list(range(len(rows)))
+    ticks = x[::max(1, (len(x) + 8) // 9)]
+    dates = [rows[i]["month_end"][:7] for i in ticks]
+
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(12, 7), sharex=True, layout="constrained")
+    top.plot(x, values("macro_score"), color="#087e8b", marker="o", linewidth=2, label="Formal month-end score")
+    top.axhline(50, color="#64748b", linestyle="--", linewidth=1, label="Neutral 50")
+    top.set_ylabel("Macro-SaFe (points)")
+    top.legend(loc="best")
+    bottom.bar(x, values("macro_change_points"), color="#0f766e")
+    bottom.axhline(0, color="#64748b", linewidth=1)
+    bottom.set_ylabel("Change vs prior month")
+    bottom.set_xticks(ticks, dates, rotation=30)
+    for ax in (top, bottom):
+        ax.grid(axis="y", alpha=.2)
+    fig.suptitle("Macro-SaFe | Formal monthly observations")
+    fig.savefig(out / MONTHLY_PNGS[0], dpi=150)
+    plt.close(fig)
+
+    fig, macro = plt.subplots(figsize=(13, 6), layout="constrained")
+    macro.plot(x, values("macro_score"), color="#111827", marker="o", linewidth=2, label="Macro-SaFe")
+    macro.set_ylabel("Macro-SaFe score")
+    macro.grid(axis="y", alpha=.18)
+    macro.set_xticks(ticks, dates, rotation=30)
+    right = macro.twinx()
+    for bank, color in zip(BANKS, ("#0072b2", "#d55e00", "#007d5c", "#7c3aed", "#b35a00")):
+        horizons = sorted({r[bank + "_target_date"] for r in rows} - {""})
+        for i, horizon in enumerate(horizons):
+            key = bank + "_target"
+            ys = [float(r[key]) if r[bank + "_target_date"] == horizon else float("nan") for r in rows]
+            right.step(x, ys, where="post", color=color, linestyle=("-", "--", ":")[i % 3],
+                       marker=".", label=f"{LABELS_EN[bank]} {horizon[:4]}")
+    right.set_ylabel("Published year-end targets (index points)")
+    a, al = macro.get_legend_handles_labels()
+    b, bl = right.get_legend_handles_labels()
+    macro.legend(a + b, al + bl, loc="lower center", bbox_to_anchor=(.5, 1.02), ncol=3, fontsize=8)
+    fig.suptitle("Month-end comparison | published targets, not returns")
+    fig.savefig(out / MONTHLY_PNGS[1], dpi=150)
+    plt.close(fig)

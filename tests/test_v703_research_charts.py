@@ -60,6 +60,8 @@ class V703ResearchChartsTests(unittest.TestCase):
             output, monthly_ready = builder.copy_research_charts(Path(tmp) / "out")
             self.assertFalse(monthly_ready)
             expected = set(builder.RESEARCH_CHARTS) | {builder.QUARTERLY_DATA, builder.QUARTERLY_CONSENSUS}
+            if (builder.QUARTERLY_RESEARCH_DIR / builder.MONTHLY_CSV).is_file():
+                expected.update(builder.MONTHLY_PUBLIC)
             self.assertEqual({p.name for p in output.iterdir()}, expected)
             for name in builder.RESEARCH_CHARTS:
                 self.assertEqual((output / name).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
@@ -67,7 +69,9 @@ class V703ResearchChartsTests(unittest.TestCase):
     def test_markup_builds_full_quarter_table_with_na_and_preserves_no_monthly_interpolation(self):
         template = (ROOT / "系統工程" / "總經V70" / "V70-3-27.html").read_text(encoding="utf-8")
         rendered = builder._quarterly_chart_markup(template)
-        self.assertEqual(rendered.count("<tbody>"), 1)
+        has_month_end = (builder.QUARTERLY_RESEARCH_DIR / builder.MONTHLY_CSV).is_file()
+        chart_section = rendered.split('<section id="v703-research-charts"', 1)[1].split("</section>", 1)[0]
+        self.assertEqual(chart_section.count("<tbody>"), 1 + has_month_end)
         self.assertIn(">NA</td>", rendered)
         self.assertIn("季度資料不插值成月資料", rendered)
         self.assertTrue("尚無可刊登的後三個月報酬" in rendered or "目前各列均有後三個月報酬" in rendered)
@@ -103,7 +107,8 @@ class V703ResearchChartsTests(unittest.TestCase):
     def test_shared_chart_viewer_is_present_for_all_links_and_survives_education_repack(self):
         import re
         view = builder._quarterly_chart_markup('<section id="v703-research-charts"></section>')
-        self.assertEqual(view.count('class="v70-zoom-chart"'), 13)
+        self.assertEqual(view.count('class="v70-zoom-chart"'),
+                         15 if (builder.QUARTERLY_RESEARCH_DIR / builder.MONTHLY_CSV).is_file() else 13)
         self.assertEqual(view.count('id="v70-chart-zoom-script"'), 1)
         self.assertIn('<dialog id="v70-chart-zoom"', view)
         without_scripts = re.sub(r'<script\b[^>]*>.*?</script>', '', view, flags=re.S)

@@ -92,3 +92,34 @@ python scripts/monthly_research/build_bank_macro_monthly.py \\
 網站研究圖固定使用既有季度資料，包含五家機構各一張、Macro Safety 候選季度斜率圖，以及七線總覽，共七張 PNG。來源檔放在 `experiments/macro-safety-monthly-research/charts/`；每日 V70 部署建置時複製到網站靜態目錄 `v70-research-charts/`，由 V70-3-27 頁面顯示。
 
 每日流程會更新正式 Macro 月度 CSV 與五大機構比較 CSV；這些 CSV 不會觸發月圖，也不會取代網站上的季度圖。季度觀察維持季度頻率，不插值成月資料。季度圖更新時，應以季度研究資料和季度圖表建置流程更新這七張 PNG，再由 V70 部署流程發布。
+
+### Public month-end dashboard (both original V70 websites)
+
+`v70_month_end.py` builds an additional month-end view, without changing the
+research quarterly plots, the existing 1–5 day monthly research archive, or
+the daily score calculation. For each completed month it chooses that month's
+last `FORMAL_VALID` observation from `data/macro_safety_daily.csv`, provided
+the source feed and run were available by the New York month end, and records
+the actual observation date and source commit. Missing months are blank, and
+month-to-month changes are not calculated across a missing month or a model
+version change.
+
+Only the existing five institutes' dated approved releases and observations
+accepted by the existing live source validator enter the point-in-time event
+register. At each month end, select the latest eligible release for the
+furthest available unexpired year-end; retain its source date and mark
+carried-forward separately from a revision. In a horizon transition never
+calculate the target change across two target years. Forecasts published
+after the close of a month are not backdated. The chart uses target points,
+not implied returns, while the public S&P 500 historical display authorization
+in `data/sp500_public_display_license.json` is pending. The CSV's benchmark and
+implied-return fields stay blank without an approved price source.
+
+The existing monthly/daily research refresh generates `macro_monthly.png`,
+`five_banks_month_end.png`, `v70_month_end.csv`, and the validated forecast
+event archive; its monthly and five-bank source schedule stays in place.
+The dual-site publisher stages and exercises all 15 mobile zoomable charts,
+checks protected engineering access, updates only the research/forecast
+sections, and verifies 15 PNGs plus 3 CSVs on each original site. The normal
+daily builder copies those same monthly and quarterly files so a later daily
+publish cannot replace the new section with the old format.

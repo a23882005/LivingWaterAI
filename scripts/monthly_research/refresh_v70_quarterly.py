@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 import json
 import re
+import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -16,6 +17,7 @@ from scripts.build_daily_v703_site import (
 )
 
 from scripts.monthly_research import v70_quarterly_research_score as score_method
+from scripts.monthly_research import v70_month_end as month_end
 
 OBS = "季度觀察交易日"
 TARGET = "三個月目標日"
@@ -444,6 +446,8 @@ def main():
     p.add_argument("--bank-candidates", type=Path)
     p.add_argument("--bank-source-config", type=Path, default=Path("config/v70_quarterly_bank_sources.json"))
     p.add_argument("--as-of", type=date.fromisoformat)
+    p.add_argument("--daily-archive", type=Path, default=Path("data/macro_safety_daily.csv"))
+    p.add_argument("--original-forecasts", type=Path, default=Path("data/wallstreet5_forecasts.json"))
     p.add_argument("--assets", type=Path, default=QUARTERLY_RESEARCH_DIR)
     args = p.parse_args()
     cal = xc.get_calendar("XNYS")
@@ -463,25 +467,62 @@ def main():
     specs = json.loads(args.bank_source_config.read_text(encoding="utf-8")) if bank_payload else ()
     live = merge_source_targets(live, bank_payload, json.loads(old_blob) if old_blob else None, cutoff, specs)
     blob = json.dumps(live, ensure_ascii=False, sort_keys=True, indent=2) + "\n" if live else None
-    if not (added or filled or blob != old_blob):
-        prepared = len(manifest.get("bank_forecasts", ()))
-        print(f"NO_NEW_APPROVED_INPUT | last={rows[-1][OBS]} | prepared bank quarters={prepared} | No render or publication")
-        return
+    quarter_changed = added or filled or blob != old_blob
+    event_path = args.assets / month_end.FORECAST_EVENTS
+    previous_events = []
+    if event_path.is_file():
+        archive = json.loads(event_path.read_text(encoding="utf-8"))
+        if archive["schema"] != month_end.SCHEMA:
+            raise ValueError("Unknown monthly forecast event schema")
+        previous_events = archive["events"]
+    approved = datetime.now(ZoneInfo("America/New_York")).date()
+    closed_cutoff = min(cutoff, approved.replace(day=1) - timedelta(days=1))
+    events = month_end.collect_events(
+        manifest, json.loads(args.original_forecasts.read_text(encoding="utf-8")),
+        live, previous_events, bank_forecasts_by_quarter(manifest.get("bank_forecasts", ())))
+    monthly_rows = month_end.build_rows(month_end.csv_rows(args.daily_archive), events, closed_cutoff)
+    event_blob = json.dumps({"schema": month_end.SCHEMA, "events": events},
+                            ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     with TemporaryDirectory() as tmp:
         stage = Path(tmp) / "quarterly"
         stage.mkdir()
-        write_table(stage / QUARTERLY_DATA, list(rows[0]), new)
-        write_table(stage / QUARTERLY_CONSENSUS, fields, new)
-        charts(new, stage, monthly=live)
+        if quarter_changed:
+            write_table(stage / QUARTERLY_DATA, list(rows[0]), new)
+            write_table(stage / QUARTERLY_CONSENSUS, fields, new)
+            charts(new, stage, monthly=live)
+        else:
+            for name in (*RESEARCH_CHARTS.values(), QUARTERLY_DATA, QUARTERLY_CONSENSUS):
+                shutil.copyfile(args.assets / name, stage / name)
         if blob:
             (stage / LIVE_QUARTERLY).write_text(blob, encoding="utf-8")
+        (stage / month_end.FORECAST_EVENTS).write_text(event_blob, encoding="utf-8")
+        if monthly_rows:
+            month_end.write_csv(stage / month_end.MONTHLY_CSV, monthly_rows)
+            old_month = args.assets / month_end.MONTHLY_CSV
+            same_month = (old_month.is_file()
+                          and old_month.read_bytes() == (stage / month_end.MONTHLY_CSV).read_bytes()
+                          and all((args.assets / name).is_file() for name in month_end.MONTHLY_PNGS))
+            if same_month:
+                for name in month_end.MONTHLY_PNGS:
+                    shutil.copyfile(args.assets / name, stage / name)
+            else:
+                month_end.charts(monthly_rows, stage)
         copy_research_charts(Path(tmp) / "checked", stage)
         _quarterly_chart_markup('<section id="v703-research-charts"></section>', stage)
+        changed = 0
         for item in stage.iterdir():
-            (args.assets / item.name).write_bytes(item.read_bytes())
+            dest = args.assets / item.name
+            payload = item.read_bytes()
+            if not dest.is_file() or dest.read_bytes() != payload:
+                dest.write_bytes(payload)
+                changed += 1
         if not blob and old_blob:
             live_path.unlink()
-    print(f"UPDATED | latest={new[-1][OBS]} | rows added={added} | new realized returns={filled} | PNG=13")
+            changed += 1
+    print(f"{'UPDATED' if changed else 'UNCHANGED'} | quarter={new[-1][OBS]} | "
+          f"new quarter rows={added} | new realized returns={filled} | "
+          f"closed month rows={len(monthly_rows)} | changed assets={changed}")
+
 
 if __name__ == "__main__":
     main()

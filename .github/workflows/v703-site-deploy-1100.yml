@@ -37,6 +37,7 @@ on:
       - 'scripts/refresh_v703_predeploy.py'
       - 'scripts/capture_v703_daily_snapshot.py'
       - 'scripts/monthly_research/macro_safety_monthly.py'
+      - 'scripts/monthly_research/v70_month_end.py'
       - 'scripts/monthly_research/build_bank_macro_monthly.py'
       - 'experiments/macro-safety-monthly-research/bank_forecast_register_research.csv'
       - 'experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020/**'
@@ -461,8 +462,12 @@ jobs:
         run: |
           set -euo pipefail
           cp -r build/engineering/v70-research-charts build/engineering-cap/
-          test "$(find build/engineering-cap/v70-research-charts -maxdepth 1 -name '*.png' | wc -l)" -eq 13
-          test "$(find build/engineering-cap/v70-research-charts -maxdepth 1 -name '*.csv' | wc -l)" -eq 2
+          charts=build/engineering-cap/v70-research-charts
+          png=13
+          csv=2
+          if [ -f "$charts/v70_month_end.csv" ]; then png=15; csv=3; fi
+          test "$(find "$charts" -maxdepth 1 -name '*.png' | wc -l)" -eq "$png"
+          test "$(find "$charts" -maxdepth 1 -name '*.csv' | wc -l)" -eq "$csv"
       - name: Upload verified engineering files to the protected directory
         uses: appleboy/scp-action@v1
         with:
@@ -674,7 +679,9 @@ jobs:
                       check = browser.new_page(viewport={'width': 390, 'height': 844})
                       check.goto(base+'/?v='+stamp, wait_until='domcontentloaded')
                       charts = check.locator('#v703-research-charts img')
-                      assert charts.count() == 13
+                      expected_charts=len(list(Path("build/site/v70-research-charts").glob("*.png")))
+                      assert expected_charts in (13, 15)
+                      assert charts.count() == expected_charts
                       charts.evaluate_all("""async nodes => {
                           await Promise.all(nodes.map(async img => {
                               img.loading='eager';
@@ -704,13 +711,19 @@ jobs:
                   assert live["verification"]["requiredScoringIndicatorsValidated"]==(22 if mode=="FORMAL" else 21)
                   assert len(live["indicators"])==28
                   chart_names=('macro_raw.png','macro_diff.png','goldman_raw.png','goldman_diff.png','bofa_raw.png','bofa_diff.png','morgan_stanley_raw.png','morgan_stanley_diff.png','ubs_raw.png','ubs_diff.png','jpm_raw.png','jpm_diff.png','overview.png')
+                  asset_dir=Path('build/site/v70-research-charts')
+                  if (asset_dir/'v70_month_end.csv').is_file():
+                      chart_names += ('macro_monthly.png','five_banks_month_end.png')
                   for name in chart_names:
                       page_asset='v70-research-charts/'+name
                       assert page_asset in page, 'chart image missing from homepage: '+name
                       with urllib.request.urlopen(base+'/'+page_asset+'?v='+stamp,timeout=20) as response:
                           assert response.status==200
                           assert response.read() == (Path('build/site')/page_asset).read_bytes(), 'different chart PNG: '+name
-                  for name in ('十二圖與共識統計_逐季資料.csv','季度偏多偏空共識統計.csv'):
+                  csv_names = ('十二圖與共識統計_逐季資料.csv','季度偏多偏空共識統計.csv')
+                  if (asset_dir/'v70_month_end.csv').is_file():
+                      csv_names += ('v70_month_end.csv',)
+                  for name in csv_names:
                       with urllib.request.urlopen(base+'/v70-research-charts/'+urllib.parse.quote(name)+'?v='+stamp,timeout=20) as response:
                           assert response.status==200
                           assert response.read() == (Path('build/site/v70-research-charts')/name).read_bytes(), 'different quarterly CSV: '+name
@@ -840,7 +853,7 @@ jobs:
         env:
           REQUESTED_TREE: ${{ inputs.quarterly_asset_tree }}
         run: |
-          printf 'V70 quarterly release %s: education and protected engineering HTML plus 13 PNG and 2 CSV on each site verified.\n' "$REQUESTED_TREE" >> "$GITHUB_STEP_SUMMARY"
+          printf 'V70 quarterly release %s: education and protected engineering HTML plus all quarterly and monthly research assets on each site verified.\n' "$REQUESTED_TREE" >> "$GITHUB_STEP_SUMMARY"
       - name: Install Chromium for verified V70 score capture
         if: inputs.quarterly_asset_tree == ''
         run: |

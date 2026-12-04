@@ -1,5 +1,6 @@
 """Exercise chart zoom on the exact staged HTML at a touch-screen viewport."""
 import argparse
+import os
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from playwright.sync_api import sync_playwright
@@ -7,7 +8,7 @@ from playwright.sync_api import sync_playwright
 
 def exercise(root):
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(executable_path=os.environ.get("V70_VERIFY_CHROMIUM_PATH"))
         for version in ("education", "engineering"):
             page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True,
                                     has_touch=True, device_scale_factor=2)
@@ -22,16 +23,25 @@ def exercise(root):
                     filename = Path(unquote(u.path)).name
                     image = root / "shared" / "v70-research-charts" / filename
                     if image.is_file():
-                        return route.fulfill(path=image, content_type="image/png")
+                        return route.fulfill(path=image, content_type="text/csv" if image.suffix == ".csv" else "image/png")
                 return route.abort()
             page.route("**/*", serve)
             page.goto(f"https://charts.invalid/{version}/index.html", wait_until="domcontentloaded")
             links = page.locator("#v703-research-charts .v70-zoom-chart")
-            assert links.count() == 13
-            assert page.locator("#v703-research-charts figure img").count() == 13
+            assert page.locator("#v70-month-end-comparison").count() == 1
+            assert links.count() == 15
+            assert page.locator("#v703-research-charts figure img").count() == 15
+            monthly_download = page.locator('#v70-month-end-comparison a[download]')
+            assert monthly_download.count() == 1
+            # Links route through the page transport; fetch confirms the staged monthly CSV.
+            assert page.evaluate("""async () => {
+                const link = document.querySelector('#v70-month-end-comparison a[download]');
+                const response = await fetch(link.href);
+                return response.ok && (await response.text()).includes('month_end,macro_observation_date');
+            }""")
             box = page.locator("#v70-chart-zoom")
             assert not box.is_visible()
-            for ix in range(13):
+            for ix in range(15):
                 link = links.nth(ix)
                 link.tap()
                 box.wait_for(state="visible")
@@ -55,7 +65,7 @@ def exercise(root):
                     assert img.evaluate("img => img.clientWidth") > width
                 box.locator("#v70-zoom-close").tap()
                 box.wait_for(state="hidden")
-            print(f"{version}: 13/13 tap, original link and close; zoom controls and simulated pinch verified")
+            print(f"{version}: 15/15 tap, original link and close; zoom controls and simulated pinch verified")
             page.close()
         browser.close()
 

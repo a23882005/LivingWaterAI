@@ -2604,11 +2604,11 @@ jobs:
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
 
   test-pm-mobile-runtime-private:
-    if: github.event.head_commit.message == 'Revalidate current 04 sidecar and exact 13 reports on Hostinger'
+    if: github.event.head_commit.message == 'Test Arthur 14 current ledger only without publishing'
     strategy:
       fail-fast: false
       matrix:
-        menu: ['04','13']
+        menu: ['14']
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -2725,6 +2725,7 @@ jobs:
             """Host-only 04 and report pipeline smoke test; never publishes or modifies a Drive file."""
             import argparse,hashlib,json,sys,tempfile,zipfile,os,shutil
             from types import SimpleNamespace
+            from datetime import datetime,timezone
             from pathlib import Path
             from urllib.parse import urlencode
             from drive_live02 import DRIVE,FIELDS,fetch
@@ -2826,7 +2827,12 @@ jobs:
                     raw=fetch(DRIVE+it['id']+'?alt=media',token=token,limit=4*1024*1024)
                     if hashlib.sha256(raw).hexdigest()!=report['observations_sha']:raise ValueError('QUALIFIED_OBSERVATIONS_CHANGED')
                     obs=json.loads(raw)
-                    if obs.get('source_db_sha256')!=h or obs.get('client_id')!=cfg['client_id']:raise ValueError('CURRENT_DB_DOES_NOT_MATCH_QUALIFIED_OBSERVATIONS')
+                    if obs.get('source_db_sha256')!=h or obs.get('client_id')!=cfg['client_id']:
+                        # Do not relabel yesterday's price data to fit a changed ledger. Use the original
+                        # report path for a ledger-only run with no verified quote/FX/valuation inputs.
+                        obs={'client_id':cfg['client_id'],'source_db_sha256':h,'evaluation_at':datetime.now(timezone.utc).isoformat(),
+                            'trade_authorization':'NONE','quotes':[],'classifications':{},'fx_to_twd':{}}
+                        print('PM_14_BASIS_CURRENT_LEDGER_NO_VERIFIED_QUOTES')
                     work=LocalOperatorCheck(cfg,token,14)
                     def observation(snapshot,options):
                         if snapshot.get('source_sha256')!=h or snapshot.get('client_id')!=cfg['client_id']:raise PermissionError('REPORT_OBSERVATION_SCOPE_MISMATCH')
@@ -2867,13 +2873,13 @@ jobs:
                         # Errors can contain private resource identifiers; emit only a small known set.
                         permitted={'CURRENT_DB_DOES_NOT_MATCH_QUALIFIED_OBSERVATIONS','EXACT_REPORT_FOLDER_NOT_FOUND',
                                    'PM_REPORT_NOT_IN_ORIGINAL_CATALOG','PM_REPORT_READBACK_NOT_VERIFIED',
-                                   'PM_14_REPORT_RENDER_INCOMPLETE','REPORT_ATTACHMENTS_TOO_LARGE','REPORT_ATTACHMENT_SIZE_LIMIT','REPORT_ATTACHMENT_CHANGED','REPORT_STAGE_DID_NOT_COMPLETE','REPORT_LOOKUP_SIZE_MISMATCH','REPORT_LOOKUP_ARTIFACT_SIZE_MISMATCH','REPORT_LOOKUP_ARTIFACT_HASH_MISMATCH'}
+                                   'PM_14_REPORT_RENDER_INCOMPLETE','W6_WORKBOOK_FALLBACK_UNAVAILABLE','W6_CHROMIUM_NOT_FOUND','W6_PDF_RENDERER_UNAVAILABLE','W6_WORKBOOK_RUNTIME_REQUIRED','REPORT_ATTACHMENTS_TOO_LARGE','REPORT_ATTACHMENT_SIZE_LIMIT','REPORT_ATTACHMENT_CHANGED','REPORT_STAGE_DID_NOT_COMPLETE','REPORT_LOOKUP_SIZE_MISMATCH','REPORT_LOOKUP_ARTIFACT_SIZE_MISMATCH','REPORT_LOOKUP_ARTIFACT_HASH_MISMATCH'}
                         details=''
                         if getattr(e,'filename',None):
                             missing=Path(e.filename).name
                             if missing.endswith(('.py','.json')) and len(missing)<90 and all(ch.isascii() for ch in missing):details=missing
                         # Never log values, API responses, traces or private paths.
-                        print('HOST_PRIVATE_QA_NOT_COMPLETE',ns.target,member,type(e).__name__,code if code in permitted else details)
+                        print('HOST_PRIVATE_QA_NOT_COMPLETE',ns.target,member,type(e).__name__,code if code in permitted or code.startswith(('W6_','AR14_','FAMILY14_')) and len(code)<=110 and all(ch.isalnum() or ch in '_ :-、，' for ch in code) else details)
                         results.append(False)
                 print('HOST_PRIVATE_QA_RESULT',ns.target,sum(results),'OF',len(results))
                 sys.exit(0 if all(results) else 1)

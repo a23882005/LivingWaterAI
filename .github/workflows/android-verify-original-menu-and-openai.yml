@@ -1,0 +1,499 @@
+name: Verify original Menu 04 and the existing OpenAI text path
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-verify-original-menu-and-openai.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check same-page OpenAI text with no financial data
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            cat > "$tmp/index.html" <<'LW_MENU_INDEX'
+            <!doctype html>
+            <html lang="zh-Hant">
+            <head>
+            <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+            <meta name="theme-color" content="#432b40"><meta name="robots" content="noindex,nofollow">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+            <title>活水 AI｜家人花園</title>
+            <style>
+            :root{color-scheme:light;--bg:#fff9f3;--fg:#3f293a;--sub:#76576a;--paper:#fffdfa;--line:#ecdce1;--pink:#f6e6ed;--plum:#513046;--gold:#ad7761}
+            *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% 0,#f5e1ec 0,transparent 40%),var(--bg);color:var(--fg);font:16px/1.52 system-ui,sans-serif}main{max-width:43rem;margin:0 auto;padding:18px 14px max(18px,env(safe-area-inset-bottom))}
+            header{display:flex;gap:13px;align-items:center;padding:7px 4px 15px}.family-logo{width:52px;height:52px;display:block;object-fit:contain;border-radius:12px;flex:none;background:#000}h1{font-size:24px;margin:0;letter-spacing:.05em}.tagline,small{color:var(--sub);font-size:13px}.panel{background:var(--paper);border:1px solid var(--line);border-radius:23px;box-shadow:0 8px 25px #66485e11;padding:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 15px}button,input,textarea,select{font:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:13px;background:#fff9f8;color:var(--plum);padding:8px 13px;min-height:41px}button[aria-pressed=true]{border-color:#a5758e;background:var(--pink);font-weight:650}.primary{background:var(--plum);color:#fff;border-color:var(--plum)}button:disabled{opacity:.56;cursor:default}label{display:block;font-weight:600;font-size:14px}input,textarea,select{width:100%;border:1px solid var(--line);border-radius:13px;padding:9px 12px;color:var(--fg);background:white}#pin{max-width:13em;letter-spacing:.3em;margin-top:5px}.loginrow{display:flex;gap:9px;align-items:end}.loginrow label{flex:1}.status{min-height:1.5em;color:var(--sub);font-size:14px;margin:8px 0 0}.toolbar{display:flex;justify-content:space-between;gap:7px;align-items:center}.toolbar>div{display:flex;gap:6px}#threads{margin:9px 0}#log{display:flex;flex-direction:column;gap:10px;min-height:170px;max-height:55dvh;overflow:auto;padding:8px 2px;margin:8px 0}.bubble{margin:0;max-width:92%;border-radius:17px;background:#f7efea;padding:9px 12px;white-space:pre-wrap;overflow-wrap:anywhere}.mine{align-self:end;background:#f6e5ed}.who{display:block;color:var(--sub);font-size:12px;font-weight:650;margin-bottom:3px}.composer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end}textarea{resize:vertical;min-height:53px;max-height:160px}.tip{padding:11px 6px 0;color:var(--sub);font-size:13px}[hidden]{display:none!important}
+            
+            #menu h2,#detail h2{margin:0;font-size:21px}.menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}.menu-grid button{display:flex;align-items:center;text-align:left;gap:8px;padding:9px;min-height:48px}.num{flex:none;font-size:12px;font-weight:750;background:var(--pink);border-radius:8px;padding:4px 5px}.menu-grid .label{font-size:14px;line-height:1.32}.menu-grid button:last-child{grid-column:1/-1}.menu-foot{display:flex;justify-content:space-between;gap:10px;align-items:center}.menu-note{color:var(--sub);font-size:13px}.go{color:var(--plum);font-weight:650}
+            .detail-head{display:flex;align-items:start;justify-content:space-between;gap:10px}.detail-head button{white-space:nowrap;flex:none}.detail-head h2{min-width:0}.chat-card{margin-top:15px}.chat-card h3{margin:0;font-size:16px}.chat-caption{margin:4px 0;color:var(--sub);font-size:13px}#detailChat #log:empty{min-height:0;margin:2px 0;padding:0}#detailChat #log{min-height:0}.toolbar #new{white-space:nowrap}
+            #researchForm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}.newslist{padding-left:1.35em;margin:10px 0}.newslist li{margin-bottom:11px}.newslist a{color:var(--plum);overflow-wrap:anywhere}.newslist small{display:block}
+            .guide{margin-top:14px}.guide h2{margin:0 0 8px;font-size:18px}.guide pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:var(--sub);line-height:1.65}
+            </style>
+            </head>
+            <body><main>
+            <header><img class="family-logo" src="./family-garden-logo.png" width="52" height="52" alt="" aria-hidden="true"><div><h1>活水 AI 家人花園</h1><div class="tagline">家人版操作選單</div></div></header>
+            <section class="panel" id="login"><form id="signin">
+            <label>選擇戶別</label><div class="grid" id="households" role="group" aria-label="選擇戶別"><button type="button" aria-pressed="false">Arthur</button><button type="button" aria-pressed="false">Joseph</button><button type="button" aria-pressed="false">MOU</button><button type="button" aria-pressed="false">Lilian</button></div>
+            <div class="loginrow"><label>四位數密碼<input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" required></label><button class="primary" id="enter">進入</button></div>
+            <p class="status" id="loginStatus" role="status"></p>
+            </form></section>
+            <section class="panel" id="menu" hidden>
+            <div class="toolbar"><h2>操作選單</h2><strong id="menuMember"></strong></div>
+            <div class="menu-grid" id="menuGrid"></div>
+            <div class="menu-foot"><small>直接點選項目</small><button type="button" id="openChat">OpenAI 對話</button></div>
+            </section>
+            <section class="panel guide" id="originalHelp" aria-labelledby="help-title"><h2 id="help-title">操作小幫手</h2><pre>📖 活水 AI｜新手使用指南
+            
+            歡迎使用 🌿 活水 AI！❤️
+            
+            無論您剛開始投資，或已經持有股票、債券或 ETF，都能依照自己的需要使用這份指南。
+            
+            🌱 第一步｜建立您的投資組合
+            
+            01｜已有持倉登記
+            這裡的「建倉」是把您目前持有的資產記下來。第一次使用時，請提供持倉、現金、投資需求和投資風格。已有持倉紀錄，直接選 02 核對，只補有變動的資料。
+            
+            02｜查看我的資料與持倉
+            查看最近一次保存的股票、債券、ETF、現金和資料日期。若有變動，直接說明哪一項要更新。
+            
+            03｜檢視與調整目標配置
+            首次建立全帳戶目標，確認後存檔。
+            
+            📈 第二步｜掌握各標的物的投入速度
+            
+            04｜評估現在各標的物投入速度
+            想知道自己持有的各個標的，目前適合怎麼安排投入，就選 04。系統會綜合您的持倉、目標配置、總體經濟、重大新聞、市場價格和技術指標，評估各標的的投入節奏。市場或持倉有變化時，可再用 04 檢視。系統提供建議，由您決定是否採用。
+            
+            💰 第三步｜尋找投資機會與安排新增資金
+            
+            05｜尋找新標的物
+            研究、比較您有興趣的股票、債券或 ETF。想檢查已確認的目標可用 12，直接調整長期目標可用 03。
+            
+            06｜安排新增投資資金
+            有薪資、存款或其他新增資金想投入時，告訴系統這次可用的金額，查看如何安排。
+            
+            🌍 第四步｜隨時掌握市場變化
+            
+            07｜查看目前總體經濟情況
+            點開 V70 工程版，查看目前的總體經濟情況，包括全球經濟、利率和通膨。想進一步了解自己的標的怎麼安排投入，再選 04。
+            
+            08｜查看今日重大財經新聞
+            查看當日臺灣與國際重大財經新聞，每則附上日期和來源。
+            
+            09｜查看我的投資標的相關新聞
+            查看與自己持有的股票、債券或 ETF 有關的重要消息。
+            
+            🌿 第五步｜更新個人生活與交易資料
+            
+            10｜更新生活狀況與投資需求
+            開始工作、收入改變、準備退休，或有新的用錢需求時，更新資料，重新檢視投資安排。
+            
+            11｜更新持倉或記錄已成交交易
+            文字和截圖都能用。ChatGPT 先辨識是目前持倉或已成交明細，再交給 11 更新持倉或記錄交易。
+            
+            📸 小提醒｜提供截圖也很方便！
+            可提供目前持倉或已成交明細的文字或截圖。選單 11 依內容分流。入金與出金資料依原核准用途處理。若截圖只顯示部分標的，其餘既有持倉會保留。
+            
+            12｜🍎 持倉健檢（預設唯讀）
+            一般進入 12 會唯讀顯示本人有效的正式目標及可取得的現況。完整健檢、保存或採用依本戶核准開放範圍執行。本人明確選擇保存時才記錄健檢。採用完整建議時由本人在 12 確認，沿正式目標表新增一版，並核對讀回。
+            
+            📚 第六步｜查閱與產生配置報告
+            
+            14｜產生我的最新配置報告
+            選 14 時先依 本戶原核准開放狀態處理。尚未開放時，直接告知目前狀態。正式開放後，核對本人持倉、現金、投資需求和目標配置，再產製報告，保存並讀回後交付。
+            
+            13｜查看上次我的配置報告
+            想重看已保存的報告，選 13。系統核對原檔與附件，並說明這份是來源審閱或完成清單所列的其他報告範圍。
+            
+            👋 登出
+            
+            15｜登出
+            選 15 即登出。
+            
+            ❤️ 活水 AI 陪伴您做好每一步投資規劃
+            
+            第一次使用，依序用 01 登記已有持倉、02 核對資料、03 首次設定目標、04 評估投入速度。檢查已有目標與目前持倉可用 12，直接調整長期目標用 03。已有持倉紀錄，日常可直接用 04 看投入節奏，用 07、08、09 看市場與新聞。
+            
+            有新增資金用 06，完成交易用 11，生活需求改變用 10。想查看已保存的報告用 13。新報告依 14 的核准開放狀態辦理。
+            
+            🌿 讓每一筆資金的運用更有方向！❤️</pre></section>
+            <p id="logoutStatus" role="status"></p><section id="detail" hidden>
+            <div class="panel">
+            <div class="detail-head"><h2 id="detailTitle"></h2><button type="button" id="detailBack">回選單</button></div>
+            <p id="detailText" role="status"></p>
+            <a id="macro" class="go" href="https://www.happihelp.com/v70-engineering/index.html" hidden>開啟總經工程版</a>
+            <form id="researchForm" hidden><label>標的代碼或研究主題<input id="researchText" maxlength="120" placeholder="例：0050 或半導體" required></label><button id="researchGo" class="primary">查詢</button></form>
+            <button type="button" id="refreshNews" hidden>重新取得新聞</button>
+            <form id="holdingForm" hidden><label>持有代碼（可留空）<input id="holdingTicker" maxlength="16" placeholder="不指定時查本人前三檔"></label><button class="primary">查持倉新聞</button></form><button type="button" id="createReport" hidden>產生並保存新報告</button><div id="formalResults" hidden></div><p id="publicStatus" class="status" role="status" hidden></p>
+            <ol id="publicResults" class="newslist" hidden></ol>
+            </div><div id="detailChat"></div>
+            </section>
+            <section id="general" hidden>
+            <button type="button" id="back">回選單</button>
+            <div id="generalChat"></div>
+            </section>
+            <section class="panel chat-card" id="chat" hidden>
+            <div class="toolbar"><h3 id="chatTitle">OpenAI 對話</h3><div><button id="new" type="button">＋ 新對話</button></div></div>
+            <p class="chat-caption" id="chatCaption"></p>
+            <select id="threads" aria-label="切換對話" hidden></select>
+            <div id="log" role="log" aria-live="polite"></div>
+            <form class="composer" id="compose"><textarea id="question" aria-label="輸入問題" maxlength="1000" required placeholder="想問什麼？" rows="2"></textarea><button id="send" class="primary">送出</button></form>
+            <p class="status" id="chatStatus" role="status"></p>
+            </section>
+            </main>
+            <script>
+            'use strict';
+            const get=id=>document.getElementById(id), tabs=[...get('households').querySelectorAll('button')];
+            let selected='',session=null,convos=[],active=0,id=0,currentMenu=0,publicSeq=0,activePublic=null;
+            const errors={PIN_INVALID:'四位數密碼不符。',PIN_REQUIRED:'請輸入四位數密碼。',ASK_LIMIT:'目前使用較頻繁，稍後再試。',OPENAI_INCOMPLETE:'OpenAI 沒有回傳完整文字，請把問題縮短後再試。',OPENAI_REQUEST_FAILED:'OpenAI 暫時無法回覆。你仍可返回選單。',OPENAI_QUOTA:'OpenAI API 額度不足。你仍可返回選單。',OPENAI_BUSY:'OpenAI 目前忙碌，請稍後再試。',OPENAI_CREDENTIAL:'OpenAI 連線設定失效。你仍可返回選單。',PUBLIC_SOURCE_OR_INPUT_INVALID:'查詢內容或新聞來源格式不合，請換個關鍵字再試。',PUBLIC_SOURCE_UNAVAILABLE:'目前無法取得新聞，請稍後重試。'};
+            async function api(body){
+             const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),46000);
+             try{
+              const res=await fetch('../pin-ask.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'omit',signal:abort.signal});
+              const data=await res.json();
+              if(!res.ok)throw new Error(errors[data.error]||'這次沒連上，請稍後再試。');
+              return data;
+             }catch(e){throw new Error(e.name==='AbortError'?'回覆等太久，請稍後再試。':(Object.values(errors).includes(e.message)?e.message:'這次沒連上，請稍後再試。'))}
+             finally{clearTimeout(timer)}
+            }
+            tabs.forEach(btn=>btn.onclick=()=>{selected=btn.textContent;tabs.forEach(x=>x.setAttribute('aria-pressed',String(x===btn)));get('pin').focus()});
+            get('pin').oninput=()=>{get('pin').value=get('pin').value.replace(/[^0-9]/g,'').slice(0,4)};
+            get('signin').onsubmit=async e=>{
+             e.preventDefault();const member=selected,pin=get('pin').value;
+             if(!member||!/^[0-9]{4}$/.test(pin)){get('loginStatus').textContent='請先選戶別，再輸入四位數密碼。';return}
+             get('enter').disabled=true;get('loginStatus').textContent='正在登入…';
+             try{
+              const r=await authenticatedRequest('auth',{member,pin,op:'signin'});if(r.signed_in!==true||r.member!==member)throw new Error('登入未完成。');
+              session={member,pin};get('pin').value='';convos=[];get('menuMember').textContent=member;show('menu');
+             }catch(e){get('loginStatus').textContent=e.message}
+             finally{get('enter').disabled=false}
+            };
+            const menuItems=['已有持倉登記','查看我的資料與持倉','檢視與調整目標配置','評估各標的投入速度','尋找新標的物','安排新增投資資金','查看目前總體經濟情況','查看重大財經新聞','查看持倉相關新聞','更新生活狀況與投資需求','更新持倉或記錄已成交','持倉健檢','查閱舊配置報告','產生最新配置報告','登出／切換戶別'];
+            const privateItems=new Set([1,2,3,4,6,9,10,11,12,13,14]);
+            function show(view){
+             if(view!=='detail')++publicSeq;
+             const chatShown=view==='detail'||view==='general';
+             if(chatShown)get(view==='detail'?'detailChat':'generalChat').append(get('chat'));
+             get('chat').hidden=!chatShown;
+             ['login','menu','detail','general'].forEach(x=>{get(x).hidden=x!==view});
+             get('originalHelp').hidden=!['login','menu'].includes(view);
+             window.scrollTo(0,0);
+            }
+            function signout(){
+             session=null;reportAttempt=null;convos=[];active=0;id=0;currentMenu=0;get('log').replaceChildren();get('threads').replaceChildren();get('question').value='';get('researchText').value='';get('publicResults').replaceChildren();get('chatStatus').textContent='';get('loginStatus').textContent='';show('login');
+            }
+            function selectMenu(n){
+             if(!session)return;
+             if(n===15){
+              const original=session;get('logoutStatus').textContent='正在登出…';
+              authenticatedRequest('menu',{menu:'15'}).then(r=>{
+               if(r.signed_out===true&&session===original){get('logoutStatus').textContent='';signout()}
+              }).catch(e=>{if(session===original)get('logoutStatus').textContent=e.message});return;
+             }
+             get('detailTitle').textContent=String(n).padStart(2,'0')+' '+menuItems[n-1];
+             get('macro').hidden=n!==7;get('createReport').hidden=n!==14;get('createReport').disabled=false;get('holdingForm').hidden=n!==9;get('holdingTicker').value='';get('formalResults').replaceChildren();get('formalResults').hidden=true;
+             get('researchForm').hidden=n!==5;get('researchGo').disabled=false;get('refreshNews').hidden=n!==8;get('refreshNews').disabled=false;
+             activePublic=null;get('publicStatus').hidden=true;get('publicResults').hidden=true;get('publicResults').replaceChildren();++publicSeq;
+             get('detailText').textContent=n===14?'用本戶正式資料套用原報表母版。保存成功後，在 13 可查。':n===5?'輸入代碼或主題，查近期公開消息。不讀本戶帳本。':n===8?'查看最近三天可核對來源和日期的公開財經新聞。':n===7?'直接開啟總經工程版，不讀取本戶帳本。':formalMenus.has(n)?'使用本戶正式資料。':privateItems.has(n)?'此功能尚未接上正式程式和本戶資料。不會用 OpenAI 猜測或代替正式結果。':'此功能尚未接上正式資料來源。一般 OpenAI 對話不會代替正式結果。';
+             openScope(n);if(n===8)loadPublic(8,{});if(formalMenus.has(n))loadFormal(n);
+             if(n===14&&reportAttempt?.session===session&&reportAttempt.job)askReportJob(false);
+            }
+            async function loadPublic(menu,criteria){
+             const s=session,seq=++publicSeq;activePublic=null;
+             const status=get('publicStatus'),result=get('publicResults'),button=get(menu===5?'researchGo':'refreshNews');
+             status.hidden=false;status.textContent='正在取得公開消息…';result.hidden=true;result.replaceChildren();button.disabled=true;
+             try{
+              const r=await api({op:'public_menu',member:s.member,pin:s.pin,menu:String(menu).padStart(2,'0'),criteria});
+              if(session!==s||seq!==publicSeq)return;
+              const data=r.result;
+              if(typeof r.receipt==='string')activePublic={menu,receipt:r.receipt};
+              const items=menu===8?data.headlines:[...(data.theme_news??[]),...(data.candidate_instruments??[]).flatMap(x=>x.recent_news??[])];
+              const df=new Intl.DateTimeFormat('zh-TW',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Taipei'});
+              const seen=new Set();
+              for(const item of items){
+               const url=new URL(item.url);if(url.protocol!=='https:'||seen.has(url.href))continue;
+               const date=new Date(item.published_at_utc);if(!Number.isFinite(date.valueOf()))continue;
+               seen.add(url.href);
+               const li=document.createElement('li'),a=document.createElement('a'),small=document.createElement('small');
+               a.href=url.href;a.textContent=item.title;a.rel='noopener noreferrer';
+               small.textContent=item.source+' · '+df.format(date);
+               li.append(a,small);result.append(li);
+              }
+              result.hidden=seen.size===0;
+              status.textContent=seen.size?'找到 '+seen.size+' 則公開消息。':'最近三天沒有找到符合條件的消息。';
+             }catch(e){if(session===s&&seq===publicSeq)status.textContent=e.message}
+             finally{if(session===s&&seq===publicSeq)button.disabled=false}
+            }
+            get('researchForm').onsubmit=e=>{
+             e.preventDefault();const raw=get('researchText').value.trim();if(!raw||!session)return;
+             const up=raw.toUpperCase();
+             const ticker=/^(?:[A-Z][A-Z0-9.^_-]{0,14}|[0-9]{4,6}[A-Z]?(?:\.TWO?)?)$/.test(up);
+             loadPublic(5,ticker?{tickers:[up]}:{theme:raw});
+            };
+            get('refreshNews').onclick=()=>loadPublic(8,{});
+            menuItems.forEach((label,i)=>{
+             const button=document.createElement('button');button.type='button';
+             const num=document.createElement('span');num.className='num';num.textContent=String(i+1).padStart(2,'0');
+             const name=document.createElement('span');name.className='label';name.textContent=label;
+             button.append(num,name);button.onclick=()=>selectMenu(i+1);get('menuGrid').append(button);
+            });
+            get('detailBack').onclick=()=>{++publicSeq;show('menu')};
+            get('back').onclick=()=>show('menu');
+            function openScope(menu){
+             currentMenu=menu;
+             get('chatTitle').textContent=menu?'問這一項｜OpenAI':'OpenAI 對話';
+             get('chatCaption').textContent=menu?'可以接著問目前這項功能。私人帳本不會送給 OpenAI。':'一般問答。對話暫留在目前頁面。';
+             show(menu?'detail':'general');
+             const list=convos.filter(c=>c.menu===menu);
+             if(!list.length){newThread();return}
+             active=list.at(-1).id;draw();
+            }
+            get('openChat').onclick=()=>{if(session)openScope(0)};
+            function newThread(){const menu=currentMenu;const thread={id:++id,menu,title:'對話 '+(1+convos.filter(c=>c.menu===menu).length),turns:[],pending:false,draft:''};convos.push(thread);active=thread.id;draw();}
+            get('new').onclick=newThread;
+            get('threads').onchange=()=>{active=Number(get('threads').value);draw()};
+            get('question').oninput=()=>{const t=convos.find(x=>x.id===active);if(t)t.draft=get('question').value};
+            function draw(){
+             const threads=convos.filter(c=>c.menu===currentMenu);
+             get('threads').replaceChildren(...threads.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.title;return o}));get('threads').value=active;get('threads').hidden=threads.length<2;
+             const chat=threads.find(x=>x.id===active);const log=get('log');log.replaceChildren();
+             if(!chat)return;
+             if(get('question').value!==chat.draft)get('question').value=chat.draft;
+             chat.turns.forEach(m=>{const bubble=document.createElement('p');bubble.className='bubble'+(m.role==='user'?' mine':'');const who=document.createElement('span');who.className='who';who.textContent=m.role==='user'?'你':'活水 AI';bubble.append(who,document.createTextNode(m.content));log.append(bubble)});
+             log.scrollTop=log.scrollHeight;get('send').disabled=chat.pending;get('chatStatus').textContent=chat.pending?'OpenAI 回覆中…':(chat.error||'');
+            }
+            get('compose').onsubmit=async e=>{
+             e.preventDefault();const s=session,thread=convos.find(x=>x.id===active),question=get('question').value.trim();
+             if(!s||!thread||thread.pending||!question)return;
+             if(/^(?:請)?(?:menu(?:\s*給我)?|(?:給我|顯示|打開)?(?:操作)?選單)[。！!?？]?$/i.test(question)){thread.draft='';get('question').value='';show('menu');return}
+             const history=thread.turns.slice(-6).map(m=>({role:m.role,content:[...m.content].slice(0,245).join('')}));
+             thread.pending=true;thread.error='';draw();
+             try{
+              const r=await api({member:s.member,pin:s.pin,question,history,...(thread.menu?{menu:thread.menu}:{}),...(activePublic?.menu===thread.menu?{public_receipt:activePublic.receipt}:{})});
+              if(!r.reply)throw new Error('沒有收到回覆。');
+              if(session!==s)return;
+              if(!thread.turns.length)thread.title=[...question].slice(0,22).join('');
+              thread.turns.push({role:'user',content:question},{role:'assistant',content:r.reply});
+              if(thread.draft.trim()===question)thread.draft='';
+             }catch(e){if(session===s)thread.error=e.message}
+             finally{thread.pending=false;if(session===s)draw()}
+            };
+            // Private integration build. Do not ship until every menu is ready.
+            const formalMenus=new Set([2,3,4,9,12,13]);
+            const errorLabels={DEVICE_NOT_YET_APPROVED:'此裝置尚未啟用。',PIN_INVALID:'四位數密碼不符。',DEVICE_BINDING_REQUIRED:'本戶尚未登入。',TICKER_NOT_IN_CURRENT_HOLDINGS:'這個代碼不在本戶目前持倉。',REPORT_NOT_VERIFIED:'這次查不到已驗證的報告，請重試。'};
+            async function authenticatedRequest(endpoint,body){
+             const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),36000);
+             try{
+              const response=await fetch('../formal-'+endpoint+'.php',{method:'POST',credentials:'same-origin',cache:'no-store',
+               headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:abort.signal});
+              const result=await response.json();
+              if(!response.ok)throw new Error(errorLabels[result.error]||'這次沒連上正式後端，請重試。');
+              return result;
+             }finally{clearTimeout(timer)}
+            }
+            function attachment(list, title, url, host, path){
+             try{
+              const link=new URL(url);
+              if(link.protocol!=='https:'||!host.includes(link.hostname)||!path.test(link.pathname)||typeof title!=='string')return;
+              const li=document.createElement('li'),a=document.createElement('a');
+              a.href=link.href;a.textContent=title;a.rel='noopener noreferrer';li.append(a);list.append(li);
+              return li;
+             }catch{}
+            }
+            async function loadFormal(n, criteria={}){
+             const original=session,seq=++publicSeq,status=get('publicStatus'),panel=get('formalResults');
+             const menu=String(n).padStart(2,'0');
+             status.hidden=false;status.textContent='正在讀取本戶正式資料…';panel.hidden=true;panel.replaceChildren();
+             try{
+              const r=await authenticatedRequest('menu',{menu,...(Object.keys(criteria).length?{criteria}:{})});
+              if(session!==original||publicSeq!==seq)return;
+              if(r.member!==original.member||r.menu!==menu)throw new Error('正式回件與本戶選項不符。');
+              if(n===2){
+               if(typeof r.text!=='string')throw new Error('沒有收到正式持倉。');
+               const line=document.createElement('p');line.style.whiteSpace='pre-wrap';line.textContent=r.text;panel.append(line);
+               status.textContent='已核對本戶正式帳本。';
+              }else if(n===4){
+               const result=r.result,progress=result?.delivery;
+               if(result?.status!=='R18_CLOSEOUT_VERIFIED'||result.member!==original.member||result.mode!=='HISTORICAL_NOT_LIVE'||
+                  progress?.completed!==18||progress?.total!==18||typeof result.overview!=='string')throw new Error('這次沒讀到本戶的原 04 定稿。');
+               const leaf=(tag,value)=>{const el=document.createElement(tag);el.textContent=value;return el};
+               panel.append(leaf('h3','04｜沿用 ChatGPT 原輪定稿'));
+               if(result.finalized_date)panel.append(leaf('small','定稿日期 '+result.finalized_date+'｜程式 '+result.release));
+               if(result.original_round)panel.append(leaf('p','原輪：'+result.original_round));
+               panel.append(leaf('p',result.overview));
+               for(const row of result.details??[]){
+                const section=document.createElement('section');
+                section.append(leaf('h4',row.subject+'｜'+row.round),leaf('p',row.detail));panel.append(section);
+               }
+               panel.append(leaf('p',result.unresolved_policy));
+               status.textContent='沿用原輪結果，不重新計算。';
+              }else if(n===3||n===12){
+               const result=r.result;
+               const line=document.createElement('p');line.style.whiteSpace='pre-wrap';
+               if(n===3){
+                if(result?.status!=='FAMILY03_QUESTION'||typeof result['問題']!=='string'||!Array.isArray(result['選項']))throw new Error('這次沒讀到目前題目。');
+                line.textContent=result['問題'];panel.append(line);
+                const choices=document.createElement('ol');choices.className='newslist';
+                for(const name of result['選項']){
+                 const item=document.createElement('li');item.textContent=name;choices.append(item);
+                }
+                panel.append(choices);status.textContent='已讀回正式進度。此測試路徑不保存作答。';
+               }else{
+                if(!['REVIEW_TARGET_READY','INITIAL_03_REQUIRED'].includes(result?.status)||typeof result.text!=='string')throw new Error('這次沒能核對正式健檢資料。');
+                line.textContent=result.text;panel.append(line);
+                status.textContent='已讀本戶正式健檢概況，未改動帳本。';
+               }
+              }else{
+               const list=document.createElement('ol');list.className='newslist';
+               const result=r.result||{};
+               if(n===9){
+                const fmt=new Intl.DateTimeFormat('zh-TW',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Taipei'});
+                for(const item of result.headlines??[]){
+                 const date=new Date(item.published_at_utc);
+                 if(!Number.isFinite(date.valueOf()))continue;
+                 const li=attachment(list,item.title,item.url,['news.google.com'],/^\/rss\/articles\//);
+                 if(li){
+                  const note=document.createElement('small');
+                  note.textContent=item.ticker+' · '+item.source+' · '+fmt.format(date);li.append(note);
+                 }
+                }
+                status.textContent=list.childElementCount?'已找到本戶標的的近期新聞。':'最近三天沒有符合條件的新聞。';
+               }else if(Array.isArray(result.files)){
+                for(const file of result.files)attachment(list,file.name,file.url,['drive.google.com'],/^\/file\/d\/[A-Za-z0-9_-]+\/view$/);
+                status.textContent=list.childElementCount?'已逐件核對 Drive 附件。':'沒有通過驗證的附件。';
+               }else{
+                const digest=result.catalog_sha256;
+                for(const item of result.choices??[]){
+                 if(typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest)||!Number.isSafeInteger(item.selection)||item.selection<1)continue;
+                 const li=document.createElement('li'),button=document.createElement('button');
+                 button.type='button';button.textContent=item.title;
+                 button.onclick=()=>loadFormal(13,{selection:item.selection,catalog_sha256:digest});
+                 li.append(button);list.append(li);
+                }
+                status.textContent=list.childElementCount?'選一份報告開啟附件。':'沒有已完成且可核對的報告。';
+               }
+               panel.append(list);
+              }
+              panel.hidden=false;
+             }catch(e){
+              if(session===original&&publicSeq===seq)status.textContent=e.name==='AbortError'?'讀取等太久，請重試。':e.message;
+             }
+            }
+            get('holdingForm').onsubmit=e=>{
+             e.preventDefault();if(!session||currentMenu!==9)return;
+             const ticker=get('holdingTicker').value.trim().toUpperCase();
+             loadFormal(9,ticker?{ticker}:{});
+            };
+            
+            const reportStates={QUEUED:'報告排入製作。',RUNNING:'正在產報並核對附件…',
+             DELIVERED:'六件附件都已保存並讀回。請到 13 開啟。',
+             REPORT_NOT_RENDERED:'這次未產出報表，沒有寫入 Drive。',
+             EXPIRED:'這次請求尚未開始就已逾時，可重新送出。',
+             READBACK_NEEDED:'這次尚未確認保存。請先到 13 查看，不要重複產報。'};
+            let reportAttempt=null;
+            async function askReportJob(explicit){
+             if(currentMenu!==14||!session)return;
+             const original=session;
+             let attempt=reportAttempt?.session===original?reportAttempt:null;
+             if(!attempt&&!explicit)return;
+             // A failed connection may mean the server received the click. Reuse its
+             // request or job identifier; an uncertain response never starts a second report.
+             if(!attempt||(explicit&&['DELIVERED','EXPIRED','REPORT_NOT_RENDERED'].includes(attempt.status))){
+              if(!explicit)return;
+              attempt={session:original,request:crypto.randomUUID().replaceAll('-',''),job:null,status:null};
+              reportAttempt=attempt;
+             }
+             const seq=++publicSeq;
+             const button=get('createReport'),out=get('publicStatus');
+             const current=()=>session===original&&seq===publicSeq&&currentMenu===14;
+             button.disabled=true;out.hidden=false;out.textContent=attempt.status?reportStates[attempt.status]:'正在送出產報…';
+             try{
+              for(let i=0;i<40;i++){
+               const body=attempt.job?{job:attempt.job}:{create:attempt.request};
+               const response=await authenticatedRequest('menu',{menu:'14',criteria:body});
+               if(session!==original||reportAttempt!==attempt)return;
+               if(response.member!==original.member||response.menu!=='14')throw new Error('回件與本戶不符。');
+               const result=response.result;
+               if(!result||!Object.hasOwn(reportStates,result.status)||!(/^[0-9a-f]{32}$/.test(result.job))||
+                  (attempt.job&&attempt.job!==result.job))throw new Error('這次沒有收到可核對的產報狀態。');
+               if(result.status==='DELIVERED'&&result.report?.attachments!==6)throw new Error('這次尚未核對六件正式附件。');
+               if(!current()&&attempt.job)return;
+               attempt.job=result.job;attempt.status=result.status;
+               if(!current())return;
+               out.textContent=reportStates[result.status];
+               if(!['QUEUED','RUNNING'].includes(result.status))return;
+               await new Promise(res=>setTimeout(res,3000));
+               if(!current())return;
+              }
+              if(current())out.textContent='報告仍在處理。回到 14 可看進度，也可到 13 看已保存的報告。';
+             }catch(e){if(current())out.textContent=e.name==='AbortError'?'連線逾時。再次按下會查看原請求，不會另開一份。':e.message}
+             finally{if(current())button.disabled=false}
+            }
+            get('createReport').onclick=()=>askReportJob(true);
+            </script>
+            </body></html>
+            LW_MENU_INDEX
+            "$report_python" - <<'LW_MENU_OPENAI_QA'
+            import hashlib,importlib.util,json,os,re,secrets
+            from pathlib import Path
+            from close04 import load_closeout
+            stage=Path(os.environ['LW_DEST'])
+            worker=stage.parent/'pin-ask.py'
+            settings=stage.parent/'pin-ask-settings.json'
+            scratch=Path(os.environ['PYTHONPATH'].split(':',1)[0])
+            if any(p.is_symlink() or not p.is_file() or p.stat().st_uid!=os.geteuid() for p in (worker,settings)):
+                raise SystemExit('ANDROID_EXISTING_OPENAI_ROUTE_UNAVAILABLE')
+            if settings.stat().st_mode & 0o077:raise SystemExit('ANDROID_OPENAI_SETTINGS_NOT_PRIVATE')
+            for m in ('Arthur','Joseph','MOU','Lilian'):
+                assert load_closeout(stage,m)['mode']=='HISTORICAL_NOT_LIVE'
+            code=importlib.util.spec_from_file_location('installed_ask',worker)
+            ask=importlib.util.module_from_spec(code);code.loader.exec_module(ask)
+            ask.ROOT=scratch
+            # Use only the existing server key and a throwaway credential. Never send portfolio, PIN or chat history to OpenAI.
+            cfg=json.loads(settings.read_text())
+            pin=str(secrets.randbelow(10_000)).zfill(4)
+            secret=scratch/'pin-ask-settings.json'
+            secret.write_text(json.dumps({'pin_digests':{'Arthur':hashlib.sha256(('lw-garden-v2:Arthur:'+pin).encode()).hexdigest()},'openai_api_key':cfg['openai_api_key']}))
+            secret.chmod(0o600)
+            status,response=ask.ask({'member':'Arthur','pin':pin,'menu':4,'history':[],
+                'question':'測試：只回覆這一頁的兩位數選單編號，不要寫其他字。'},'localhost-test')
+            if status!=200 or not re.fullmatch(r'0?4[。]?\s*',response.get('reply','').strip()):
+                print('ANDROID_SCOPED_OPENAI_TEXT_NOT_VERIFIED',status,flush=True)
+                raise SystemExit(1)
+            print('ANDROID_SCOPED_OPENAI_TEXT_MENU04_VERIFIED_ZERO_PRIVATE_DATA',flush=True)
+            LW_MENU_OPENAI_QA
+            test ! -e "$dest/enabled"
+            assets="$dest/formal-assets"
+            test ! -L "$assets"
+            mkdir -p "$assets"
+            test ! -d "$assets/index.html" && test ! -L "$assets/index.html"
+            mv "$tmp/index.html" "$assets/index.html"
+            echo ANDROID_EXISTING_OPENAI_AND_ORIGINAL_MENU_INDEX_STAGED_NO_PUBLIC_CHANGE

@@ -24,6 +24,10 @@ reset();c.window.v703DemoMode=true;assert.strictEqual(c.window.v703CanPublishFor
 reset();c.window.v703FeedVerified=false;assert.strictEqual(c.window.v703CanPublishFormalAllocation(),false);
 ''',dict(row=b._normalize(policy(),'m06_rate'),now=NOW.timestamp()*1000))
  def test_all_inline_script_syntax(self):
-  scripts=[c for a,c in re.findall(r'<script\b([^>]*)>(.*?)</script>',HTML.read_text(),re.S) if 'application/json' not in a and c.strip()]
+  # TradingView uses the body of its external script tag for JSON settings.
+  scripts = [
+   source for attrs, source in re.findall(r'<script\b([^>]*)>(.*?)</script>', HTML.read_text(), re.S | re.I)
+   if source.strip() and 'application/json' not in attrs and not re.search(r'\ssrc\s*=', attrs, re.I)
+  ]
   node('for(const source of p.scripts)new vm.Script(source);',dict(scripts=scripts))
 if __name__=='__main__':unittest.main()

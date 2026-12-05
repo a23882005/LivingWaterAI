@@ -11,6 +11,9 @@ from email.message import EmailMessage
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+DEPLOY_NAME = "LivingWaterAI 11h Verified V70.3 Site Deploy"
+LIVE_READBACK_STEP = "Verify Hostinger homepage and live JSON"
+
 def load_json(path):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -149,12 +152,20 @@ def make_summary(root, name):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--artifact-dir", required=True)
+    parser.add_argument("--source-jobs", type=Path)
     args = parser.parse_args()
     root = Path(args.artifact_dir)
     run_name = os.environ.get("SOURCE_RUN_NAME", "LivingWaterAI GitHub Actions")
     run_id = os.environ.get("SOURCE_RUN_ID", "unknown")
     run_url = os.environ.get("SOURCE_RUN_URL", "")
     conclusion = (os.environ.get("SOURCE_RUN_CONCLUSION") or "unknown").strip().lower()
+    event = os.environ.get("SOURCE_RUN_EVENT", "未提供")
+    if run_name == DEPLOY_NAME and event == "push" and conclusion == "skipped":
+        print(f"GMAIL_REPORT_SKIPPED run_id={run_id} reason=expected_deploy_push_skip")
+        return
+    jobs = load_json(args.source_jobs) if args.source_jobs else None
+    if not isinstance(jobs, list):
+        jobs = []
     created = os.environ.get("SOURCE_RUN_CREATED_AT", "")
     updated = os.environ.get("SOURCE_RUN_UPDATED_AT", "")
     def taipei_stamp(value):
@@ -183,12 +194,19 @@ def main():
         "action_required": "⚠️需要處理",
         "stale": "⚠️執行狀態過期",
     }.get(conclusion, "⚠️狀態待確認")
+    qa_path = next(root.rglob("QA.json"), None)
+    qa = (load_json(qa_path) or {}) if qa_path else {}
     failed = conclusion in {"failure", "timed_out"}
     if failed:
         lines.append("🚨 本次工作流程" + ("逾時。" if conclusion == "timed_out" else "失敗。"))
-        qa_files = list(root.rglob("QA.json"))
-        if qa_files:
-            qa = load_json(qa_files[0]) or {}
+        for job in jobs:
+            if job.get("conclusion") not in {"failure", "timed_out"}:
+                continue
+            failed_steps = [step["name"] for step in job.get("steps") or []
+                            if step.get("conclusion") in {"failure", "timed_out"}]
+            lines.append("失敗工作：" + job["name"])
+            lines.extend("失敗步驟：" + name for name in failed_steps)
+        if qa:
             lines.append("品質驗證：必要計分 "+str(qa.get("requiredScoringValidated","NA"))+"/22")
             lines.append("缺少欄位："+("、".join(map(str, qa.get("missing") or [])) or "無（不代表所有計分資料合格）"))
             if qa.get("failureStage") == "V70_SCORING_QUALITY_GATE":
@@ -204,30 +222,32 @@ def main():
             lines.extend(["錯誤："+str(x) for x in (qa.get("problems") or [])[:30]])
         else:
             lines.append("未取得 QA.json；請查看 GitHub Actions 執行連結及失敗步驟。")
-        if qa_files and qa.get("failureStage") == "V70_SCORING_QUALITY_GATE":
+        if qa.get("failureStage") == "V70_SCORING_QUALITY_GATE":
             lines.extend(["", "修復方向：核對未通過指標的原始資料與同期間基期；資料齊全前維持停止發布，不放寬門檻。"])
         else:
-            lines.extend(["", "修復方向：依失敗步驟排查資料來源／月資料發布日／Hostinger上傳／線上驗證。"])
+            lines.extend(["", "修復方向：查看本次執行紀錄中失敗步驟的詳細內容。"])
     elif conclusion == "success":
-        qa_files = list(root.rglob("QA.json"))
-        qa = (load_json(qa_files[0]) or {}) if qa_files else {}
-        data_only = qa.get('publication', {}).get('mode') == 'DATA_ONLY'
+        live_readback = any(
+            step.get("name") == LIVE_READBACK_STEP and step.get("conclusion") == "success"
+            for job in jobs if job.get("name") == "build-and-deploy"
+            for step in job.get("steps") or []
+        )
+        if run_name == DEPLOY_NAME:
+            lines.append("網站讀回：Hostinger 首頁與 JSON 已通過線上驗證。" if live_readback
+                         else "網站讀回：待核實，請查看本次執行紀錄。")
+        data_only = qa.get("publication", {}).get("mode") == "DATA_ONLY"
         if data_only:
-            subject_label = '資料更新成功・CPI 排除暫行計算'
-            lines.append('網站資料更新及線上讀回成功；CPI 官方缺同比基期，排除 m05 後沿群內有效值平均顯示暫行總分，非完整 22 項正式分數。')
+            subject_label = "資料更新成功・CPI 排除暫行計算" if live_readback else "CPI 暫行計算建置摘要"
+            lines.append('CPI 官方缺同比基期，排除 m05 後沿群內有效值平均顯示暫行總分，非完整 22 項正式分數。')
             lines.append('通膨群由 m13 計算，其有效權重由 6.3% 變為 12.6%；其餘群、加速器及 CAP 不變。本次未產生正式配置或正式每日分數存檔，不得把暫行結果冒充正式。')
-        if "11h Verified V70.3 Site Deploy" in run_name:
-            if not data_only:
-                lines.append("部署與網站讀回：本次 Workflow 全步驟成功，包含 Hostinger 首頁與 JSON 線上驗證。")
         lines.extend(["", "實際資料與答案：", *make_summary(root, run_name), "", *family_market_lines(), "",
                       "附件為該次 GitHub Actions 上傳的原始資料 artifact 壓縮檔；內容以本次實際執行輸出為準。"])
     else:
-        event = os.environ.get("SOURCE_RUN_EVENT", "未提供")
         branch = os.environ.get("SOURCE_RUN_HEAD_BRANCH", "未提供")
         lines.extend([f"觸發方式：{event}", f"來源分支：{branch}"])
         if conclusion == "skipped":
             lines.append("本次工作流程已略過；請由執行紀錄查看工作條件。")
-            if "11h Verified V70.3 Site Deploy" in run_name and branch not in {"main", "未提供", ""}:
+            if run_name == DEPLOY_NAME and branch not in {"main", "未提供", ""}:
                 lines.append("略過原因：網站部署僅允許 main 主分支執行，本次來源為開發分支，符合部署保護條件。")
         elif conclusion == "cancelled":
             lines.append("本次工作流程已取消；請由執行紀錄確認取消時的步驟與部署狀態。")

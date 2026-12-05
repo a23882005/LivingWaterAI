@@ -32,6 +32,14 @@ async function main(input){
  // jsdom has no visual layout. These are DOM compatibility properties only.
  Object.defineProperty(w.HTMLElement.prototype,'innerText',{
   get(){return this.textContent;},set(v){this.textContent=v;},configurable:true});
+ // The public page can measure layout, but jsdom has no rendered boxes or fonts.
+ if(!w.Range.prototype.getClientRects)w.Range.prototype.getClientRects=()=>[];
+ if(typeof w.ResizeObserver!=='function')w.ResizeObserver=class {
+  observe(){}
+  unobserve(){}
+  disconnect(){}
+ };
+ if(!w.document.fonts)Object.defineProperty(w.document,'fonts',{value:{ready:w.Promise.resolve()}});
  w.tailwind={};
  const warnings=[],reads=[];
  w.console.warn=(...args)=>warnings.push(args.map(String).join(' '));

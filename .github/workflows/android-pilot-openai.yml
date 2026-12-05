@@ -328,3 +328,43 @@ jobs:
             mv "$stage/pin-ask.py" "$private/pin-ask.py"
             mv "$stage/index.publish" "$dest/index.html"
             echo 'GARDEN_INDEX_AND_CONTEXT_WORKER_PUBLISHED'
+
+  check-family-drive-readiness:
+    if: github.event.head_commit.message == 'Check family Drive readiness without reading household data'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check whether independent family portal has Drive authorization
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 40s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            private="$(dirname "$root")/.livingwater-android-pilot"
+            test -d "$private" && test ! -L "$private"
+            python3 - "$private" <<'PY'
+            import json,sys
+            from pathlib import Path
+            p=Path(sys.argv[1])
+            for mode,names in {
+                '02_BINDINGS': ('Arthur-02.json','Joseph-02.json','MOU-02.json','Lilian-02.json'),
+                'GOOGLE_OAUTH': ('google-oauth-settings.json','google-oauth.json','family-google-oauth.json'),
+                'DRIVE_CREDENTIAL': ('drive-service-account.json','google-drive-service-account.json','family-drive-settings.json')
+            }.items():
+                n=sum((p/name).is_file() and not (p/name).is_symlink() for name in names)
+                print(f'{mode}: {n} configured files found at known locations')
+            f=p/'host-settings.json'
+            if f.is_file() and not f.is_symlink():
+                config=json.loads(f.read_text())
+                members=config.get('members',{})
+                print('OLD_PORTAL_ADAPTER_02:',sum('02' in member.get('menu_adapters',{}) for member in members.values()))
+            PY

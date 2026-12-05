@@ -195,10 +195,11 @@ jobs:
             report_python=''
             for cache in "$private"/report-deps.*; do
               test -d "$cache/pkg/openpyxl" || continue
-              maybe="$(find "$cache/python" -name python3.11 -type f -print -quit 2>/dev/null || :)"
+              maybe="$(find "$cache/python" -name python3.11 -print -quit 2>/dev/null || :)"
               if [ -n "$maybe" ] && [ -x "$maybe" ]; then report_python="$maybe"; pkgs="$cache/pkg"; break; fi
             done
-            test -n "$report_python"
+            if [ -z "$report_python" ]; then echo FORMAL_03_PYTHON311_NOT_FOUND; exit 1; fi
+            echo FORMAL_03_PYTHON311_READY
             export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$temp:$dest:$pkgs" LW_STAGE="$dest" LW_TEMP="$temp"
             export CODEX_PRIMARY_RUNTIME_PYTHON="$report_python"
             if ! command -v node >/dev/null 2>&1; then

@@ -66,7 +66,10 @@ jobs:
                     assert line.startswith(prefix)
                     print('FORMAL_SHARED_WRITE_DOC_READ',member,'FREE' if line==prefix+'FREE' else 'ALREADY_HELD',flush=True)
                 except HTTPError as e:
-                    print('FORMAL_SHARED_WRITE_DOC_READ',member,'HTTP',e.code,flush=True)
+                    raw=json.loads(e.read(8192)).get('error',{})
+                    allow={'SERVICE_DISABLED','ACCESS_TOKEN_SCOPE_INSUFFICIENT','PERMISSION_DENIED','accessNotConfigured','insufficientPermissions','forbidden'}
+                    reasons={x.get('reason') for x in raw.get('details',[])+raw.get('errors',[]) if isinstance(x,dict)}
+                    print('FORMAL_SHARED_WRITE_DOC_READ',member,'HTTP',e.code,','.join(sorted(allow & reasons)),flush=True)
                 except Exception as e:
                     print('FORMAL_SHARED_WRITE_DOC_READ',member,'NOT_VERIFIED',type(e).__name__,flush=True)
             LW_GUARD

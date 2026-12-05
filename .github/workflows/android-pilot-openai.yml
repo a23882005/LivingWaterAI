@@ -8,30 +8,64 @@ permissions:
 concurrency: android-pilot-openai-probe
 jobs:
   probe:
-    if: github.event.head_commit.message == 'Run isolated Android OpenAI probe'
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    env:
-      APP_OPENAI_KEY: ${{ secrets.LW_ANDROID_OPENAI_API_KEY }}
     steps:
-      - name: Verify one Responses reply without family data
+      - name: Verify response handling without family data
+        env:
+          RUN_LIVE: ${{ github.event.head_commit.message == 'Run isolated Android OpenAI probe' }}
+          APP_OPENAI_KEY: ${{ (github.event.head_commit.message == 'Run isolated Android OpenAI probe' && secrets.LW_ANDROID_OPENAI_API_KEY) || '' }}
         run: |
           python3 - <<'PY'
-          import json, os, re, sys, urllib.error, urllib.request
-          key = os.environ.get('APP_OPENAI_KEY', '')
-          if not re.fullmatch(r'sk-[A-Za-z0-9_-]{20,500}', key):
-              sys.exit('Test secret is missing or invalid.')
-          body = dict(model='gpt-5-mini', input='Reply with OK only.', max_output_tokens=450, store=False)
-          req = urllib.request.Request('https://api.openai.com/v1/responses', data=json.dumps(body).encode(), headers={'Content-Type':'application/json','Authorization':'Bearer '+key})
+          import io, json, os, re, sys, urllib.error, urllib.request
+
+          def verify(key, opener):
+              if not re.fullmatch(r'sk-[A-Za-z0-9_-]{20,500}', key):
+                  raise ValueError('Test secret is missing or invalid.')
+              body = dict(model='gpt-5-mini', input='Reply with OK only.', max_output_tokens=450, store=False)
+              req = urllib.request.Request('https://api.openai.com/v1/responses', data=json.dumps(body).encode(), headers={'Content-Type':'application/json','Authorization':'Bearer '+key})
+              try:
+                  with opener(req, timeout=22) as res:
+                      result = json.load(res)
+              except urllib.error.HTTPError as e:
+                  raise ValueError(f'OpenAI returned HTTP {e.code}.') from None
+              except (OSError, ValueError):
+                  raise ValueError('Unable to read the OpenAI response.') from None
+              reply = ' '.join(c['text'] for m in result.get('output',[]) if m.get('type')=='message' for c in m.get('content',[]) if c.get('type')=='output_text' and isinstance(c.get('text'), str))
+              if result.get('status') != 'completed' or not reply.strip():
+                  raise ValueError('No complete visible reply was returned.')
+              return reply
+
+          sample_key = 'sk-' + 'A' * 25
+          def stub(result):
+              def open_mock(req, timeout):
+                  assert req.full_url == 'https://api.openai.com/v1/responses'
+                  assert req.get_method() == 'POST'
+                  assert json.loads(req.data)['store'] is False
+                  return io.BytesIO(json.dumps(result).encode())
+              return open_mock
+
+          assert verify(sample_key, stub({'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':'OK'}]}]})) == 'OK'
+          for sample in ({'status':'completed','output':[]}, {'status':'incomplete','output':[{'type':'message','content':[{'type':'output_text','text':'partial'}]}]}):
+              try:
+                  verify(sample_key, stub(sample))
+              except ValueError as e:
+                  assert str(e) == 'No complete visible reply was returned.'
+              else:
+                  raise AssertionError('Invalid response was accepted.')
+          def reject(req, timeout):
+              raise urllib.error.HTTPError(req.full_url, 401, 'invalid test credential', None, None)
           try:
-              with urllib.request.urlopen(req, timeout=22) as res:
-                  result = json.load(res)
-          except urllib.error.HTTPError as e:
-              sys.exit(f'OpenAI returned HTTP {e.code}. No credential or response body logged.')
-          except (OSError, ValueError):
-              sys.exit('Unable to read the OpenAI response.')
-          reply = ' '.join(c.get('text','') for m in result.get('output',[]) if m.get('type')=='message' for c in m.get('content',[]) if c.get('type')=='output_text')
-          if result.get('status') != 'completed' or not reply.strip():
-              sys.exit('No complete visible reply was returned.')
-          print('PASS: OpenAI returned a complete visible reply. No family data sent, no deployment performed.')
+              verify(sample_key, reject)
+          except ValueError as e:
+              assert str(e) == 'OpenAI returned HTTP 401.'
+          else:
+              raise AssertionError('HTTP 401 was accepted.')
+          print('PASS: Mock reply, empty/incomplete output, and HTTP 401 handling. No API call for these tests.')
+          if os.environ['RUN_LIVE'] == 'true':
+              try:
+                  verify(os.environ.get('APP_OPENAI_KEY', ''), urllib.request.urlopen)
+              except ValueError as e:
+                  sys.exit(str(e))
+              print('PASS: OpenAI returned a complete visible reply. No family data sent; nothing deployed.')
           PY

@@ -1,0 +1,187 @@
+name: Stage private Android original mutation writers
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-private-mutations-validate.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify 01 06 10 11 on private disposable working copies
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            export LW_TEMP="$tmp"
+            cat > "$tmp/mutation_backend.py" <<'LW_MUT_CODE'
+            """Stage original 01/06/10/11 actions in disposable private SQLite copies."""
+            from contextlib import contextmanager
+            from datetime import datetime,timezone
+            from pathlib import Path
+            import hashlib,re,secrets,sqlite3,tempfile
+            from drive_live02 import checked_ledger
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            from release_routes import load
+            from report14 import SelectedReport
+            
+            OPS={'01':'first_allocation','06':'new_funding','10':'update_profile','11':'record_event'}
+            FILE_RE=re.compile('[0-9a-f]{32}\\Z')
+            R161='fd39da5dd0c4cc8f33a0fd5c15e0ab828d7565ed3c88808f5e75ead56792968b'
+            STAMP='2026-11-01T00:00:00Z'
+            QA='isolated Android transport acceptance; never persist'
+            
+            @contextmanager
+            def copier(config,member):
+                owner=identity(config,member)
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                contents,meta=checked_ledger(owner,token=token)
+                with tempfile.TemporaryDirectory(dir=config,prefix='formal-mutations-') as t:
+                    root=Path(t)
+                    source=root/'source.db'
+                    source.write_bytes(contents)
+                    yield owner,token,meta,source
+            
+            def stage(config, runtime, owner, source, meta, menu, record, *, request_id, owner_confirmed):
+                if menu not in OPS or owner_confirmed is not True or not isinstance(record,dict):
+                    raise PermissionError('FORMAL_MUTATION_NOT_OWNER_CONFIRMED')
+                if not isinstance(request_id,str) or not FILE_RE.fullmatch(request_id):
+                    raise ValueError('FORMAL_MUTATION_REQUEST_INVALID')
+                if (runtime/'R161.sha256').read_text().strip()!=R161:raise PermissionError('FORMAL_MUTATION_RELEASE_INVALID')
+                digest=hashlib.sha256(source.read_bytes()).hexdigest()
+                if digest!=meta['sha256Checksum'] or meta['id']!=owner['official_drive_file_id']:
+                    raise PermissionError('FORMAL_MUTATION_STALE_LEDGER')
+                work=SelectedReport(owner,source.read_bytes(),digest)
+                work.number=int(menu)
+                m=load(runtime/'系統工程/Family/W8/on_demand_mutations.py','apk_stager')
+                entry=m.OnDemandMutationStager(auth=work,login_account=owner['account'],client_id=owner['client_id'],
+                   family_alias='mou' if owner['member']=='MOU' else owner['member'],official_drive_file_id=meta['id'],
+                   downloaded_db_path=source,verified_drive_sha256=digest,staging_dir=source.parent)
+                reply=entry.stage(OPS[menu],{'record':record,'request_id':request_id,'owner_confirmed':True})
+                if reply.get('status')!='STAGED_NOT_PERSISTED' or reply.get('business_result',{}).get('status')!='STORED':
+                    raise ValueError('FORMAL_CANDIDATE_NOT_STAGED')
+                if hashlib.sha256(source.read_bytes()).hexdigest()!=digest:
+                    raise ValueError('FORMAL_SOURCE_COPY_CHANGED')
+                return reply
+            
+            def proof_records(source,owner):
+                """Synthetic values are used only in a copy and are never published or returned to a phone."""
+                c=owner['client_id']
+                with sqlite3.connect(source.as_uri()+'?mode=ro',uri=True) as db:
+                    account,currency=db.execute(
+                        'SELECT account_key,currency_code FROM cash_account_scope WHERE client_id=? ORDER BY account_key,currency_code LIMIT 1',(c,)).fetchone()
+                    profile=db.execute(
+                        "SELECT field_key FROM personal_profile_field_catalog WHERE value_type='TEXT' ORDER BY field_key LIMIT 1").fetchone()[0]
+                    x=db.execute("""SELECT p.account_key, i.ticker, i.exchange_code, i.quote_currency, p.quantity_decimal
+                                    FROM portfolio_position p JOIN portfolio_instrument i
+                                    ON i.client_id=p.client_id AND i.instrument_key=p.instrument_key
+                                    WHERE p.client_id=? AND i.ticker IS NOT NULL ORDER BY p.as_of_utc DESC LIMIT 1""",(c,)).fetchone()
+                at=datetime.now(timezone.utc).isoformat(timespec='seconds')
+                rows={
+                 '01':{'interview_confirmed':True,'confirmation_reference':QA,'as_of_utc':at,
+                       'mentor_answers':{'synthetic_test':True},'holdings':[],
+                       'cash':[{'currency':currency,'reported_amount':'1.00'}],
+                       'account_key':'QA_01_'+secrets.token_hex(4),'account_label':'Disposable checkout QA'},
+                 '06':{'source_id':'QA-06-'+secrets.token_hex(8),'source_reference':QA,'account_key':account,
+                       'currency':currency,'amount':'1.00','as_of_utc':at},
+                 '10':{'field_key':profile,'source_reference':QA,'value':'Disposable checkout QA'},
+                }
+                if x:
+                    key,ticker,venue,cur,q=x
+                    item={'ticker':ticker,'quantity':q}
+                    if venue:item['exchange_code']=venue
+                    if cur:item['currency']=cur
+                    rows['11']={'event_kind':'CURRENT_HOLDINGS','source_reference':QA,
+                                 'as_of_utc':at,'account_key':key,'positions':[item]}
+                return rows
+            LW_MUT_CODE
+            "$report_python" - <<'LW_MUT_PROOF'
+            import hashlib,io,os,secrets,sqlite3,stat
+            from pathlib import Path,PurePosixPath
+            from zipfile import ZipFile
+            from drive_live02 import checked_ledger
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import RELEASE,identity,read_drive,read_package
+            from stage_pm_releases import approved_drive_file
+            from mutation_backend import copier,stage,proof_records
+            dest=Path(os.environ['LW_DEST'])
+            root=Path(os.environ['LW_TEMP'])/'record-runtime'
+            root.mkdir(mode=0o700)
+            owner=identity(dest,'Arthur')
+            token=token_for_formal02(dest.parent.parent/'.family-b07-service',owner)
+            name,checksum=RELEASE
+            item=approved_drive_file(name,checksum,token)
+            data=read_drive(item['id'],name,token,request=read_package)
+            assert hashlib.sha256(data).hexdigest()==checksum
+            with ZipFile(io.BytesIO(data)) as f:
+                seen=set()
+                total=0
+                for obj in f.infolist():
+                    if obj.is_dir() or not obj.filename.startswith('runtime/record/'):continue
+                    item=PurePosixPath(obj.filename)
+                    total+=obj.file_size
+                    assert item not in seen and '..' not in item.parts and '\\' not in obj.filename and not stat.S_ISLNK(obj.external_attr>>16) and total<55*1024*1024
+                    seen.add(item)
+                    to=root.joinpath(*item.parts[2:])
+                    to.parent.mkdir(parents=True,exist_ok=True)
+                    to.write_bytes(f.read(obj))
+                assert seen
+            (root/'R161.sha256').write_text(checksum)
+            passes=0
+            for member in ('Arthur','Joseph','MOU','Lilian'):
+                with copier(dest,member) as (owner,token,metadata,source):
+                    try:
+                        fixtures=proof_records(source,owner)
+                    except Exception as e:
+                        print('FORMAL_MUTATIONS_SCHEMA',member,'FAILED',type(e).__name__,flush=True)
+                        continue
+                    for menu,record in fixtures.items():
+                        try:
+                            candidate=stage(dest,root,owner,source,metadata,menu,record,request_id=secrets.token_hex(16),owner_confirmed=True)
+                            plan=candidate['writeback_plan']; p=Path(plan['candidate']['path'])
+                            assert p.parent==source.parent and hashlib.sha256(p.read_bytes()).hexdigest()==plan['candidate']['sha256']
+                            with sqlite3.connect(p.as_uri()+'?mode=ro',uri=True) as db:
+                                assert db.execute('PRAGMA quick_check').fetchall()==[('ok',)]
+                                assert not db.execute('PRAGMA foreign_key_check').fetchall()
+                            print('FORMAL_MUTATION_LOCAL_ONLY',member,menu,'PASS',flush=True)
+                            passes+=1
+                        except Exception as e:
+                            v=str(e)
+                            print('FORMAL_MUTATION_LOCAL_ONLY',member,menu,'FAILED',type(e).__name__,v if v.isupper() and v.replace('_','').isalnum() and len(v)<80 else '',flush=True)
+                    raw,fresh=checked_ledger(owner,token=token)
+                    assert fresh['sha256Checksum']==metadata['sha256Checksum']
+                    print('FORMAL_MUTATION_OFFICIAL_UNCHANGED',member,flush=True)
+            print('FORMAL_MUTATION_TOTAL_LOCAL_PASSED',passes,flush=True)
+            if passes!=16:raise SystemExit(1)
+            LW_MUT_PROOF
+            mv "$tmp/mutation_backend.py" "$dest/mutation_backend.py"
+            test ! -e "$dest/mutation-r161"
+            mv "$tmp/record-runtime" "$dest/mutation-r161"
+            echo FORMAL_MUTATION_WRITERS_STAGED_WITHOUT_LIVE_WRITES

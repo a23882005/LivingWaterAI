@@ -8,9 +8,9 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: Verify original household profile catalog and a disposable update
+      - name: Verify four household original routes without saving to Drive
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
         env:
           LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
@@ -20,7 +20,7 @@ jobs:
           password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
           port: 65002
           envs: LW_DIR
-          command_timeout: 4m
+          command_timeout: 7m
           script: |
             set -eu
             root="${LW_DIR%/}"
@@ -760,15 +760,21 @@ jobs:
             import hashlib,os,secrets
             from pathlib import Path
             from record_route import initial_options,transaction_options,prepare
-            from menu03_runtime import run03,PROGRESS,locate,identity
+            from menu03_runtime import run03,PROGRESS,RELEASE,locate,provision
             from direct_drive_save import DriveOnly
             from mutation_backend import copier,proof_records
             root=Path(os.environ['LW_DEST'])
+            runtime=root/'menu03-r161'
+            if not (runtime/'R161.sha256').is_file():
+                runtime=Path(os.environ['PYTHONPATH'].split(':',1)[0])/'menu03-r161'
+                provision(root,runtime)
             for member in ('Arthur','Joseph','MOU','Lilian'):
+                phase='account_fields'
                 try:
                     opening=initial_options(root,member)
                     transactions=transaction_options(root,member)
                     assert opening['currencies'] and transactions['accounts']
+                    phase='drive_source'
                     with copier(root,member) as (owner,token,meta,local):
                         initial=meta['sha256Checksum']
                         records=proof_records(local,owner)
@@ -779,26 +785,32 @@ jobs:
                         progress=locate(name,PROGRESS[member],token)
                         probe=DriveOnly({**owner,'official_drive_file_id':progress,'official_drive_file_name':name},token)
                         probe.check_source(probe.meta(progress))
+                    phase='candidate_01_11'
                     for n in ('01','11'):
                         result=prepare(root,member,n,{'record':records[n],'request_id':secrets.token_hex(16),'owner_confirmed':True})
                         assert result['official_write_completed'] is False
-                    q=run03(root,root/'menu03-r161',member,ui=True)
+                    phase='answer_03'
+                    q=run03(root,runtime,member,ui=True)
                     assert q['status']=='FAMILY03_QUESTION' and q['選項']
                     criteria={k:q[k] for k in ('key','question_id','revision')}
                     criteria['reply']=q['選項'][0]
-                    result=run03(root,root/'menu03-r161',member,ui=True,selection=criteria)
+                    result=run03(root,runtime,member,ui=True,selection=criteria)
                     assert result['status']=='FAMILY03_STAGED_NOT_PERSISTED'
-                    fresh=run03(root,root/'menu03-r161',member,ui=True)
+                    fresh=run03(root,runtime,member,ui=True)
                     assert fresh['revision']==q['revision']
                     with copier(root,member) as (_,_,new,actual):
                         assert initial==new['sha256Checksum']==hashlib.sha256(actual.read_bytes()).hexdigest()
                 except Exception as e:
                     msg=str(e)
-                    print('ANDROID_ORIGINAL_010311_FAILED',member,type(e).__name__,msg if msg.isupper() and len(msg)<80 and msg.replace('_','').isalnum() else '',flush=True)
+                    print('ANDROID_ORIGINAL_010311_FAILED',member,phase,type(e).__name__,msg if msg.isupper() and len(msg)<80 and msg.replace('_','').isalnum() else '',flush=True)
                     raise SystemExit(1)
                 print('ANDROID_ORIGINAL_010311_CANDIDATE_VERIFIED',member,flush=True)
             LW_TEST
             test ! -e "$dest/enabled" && test ! -e "$dest/drive-save-enabled"
+            if test -d "$tmp/menu03-r161"; then
+              test ! -e "$dest/menu03-r161" && test ! -L "$dest/menu03-r161"
+              mv "$tmp/menu03-r161" "$dest/menu03-r161"
+            fi
             for n in server.py record_route.py menu03_runtime.py direct_drive_save.py formal-menu.php; do
               test ! -L "$dest/$n" && test ! -d "$dest/$n"
             done

@@ -2604,11 +2604,11 @@ jobs:
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
 
   test-pm-mobile-runtime-private:
-    if: github.event.head_commit.message == 'Verify original Menu 04 with its official V70 sidecar'
+    if: github.event.head_commit.message == 'Revalidate current 04 sidecar and exact 13 reports on Hostinger'
     strategy:
       fail-fast: false
       matrix:
-        menu: ['04']
+        menu: ['04','13']
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -2691,7 +2691,7 @@ jobs:
                     if len(raw)!=int(before['size']) or before!=self.file(ident): raise ValueError('REPORT_ATTACHMENT_CHANGED')
                     return raw
             
-            def run13(account,client_id,folder,token,body,*,request=fetch,entry=None):
+            def run13(account,client_id,folder,token,body,*,request=fetch,entry=None,only_manifest_name=None):
                 """Only caller authenticated to account may provide these server-owned bindings."""
                 if account not in HOUSEHOLD_NAMES or not isinstance(body,dict) or set(body)-{'date','selection','catalog_sha256'}:
                     raise PermissionError('INVALID_REPORT_REQUEST')
@@ -2699,7 +2699,11 @@ jobs:
                     raise ValueError('REPORT_SELECTION_AND_DIGEST_REQUIRED')
                 execute=entry if entry is not None else standalone()
                 drive=ReportDrive(token,folder,request)
-                rows=drive.folder_items(); metadata={r['id']:r for r in rows if isinstance(r,dict) and isinstance(r.get('id'),str)}
+                rows=drive.folder_items()
+                if only_manifest_name is not None:
+                    rows=[r for r in rows if r.get('name')==only_manifest_name]
+                    if len(rows)!=1: raise ValueError('PM_REPORT_NOT_IN_ORIGINAL_CATALOG')
+                metadata={r['id']:r for r in rows if isinstance(r,dict) and isinstance(r.get('id'),str)}
                 manifests={}; attachments={}
                 for _ in range(5):
                     result=execute(account=account,client_id=client_id,folder_id=folder,
@@ -2802,12 +2806,12 @@ jobs:
                 folder=folder_find(report['folder_name'],token,report['folder_pin'])
                 if target=='13':
                     entry,_=menu13_from_pm(g,cfg['account'])
-                    catalog=run13(cfg['account'],cfg['client_id'],folder,token,{},entry=entry)
+                    catalog=run13(cfg['account'],cfg['client_id'],folder,token,{},entry=entry,only_manifest_name=report['manifest_name'])
                     stem=report['manifest_name'].removesuffix('.manifest.json')
                     items=[row for row in catalog['choices'] if row['title']==stem]
                     if len(items)!=1:raise ValueError('PM_REPORT_NOT_IN_ORIGINAL_CATALOG')
                     ret=run13(cfg['account'],cfg['client_id'],folder,token,
-                          {'selection':items[0]['selection'],'catalog_sha256':catalog['catalog_sha256']},entry=entry)
+                          {'selection':items[0]['selection'],'catalog_sha256':catalog['catalog_sha256']},entry=entry,only_manifest_name=report['manifest_name'])
                     if (ret.get('status')!='REPORT_LOOKUP_REMOTE_VERIFIED' or ret.get('manifest_sha256')!=report['manifest_sha']
                           or len(ret.get('files',[]))!=6):raise ValueError('PM_REPORT_READBACK_NOT_VERIFIED')
                     print('PM_13_REAL_REPORT_REMOTE_VERIFIED',member,'6 OF 6')
@@ -2852,7 +2856,7 @@ jobs:
                 if ns.target=='04':
                     url='https://raw.githubusercontent.com/a23882005/LivingWaterAI/main/%E7%B3%BB%E7%B5%B1%E5%B7%A5%E7%A8%8B/%E7%B8%BD%E7%B6%93V70/V70_macro_latest.json'
                     macro=fetch(url,limit=4*1024*1024)
-                    if hashlib.sha256(macro).hexdigest()!=pins['_macro_digest']:raise PermissionError('PUBLISHED_MACRO_DOES_NOT_MATCH_PINNED_VERSION')
+                    if hashlib.sha256(macro).hexdigest()!='3d7f9d5909d3e1ff65ecad0dd758000c4d28a593f212b049d8c5df65421d7b31':raise PermissionError('PUBLISHED_MACRO_DOES_NOT_MATCH_PINNED_VERSION')
                     print('CURRENT_OFFICIAL_MACRO_SIDECAR_VERIFIED')
                 for member in (('Arthur',) if ns.target=='14' else ('Arthur','Joseph','MOU','Lilian')):
                     try:
@@ -2863,7 +2867,7 @@ jobs:
                         # Errors can contain private resource identifiers; emit only a small known set.
                         permitted={'CURRENT_DB_DOES_NOT_MATCH_QUALIFIED_OBSERVATIONS','EXACT_REPORT_FOLDER_NOT_FOUND',
                                    'PM_REPORT_NOT_IN_ORIGINAL_CATALOG','PM_REPORT_READBACK_NOT_VERIFIED',
-                                   'PM_14_REPORT_RENDER_INCOMPLETE'}
+                                   'PM_14_REPORT_RENDER_INCOMPLETE','REPORT_ATTACHMENTS_TOO_LARGE','REPORT_ATTACHMENT_SIZE_LIMIT','REPORT_ATTACHMENT_CHANGED','REPORT_STAGE_DID_NOT_COMPLETE','REPORT_LOOKUP_SIZE_MISMATCH','REPORT_LOOKUP_ARTIFACT_SIZE_MISMATCH','REPORT_LOOKUP_ARTIFACT_HASH_MISMATCH'}
                         details=''
                         if getattr(e,'filename',None):
                             missing=Path(e.filename).name

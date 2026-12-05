@@ -46,6 +46,8 @@ jobs:
             from hashlib import sha256
             import json
             import sys
+            import sqlite3
+            from contextlib import closing
             import tempfile
             from pathlib import Path
             from drive_live02 import checked_ledger
@@ -102,6 +104,48 @@ jobs:
                     'target_note':target_note,'proposed_amount':None,
                     'amount_status':'SAME_ROUND_MARKET_AND_FUNDING_NOT_BOUND','database_written':False}
             
+            def utc(value):
+                parsed=datetime.fromisoformat(value.replace('Z','+00:00'))
+                if parsed.utcoffset() is None:
+                    raise ValueError('CASH_TIMESTAMP_TIMEZONE_MISSING')
+                return parsed.astimezone(timezone.utc)
+            
+            def cash_rows(rows, tables, checked_at):
+                """Show exact official available cash, never sum it or use it as this run's budget."""
+                account_names={r['account_key']:display_label(r.get('account_label')) for r in tables.get('portfolio_account',[])}
+                currencies={r['currency_code']:r['minor_digits'] for r in tables.get('currency_registry',[])}
+                latest={}
+                for row in rows:
+                    try: at=utc(row['as_of_utc'])
+                    except (ValueError,AttributeError,TypeError): continue
+                    if at>utc(checked_at) or type(row['version']) is not int:continue
+                    key=(row['account_key'],row['currency_code'])
+                    order=(at,row['version'])
+                    old=latest.get(key)
+                    pair=(row['available_state'],row['available_minor'])
+                    if old is None or order>old[0]:
+                        latest[key]=(order,{pair})
+                    elif order==old[0]:
+                        old[1].add(pair)
+                result=[]
+                for (account,currency),(order,pairs) in sorted(latest.items()):
+                    state,minor=next(iter(pairs)) if len(pairs)==1 else ('NEEDS_REVIEW',None)
+                    digits=currencies.get(currency)
+                    amount=(format(Decimal(minor).scaleb(-digits),'f') if state=='VERIFIED' and type(minor) is int
+                        and type(digits) is int and 0<=digits<=8 else None)
+                    result.append({'account':account_names.get(account) or display_label(account) or '未具名帳戶',
+                        'currency':display_label(currency),'as_of':order[0].isoformat(),'amount':amount,
+                        'state':'VERIFIED' if amount is not None else 'NOT_VERIFIED'})
+                return result
+            
+            def official_cash(db,snapshot,at):
+                with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)) as conn:
+                    conn.row_factory=sqlite3.Row
+                    conn.execute('PRAGMA query_only=ON')
+                    rows=conn.execute('SELECT v.account_key,v.currency_code,v.as_of_utc,v.version,v.available_state,v.available_minor '
+                                      'FROM cash_available_view v WHERE v.client_id=?',(snapshot['client_id'],)).fetchall()
+                return cash_rows(rows,snapshot['tables'],at)
+            
             def current04(config,member,*,grant=token_for_formal02,read=checked_ledger,version=generation,loader=load):
                 owner=identity(config,member)
                 token=grant(config.parent.parent/'.family-b07-service',owner)
@@ -144,7 +188,16 @@ jobs:
                     note=None if target else '此輪未從正式帳本讀到可直接顯示的完整核准目標。'
                     if not target and member=='Joseph':
                         note='此處不以舊目標代替 Joseph 的核准文件；可從 12 查閱本人正式目標。'
-                    return project(projection,target,member,at,note)
+                    answer=project(projection,target,member,at,note)
+                    try:
+                        answer['cash']=official_cash(db,snapshot,at)
+                        answer['cash_status']='SOURCE_ROWS_AVAILABLE' if answer['cash'] else 'NO_OFFICIAL_SOURCE_ROWS'
+                    except sqlite3.Error:
+                        answer['cash']=[]
+                        answer['cash_status']='OFFICIAL_CASH_VIEW_UNAVAILABLE'
+                    if sha256(db.read_bytes()).hexdigest()!=expected:
+                        raise PermissionError('CURRENT04_LEDGER_CHANGED')
+                    return answer
             LW_CURRENT04_0
             cat > "$tmp/server.py" <<'LW_CURRENT04_1'
             """Same-origin family portal backend. The app never supplies a household or file ID here."""
@@ -346,6 +399,9 @@ jobs:
                     report=current04(root,member)
                     assert report['member']==member and report['status']=='CURRENT_SOURCE_PARTIAL'
                     assert report['positions'] and report['database_written'] is False and report['proposed_amount'] is None
+                    assert report['cash_status'] in {'SOURCE_ROWS_AVAILABLE','NO_OFFICIAL_SOURCE_ROWS'}
+                    assert all(r['state']=='VERIFIED' or r['amount'] is None for r in report['cash'])
+                    print('ANDROID_CURRENT04_CASH_SOURCE',member,report['cash_status'],flush=True)
                     assert load_closeout(root,member)['mode']=='HISTORICAL_NOT_LIVE'
                     print('ANDROID_CURRENT04_READONLY',member,'PASS',flush=True)
                 except Exception as e:

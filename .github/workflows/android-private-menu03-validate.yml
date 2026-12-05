@@ -193,13 +193,21 @@ jobs:
                     return 'HOME_CANDIDATE_RESUME_VERIFIED_NO_DRIVE_WRITE'
             LW03_FILE
             report_python=''
-            for cache in "$private"/report-deps.*; do
-              test -d "$cache/pkg/openpyxl" || continue
-              maybe="$(find "$cache/python" -name python3.11 -print -quit 2>/dev/null || :)"
-              if [ -n "$maybe" ] && [ -x "$maybe" ]; then report_python="$maybe"; pkgs="$cache/pkg"; break; fi
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
             done
-            if [ -z "$report_python" ]; then echo FORMAL_03_PYTHON311_NOT_FOUND; exit 1; fi
-            echo FORMAL_03_PYTHON311_READY
+            if [ -z "$report_python" ]; then
+              python3 -m pip --isolated --disable-pip-version-check install --no-input --target "$temp/bootstrap" 'uv==0.8.20' >"$temp/bootstrap.log" 2>&1 || { echo FORMAL_03_UV_INSTALL_FAILED; exit 1; }
+              uv="$temp/bootstrap/bin/uv"
+              if [ ! -x "$uv" ]; then uv="$(find "$temp/bootstrap" -name uv -type f -print -quit)"; fi
+              test -x "$uv"
+              export UV_PYTHON_INSTALL_DIR="$temp/python"
+              "$uv" python install 3.11 >"$temp/python.log" 2>&1 || { echo FORMAL_03_PY311_INSTALL_FAILED; exit 1; }
+              report_python="$("$uv" python find --managed-python 3.11)"
+            fi
+            pkgs="$temp/pkg"
+            "$report_python" -m pip --isolated --disable-pip-version-check install --no-input --target "$pkgs" 'openpyxl==3.1.5' >"$temp/pkg.log" 2>&1 || { echo FORMAL_03_OPENPYXL_FAILED; exit 1; }
+            "$report_python" -c 'import sys; print("FORMAL_03_PYTHON_READY", ".".join(map(str,sys.version_info[:3])))'
             export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$temp:$dest:$pkgs" LW_STAGE="$dest" LW_TEMP="$temp"
             export CODEX_PRIMARY_RUNTIME_PYTHON="$report_python"
             if ! command -v node >/dev/null 2>&1; then

@@ -2604,7 +2604,7 @@ jobs:
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
 
   test-pm-mobile-runtime-private:
-    if: github.event.head_commit.message == 'Verify private W6 PDF render using headless Chromium'
+    if: github.event.head_commit.message == 'Confirm six artifacts from the original 14 private mobile renderer'
     strategy:
       fail-fast: false
       matrix:
@@ -2853,10 +2853,21 @@ jobs:
                         'verified_drive_sha256':h,'official_report_folder_id':folder,'report_staging_dir':staging,
                         'trusted_arthur_current_observations':observation}
                     ret=menu14_from_pm(g,cfg['account'],trusted_options=opts,payload={})
-                    plan=ret['work_reply'].get('result') or ret['work_reply']
+                    reply=ret['work_reply']
+                    plan=reply.get('result') or {}
                     uploads=plan.get('uploads',[])
-                    if plan.get('status')!='REPORT_UPLOAD_REQUIRED' or len(uploads)!=6:
+                    print('PM_14_PUBLISHED_CONTRACT_PHASES',reply.get('status',''),plan.get('status',''),len(uploads))
+                    if reply.get('status')!='REPORT_UPLOAD_REQUIRED' or plan.get('status')!='STAGED_NOT_PERSISTED' or len(uploads)!=6:
                         raise ValueError('PM_14_REPORT_RENDER_INCOMPLETE')
+                    seen=set()
+                    for item in uploads:
+                        p=Path(item['path']).resolve()
+                        if not p.is_relative_to(staging.resolve()) or p.name in seen:raise PermissionError('REPORT_OUTPUT_PATH_INVALID')
+                        data=p.read_bytes()
+                        if len(data)!=item['bytes'] or hashlib.sha256(data).hexdigest()!=item['sha256']:raise ValueError('REPORT_OUTPUT_HASH_MISMATCH')
+                        seen.add(p.name)
+                    if {item['artifact'] for item in uploads}!={'report.pdf','index.html','report.html','report.zip','report_data.xlsx','report_chapters.zip'}:
+                        raise ValueError('PM_14_ARTIFACT_SET_MISMATCH')
                     if ret['delivery_confirmed']:raise AssertionError('UPLOAD_WAS_NOT_ALLOWED')
                     print('PM_14_RENDER_AND_6_ARTIFACT_PLAN_OK_WITHOUT_DRIVE_WRITES',member)
             

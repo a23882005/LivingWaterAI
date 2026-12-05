@@ -484,8 +484,9 @@ jobs:
             secret.write_text(json.dumps({'pin_digests':{'Arthur':hashlib.sha256(('lw-garden-v2:Arthur:'+pin).encode()).hexdigest()},'openai_api_key':cfg['openai_api_key']}))
             secret.chmod(0o600)
             status,response=ask.ask({'member':'Arthur','pin':pin,'menu':4,'history':[],
-                'question':'測試：只回覆這一頁的兩位數選單編號，不要寫其他字。'},'localhost-test')
-            if status!=200 or not re.fullmatch(r'0?4[。]?\s*',response.get('reply','').strip()):
+                'question':'我目前選到哪個功能？請直接寫選單編號與功能名稱，不需要任何投資資料。'},'localhost-test')
+            reply=response.get('reply','')
+            if status!=200 or not ('投入' in reply and ('速度' in reply or '節奏' in reply) and re.search(r'(?<![0-9])0?4(?![0-9])',reply)):
                 print('ANDROID_SCOPED_OPENAI_TEXT_NOT_VERIFIED',status,flush=True)
                 raise SystemExit(1)
             print('ANDROID_SCOPED_OPENAI_TEXT_MENU04_VERIFIED_ZERO_PRIVATE_DATA',flush=True)

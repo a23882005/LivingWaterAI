@@ -1295,3 +1295,48 @@ jobs:
             test ! -e "$dest/enabled"
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
             echo PRIVATE_FORMAL_RUNTIME_STAGED_NO_PUBLIC_ROUTE
+
+  verify-existing-family-drive:
+    if: github.event.head_commit.message == 'Verify existing Family Drive OAuth using original readonly probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FAMILY_DRIVE_CLIENT_ID: ${{ secrets.FAMILY_DRIVE_CLIENT_ID }}
+      FAMILY_DRIVE_CLIENT_SECRET: ${{ secrets.FAMILY_DRIVE_CLIENT_SECRET }}
+      FAMILY_DRIVE_REFRESH_TOKEN: ${{ secrets.FAMILY_DRIVE_REFRESH_TOKEN }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 9fc1165e980ac6e0e7124c3c9034543a0e798807
+          persist-credentials: false
+          path: existing-family
+      - name: Check existing credentials without writing any data
+        working-directory: existing-family
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error,urllib.parse
+          keys=('CLIENT_ID','CLIENT_SECRET','REFRESH_TOKEN')
+          vals={k.lower():os.environ.get('FAMILY_DRIVE_'+k,'') for k in keys}
+          if not all(vals.values()):
+              print('MISSING_EXISTING_OAUTH_SETTINGS')
+              raise SystemExit(1)
+          vals.update(grant_type='refresh_token')
+          req=urllib.request.Request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode(vals).encode())
+          try:
+              with urllib.request.urlopen(req,timeout=12) as stream:
+                  result=json.load(stream)
+          except urllib.error.HTTPError as e:
+              allowed={'invalid_grant','invalid_client','unauthorized_client','invalid_scope','invalid_request','temporarily_unavailable'}
+              try: label=json.loads(e.read(16384)).get('error','')
+              except (ValueError,OSError): label=''
+              print('EXISTING_OAUTH_REFUSED',e.code,label if label in allowed else 'OTHER')
+              raise SystemExit(1)
+          except (OSError,ValueError):
+              print('EXISTING_OAUTH_UNREACHABLE')
+              raise SystemExit(1)
+          if not isinstance(result.get('access_token'),str) or not result['access_token']:
+              print('EXISTING_OAUTH_TOKEN_NOT_RETURNED')
+              raise SystemExit(1)
+          print('EXISTING_OAUTH_REFRESH_OK')
+          PY
+          python3 系統工程/Family/W8/probes/live_official_readonly.py

@@ -3500,3 +3500,172 @@ jobs:
             rmdir "$tmp"
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
             echo REPORT13_ROUTING_STAGED_NOT_PUBLISHED
+
+  stage-private-device-session-bridge:
+    if: github.event.head_commit.message == 'Prepare private device session bridge with no added login code'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test device binding and preserve the existing public service
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 90s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest" && test ! -e "$dest/enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/device-check.XXXXXXXX")"
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest"
+            cat > "$tmp/device_api.py" <<'LW_DEV_0'
+            """PIN entry + existing approved device. PIN never grants private access alone."""
+            import hashlib,hmac,json,os,re,sys,time
+            from pathlib import Path
+            from device_binding import NAMES,start,redeem,start_session
+            from drive_live02 import private
+            
+            HERE=Path(__file__).resolve().parent
+            def handle(envelope,*,config=HERE,now=None):
+                if now is None:now=int(time.time())
+                if not (config/'device-enrollment-enabled').is_file():
+                    return 503,{'error':'DEVICE_ACTIVATION_NOT_ENABLED'},{}
+                if not isinstance(envelope,dict) or set(envelope)!={'request','paired','pending'}:
+                    return 400,{'error':'INVALID_DEVICE_REQUEST'},{}
+                req=envelope['request']
+                if not isinstance(req,dict) or set(req)!={'op','member','pin'} or req.get('op') not in ('signin','register','complete'):
+                    return 400,{'error':'INVALID_DEVICE_REQUEST'},{}
+                n,pin=req['member'],req['pin']
+                if not isinstance(n,str) or n not in NAMES or not isinstance(pin,str) or not re.fullmatch(r'[0-9]{4}',pin):
+                    return 401,{'error':'PIN_REQUIRED'},{}
+                s=json.loads(private(config.parent/'pin-ask-settings.json').read_text())['pin_digests']
+                actual=hashlib.sha256(f'lw-garden-v2:{n}:{pin}'.encode()).hexdigest()
+                if not hmac.compare_digest(s[n],actual):
+                    return 401,{'error':'PIN_INVALID'},{}
+                db=config/'sessions.sqlite'
+                if req['op']=='signin':
+                    try:
+                        key=start_session(db,envelope['paired'],n,pin_was_verified=True,now=now)
+                    except (PermissionError,OSError):
+                        return 403,{'error':'DEVICE_NOT_YET_APPROVED'},{}
+                    return 200,{'signed_in':True,'member':n},{'session':key}
+                if req['op']=='register':
+                    # The returned status is not authorization. Only private verified admin approval can grant it.
+                    p=start(db,n,pin_was_verified=True,now=now)
+                    return 202,{'status':'DEVICE_APPROVAL_PENDING'},{'pending':p['pending_cookie']}
+                proof=redeem(db,envelope['pending'],n,now=now)
+                if proof is None:
+                    return 202,{'status':'DEVICE_APPROVAL_PENDING'},{}
+                key=start_session(db,proof,n,pin_was_verified=True,now=now)
+                return 200,{'signed_in':True,'member':n},{'paired':proof,'session':key,'pending':''}
+            
+            def main():
+                os.umask(0o077)
+                try:
+                    code,body,cookies=handle(json.loads(sys.stdin.buffer.read(4096)))
+                except PermissionError:
+                    code,body,cookies=403,{'error':'DEVICE_REQUEST_NOT_APPROVED'},{}
+                except (OSError,ValueError,KeyError,TypeError):
+                    code,body,cookies=503,{'error':'DEVICE_SERVICE_UNAVAILABLE'},{}
+                print(json.dumps({'status':code,'body':body,'cookies':cookies},ensure_ascii=False))
+            if __name__=='__main__':main()
+            LW_DEV_0
+            cat > "$tmp/test_device_api.py" <<'LW_DEV_1'
+            import hashlib,json,tempfile,unittest
+            from pathlib import Path
+            from device_api import handle
+            from device_binding import approve,pending_list
+            from server import lookup
+            
+            class DeviceAPI(unittest.TestCase):
+                def test_full_pair_and_signin_isolated(self):
+                    with tempfile.TemporaryDirectory() as x:
+                        main=Path(x); conf=main/'formal';conf.mkdir(mode=0o700)
+                        settings=main/'pin-ask-settings.json'
+                        settings.write_text(json.dumps({'pin_digests':{
+                            n:hashlib.sha256(('lw-garden-v2:'+n+':1234').encode()).hexdigest() for n in ('Arthur','Joseph')
+                        }}))
+                        settings.chmod(0o600)
+                        def send(op,pin='1234',member='Arthur',paired='',pending='',now=100):
+                            return handle({'request':{'op':op,'member':member,'pin':pin},'paired':paired,'pending':pending},config=conf,now=now)
+                        self.assertEqual(send('register')[0],503)
+                        (conf/'device-enrollment-enabled').touch()
+                        self.assertEqual(send('signin')[0],403)
+                        self.assertEqual(send('register',pin='9999')[0],401)
+                        code,body,secret=send('register')
+                        self.assertEqual((code,body),(202,{'status':'DEVICE_APPROVAL_PENDING'}))
+                        self.assertEqual(send('complete',pending=secret['pending'])[0],202)
+                        db=conf/'sessions.sqlite'
+                        approval=pending_list(db,now=101)[0]
+                        approve(db,approval['label'],'Arthur',consent_verified=True,now=101)
+                        code,body,proof=send('complete',pending=secret['pending'],now=102)
+                        self.assertEqual(code,200)
+                        self.assertNotIn('session',body)
+                        self.assertEqual(lookup(proof['session'],db=db,now=103)['member'],'Arthur')
+                        self.assertEqual(send('signin',member='Joseph',paired=proof['paired'],now=104)[0],403)
+                        self.assertEqual(send('signin',paired=proof['paired'],now=105)[0],200)
+            LW_DEV_1
+            cat > "$tmp/formal-auth.php" <<'LW_DEV_2'
+            <?php
+            declare(strict_types=1);
+            ini_set('display_errors','0');
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Cache-Control: no-store, private');
+            header('X-Content-Type-Options: nosniff');
+            header('X-Robots-Tag: noindex, nofollow');
+            function stop(int $code,string $error):void {http_response_code($code);echo json_encode(['error'=>$error]);exit;}
+            if(($_SERVER['HTTPS']??'')!=='on'||($_SERVER['HTTP_HOST']??'')!=='www.happihelp.com')stop(403,'HTTPS_REQUIRED');
+            if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||($_SERVER['REQUEST_URI']??'')!=='/livingwater-android-pilot/formal-auth.php')stop(404,'NOT_FOUND');
+            if(($_SERVER['HTTP_ORIGIN']??'')!=='https://www.happihelp.com')stop(403,'ORIGIN_NOT_ALLOWED');
+            if(!preg_match('~^application/json(?:;|$)~i', $_SERVER['CONTENT_TYPE']??''))stop(415,'JSON_REQUIRED');
+            function proof(string $name):string{
+                $v=$_COOKIE[$name]??'';
+                return is_string($v)&&preg_match('/\A[a-f0-9]{64}\z/',$v)?$v:'';
+            }
+            $raw=file_get_contents('php://input',false,null,0,1025);
+            if($raw===false||strlen($raw)>1024)stop(413,'REQUEST_TOO_LARGE');
+            $body=json_decode($raw);
+            if(!is_object($body)||json_last_error()!==JSON_ERROR_NONE)stop(400,'INVALID_REQUEST');
+            $worker=dirname(__DIR__,2).'/.livingwater-android-pilot/formal/device_api.py';
+            if(!is_file($worker)||is_link($worker))stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+            $json=json_encode(['request'=>$body,'paired'=>proof('__Host-LW_PAIR'),'pending'=>proof('__Host-LW_PENDING')]);
+            if(!is_string($json))stop(400,'INVALID_REQUEST');
+            $opts=[0=>['pipe','r'],1=>['pipe','w'],2=>['file','/dev/null','w']];
+            $p=proc_open(['timeout','35s','python3',$worker],$opts,$pipes,dirname($worker),['PATH'=>'/usr/local/bin:/usr/bin:/bin','PYTHONDONTWRITEBYTECODE'=>'1']);
+            if(!is_resource($p))stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+            $sent=fwrite($pipes[0],$json);
+            fclose($pipes[0]);
+            $answer=stream_get_contents($pipes[1],65537);
+            fclose($pipes[1]);
+            $exit=proc_close($p);
+            if($sent!==strlen($json)||$exit!==0||!is_string($answer)||strlen($answer)>65536)stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+            $reply=json_decode($answer,true);
+            $http=$reply['status']??0;$value=$reply['body']??null;
+            if(!in_array($http,[200,202,400,401,403,503],true)||!is_array($value))stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+            $mapping=['pending'=>['__Host-LW_PENDING',900],'paired'=>['__Host-LW_PAIR',2592000],'session'=>['__Host-LW_DEVICE',2592000]];
+            foreach(($reply['cookies']??[]) as $slot=>$token){
+                if(!isset($mapping[$slot])||!is_string($token)||($token!==''&&!preg_match('/\A[a-f0-9]{64}\z/',$token)))stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+                [$cookie,$lifetime]=$mapping[$slot];
+                setcookie($cookie,$token,['expires'=>$token===''?1:time()+$lifetime,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);
+            }
+            http_response_code($http);echo json_encode($value,JSON_UNESCAPED_UNICODE);
+            LW_DEV_2
+            (cd "$tmp" && php -l formal-auth.php && python3 -m unittest -q test_device_api)
+            for file in "$tmp"/*.py "$tmp"/*.php; do
+              name="$(basename "$file")"
+              test ! -L "$dest/$name"
+              mv "$file" "$dest/$name"
+            done
+            rmdir "$tmp"
+            test ! -e "$root/livingwater-android-pilot/formal-auth.php"
+            echo VERIFIED_DEVICE_SESSION_BRIDGE_STAGED_NOT_PUBLISHED

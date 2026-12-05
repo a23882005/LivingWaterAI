@@ -2604,7 +2604,7 @@ jobs:
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
 
   test-pm-mobile-runtime-private:
-    if: github.event.head_commit.message == 'Run private report 14 with the approved Python compatibility'
+    if: github.event.head_commit.message == 'Verify private W6 PDF render using headless Chromium'
     strategy:
       fail-fast: false
       matrix:
@@ -2945,15 +2945,35 @@ jobs:
               echo PRIVATE_W6_BROWSER_INSTALL_UNAVAILABLE
               exit 1
             fi
-            exe="$(find "$deps/browsers" -path '*/chrome-linux*/chrome' -type f -print -quit)"
+            exe="$(find "$deps/browsers" -path '*/chrome-linux*/headless_shell' -type f -print -quit)"
+            if [ -z "$exe" ]; then exe="$(find "$deps/browsers" -name chrome-headless-shell -type f -print -quit)"; fi
             test -n "$exe" && test -x "$exe"
             mkdir -m 700 "$deps/bin"
-            ln -s "$exe" "$deps/bin/chromium"
+            cat > "$deps/bin/chromium" <<'BROWSER_SCRIPT'
+            #!/bin/sh
+            exec "$LW_HEADLESS_EXECUTABLE" --no-sandbox --disable-dev-shm-usage --disable-gpu --no-zygote --single-process --disable-crash-reporter --disable-breakpad "$@"
+            BROWSER_SCRIPT
+            chmod 700 "$deps/bin/chromium"
+            export LW_HEADLESS_EXECUTABLE="$exe"
             export PATH="$deps/bin:$PATH"
-            if ! chromium --version > /dev/null 2>&1; then
-              echo PRIVATE_W6_BROWSER_SYSTEM_LIBRARIES_UNAVAILABLE
-              exit 1
-            fi
+            export TEST_CHROME="$deps/bin/chromium"
+            "$report_python" - <<'PWTEST'
+            import os,sys
+            from playwright.sync_api import sync_playwright
+            try:
+                with sync_playwright() as p:
+                    b=p.chromium.launch(executable_path=os.environ['TEST_CHROME'],headless=True,args=['--no-sandbox'],timeout=12000)
+                    page=b.new_page()
+                    page.set_content('<p>chromium</p>')
+                    assert page.pdf().startswith(b'%PDF-')
+                    b.close()
+                print('PRIVATE_W6_HEADLESS_PDF_PREFLIGHT_OK')
+            except Exception as e:
+                low=str(e).lower()
+                kinds={'out of memory':'MEMORY','error while loading shared libraries':'SYSTEM_LIBRARIES','namespace':'NAMESPACE','permission denied':'PERMISSION','pthread_create':'THREADS','sigkill':'KILLED','sigsegv':'CRASH','cannot open shared object file':'SYSTEM_LIBRARIES'}
+                print('PRIVATE_W6_HEADLESS_PREFLIGHT_FAILED',type(e).__name__,[v for k,v in kinds.items() if k in low])
+                sys.exit(1)
+            PWTEST
             echo PRIVATE_W6_DEPENDENCIES_READY
             fi
             cat <<'PINS' | "$report_python" "$tmp/verify_pm_work.py" "$parent/.family-b07-service" "$dest" "$LW_TARGET"

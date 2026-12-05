@@ -1,0 +1,563 @@
+name: Verify Android authenticated report queue and readback
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-report-queue-acceptance.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run authenticated 14-to-13 queue in a disposable Drive folder
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/queue14-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            cat > "$tmp/verify_report_queue_wire.py" <<'LW_QUEUE_0'
+            """Authenticated 14 queue to 13 readback through disposable live Drive files."""
+            import io,json,os,secrets,tempfile,zipfile,time
+            from contextlib import contextmanager
+            import device_binding, report_jobs
+            from server import response
+            from datetime import datetime,timezone
+            from pathlib import Path
+            from urllib.request import Request,build_opener
+            from drive_live02 import NoRedirect,DRIVE
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            from report13 import FILE,run13
+            from publish14 import deliver
+            from release_routes import generation,_report_root,load,menu13_from_pm
+            
+            def verify(config):
+                owner=identity(config,'Arthur')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                marker=secrets.token_hex(10)
+                title='Disposable Android report wire QA '+marker
+            
+                def json_req(url,method='GET',payload=None):
+                    req=Request(url,method=method,data=json.dumps(payload).encode() if payload is not None else None,
+                        headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+                    with build_opener(NoRedirect()).open(req,timeout=20) as stream:
+                        return json.loads(stream.read(65536))
+                def zip_fixture(name,content):
+                    out=io.BytesIO()
+                    with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as archive:
+                        archive.writestr(name,content)
+                    return out.getvalue()
+                result=json_req(DRIVE.rstrip('/')+'?fields=id','POST',{'name':title,
+                    'mimeType':'application/vnd.google-apps.folder','appProperties':{'lwQaDisposable':marker}})
+                folder=result.get('id','')
+                if not FILE.fullmatch(folder):raise ValueError('TEST_FOLDER_ID_UNAVAILABLE')
+                try:
+                    meta=json_req(DRIVE+folder+'?fields=id,name,shared,mimeType,appProperties')
+                    if (meta.get('id')!=folder or meta.get('name')!=title or meta.get('shared') is not False
+                        or meta.get('mimeType')!='application/vnd.google-apps.folder' or meta.get('appProperties',{}).get('lwQaDisposable')!=marker):
+                        raise PermissionError('TEST_FOLDER_NOT_PRIVATE')
+                    approved=generation(config)
+                    fw,_=_report_root(approved,'AR','standalone14')
+                    official=load(fw/'W8/on_demand_report_delivery.py','android_wire_probe')
+                    account='AR'
+                    fake='fam_'+'a'*32
+                    check_at=datetime.now(timezone.utc)
+                    # Contents never represent a financial report or any actual family data.
+                    artifacts={'report.pdf':b'%PDF-1.7\n% disposition test only\n',
+                             'index.html':b'<!doctype html><title>Wire QA only</title>',
+                             'report.html':b'<!doctype html><p>Wire QA only</p>',
+                             'report.zip':zip_fixture('QA.txt','Synthetic'),
+                             'report_data.xlsx':zip_fixture('QA.txt','Synthetic mock upload'),
+                             'report_chapters.zip':zip_fixture('QA.csv','qa\nfixture\n')}
+                    wire={'qa_passed':True,'renderer_contract':'Family.W6.v16.parameterized','client_id':fake,'run_id':'transport-qa-'+marker,
+                          'data_as_of':check_at.isoformat(),'analysis_version':'synthetic transport fixture only',
+                          'source_db_sha256':'1'*64,'source_digest':'2'*64,'w6_current_digest':'3'*64,'artifacts':artifacts}
+                    with tempfile.TemporaryDirectory(dir=config,prefix='verify-report-wire-') as local:
+                        work=Path(local)
+                        stage=work/'out';stage.mkdir(mode=0o700)
+                        (work/'enabled').touch()
+                        (work/'report-jobs-enabled').touch()
+                        now=int(time.time())
+                        def session(member):
+                            # Only in the disposable database; never touch production enrollment.
+                            raw=secrets.token_hex(32)
+                            with device_binding.database(work/'sessions.sqlite',create=True) as conn:
+                                conn.execute('INSERT INTO enrolled_sessions VALUES (?,?,?,?,NULL)',
+                                    (device_binding.digest(raw),member,secrets.token_hex(16),now+300))
+                            return raw
+                        own,other=session('Arthur'),session('Joseph')
+                        def dispatch(menu,criteria,cookie,**deps):
+                            return response({'menu':menu,'criteria':criteria},cookie,config=work,clock=lambda:now,**deps)
+                        def check(test,code):
+                            if not test:raise ValueError(code)
+                        check(dispatch('14',{'create':marker.ljust(32,'0')},None)[0]==401,'QUEUE_UNAUTHENTICATED_ACCEPTED')
+                        command={'create':marker.ljust(32,'0')}
+                        code,out=dispatch('14',command,own)
+                        job=out.get('result',{}).get('job')
+                        check(code==200 and out['result']['status']=='QUEUED' and job,'QUEUE_NOT_CREATED')
+                        check(dispatch('14',command,own)[1]['result']['job']==job,'QUEUE_DUPLICATED')
+                        check(dispatch('14',{'job':job},other)[0]==400,'QUEUE_CROSS_MEMBER_ACCEPTED')
+                        @contextmanager
+                        def render_fixture(runtime,member):
+                            check(runtime==work and member=='Arthur','QUEUE_RENDER_SCOPE_MISMATCH')
+                            plan=official.prepare_report_delivery(wire,account=account,client_id=fake,folder_id=folder,
+                                output_dir=stage,created_at=check_at)
+                            yield {'plan':plan,'folder':folder,'owner':{'client_id':fake,'account':account},
+                                'staging':stage,'token':token,'generation':approved}
+                        receipts=[]
+                        def publish(plan,**kwargs):
+                            check(kwargs['folder']==folder,'QUEUE_UPLOAD_SCOPE_MISMATCH')
+                            out=deliver(plan,**kwargs)
+                            receipts.append(out)
+                            return out
+                        check(report_jobs.worker(work,prepare=render_fixture,publish=publish,clock=lambda:now),'QUEUE_NOT_STARTED')
+                        check(not report_jobs.worker(work,prepare=render_fixture,publish=publish,clock=lambda:now),'QUEUE_RERAN')
+                        code,out=dispatch('14',{'job':job},own)
+                        result=out.get('result',{})
+                        check(code==200 and result.get('status')=='DELIVERED' and result.get('report',{}).get('attachments')==6
+                            and len(receipts)==1,'QUEUE_DELIVERY_NOT_VERIFIED')
+                        entry,_=menu13_from_pm(approved,account)
+                        def read_fixture(runtime,member,criteria):
+                            check(runtime==work and member=='Arthur','QUEUE_CATALOG_SCOPE_MISMATCH')
+                            return run13(account,fake,folder,token,criteria,entry=entry)
+                        code,out=dispatch('13',{},own,report_reader=read_fixture)
+                        catalog=out.get('result',{})
+                        check(code==200 and len(catalog.get('choices',[]))==1,'QUEUE_CATALOG_NOT_VERIFIED')
+                        code,out=dispatch('13',{'selection':catalog['choices'][0]['selection'],
+                            'catalog_sha256':catalog['catalog_sha256']},own,report_reader=read_fixture)
+                        ref=out.get('result',{})
+                        check(code==200 and ref.get('status')=='REPORT_LOOKUP_REMOTE_VERIFIED' and len(ref.get('files',[]))==6
+                            and ref.get('manifest_sha256')==receipts[0]['manifest_sha256'],'QUEUE_READBACK_NOT_VERIFIED')
+                        print('ANDROID_AUTH_QUEUE_14_TO_13_PRIVATE_FIXTURE_6_OF_6_VERIFIED',flush=True)
+                finally:
+                    meta=json_req(DRIVE+folder+'?fields=id,name,shared,appProperties')
+                    if (meta.get('id')==folder and meta.get('name')==title and meta.get('shared') is False
+                       and meta.get('appProperties',{}).get('lwQaDisposable')==marker):
+                        result=json_req(DRIVE+folder+'?fields=id,trashed','PATCH',{'trashed':True})
+                        if result.get('trashed') is not True:raise ValueError('DISPOSABLE_FOLDER_CLEANUP_NOT_VERIFIED')
+                        print('ANDROID_REPORT_TRANSPORT_FIXTURE_TRASH_VERIFIED',flush=True)
+            LW_QUEUE_0
+            cat > "$tmp/server.py" <<'LW_QUEUE_1'
+            """Same-origin family portal backend. The app never supplies a household or file ID here."""
+            import hashlib, json, os, re, sqlite3, stat, sys, time
+            from contextlib import closing
+            from pathlib import Path
+            from dispatch02 import dispatch as official02
+            from family_conversation_lease import V70_URL
+            from drive_live02 import live as drive02, private as private_file
+            from existing_oauth import token_for_formal02
+            from public_menu import run_public
+            from holding_route import holding_news
+            
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            DIR=Path(__file__).resolve().parent
+            TOKEN_RE=re.compile(r'[a-f0-9]{64}\Z')
+            IDS={f'{n:02d}' for n in range(1,16)}
+            
+            def lookup(cookie, *, db, now):
+                # This DB is created only by the separate, verified device enrollment flow.
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return None
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return None
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)) as cx:
+                        row=cx.execute('SELECT member,thread_id FROM enrolled_sessions WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(digest,now)).fetchone()
+                except sqlite3.Error:
+                    return None
+                if row and row[0] in MEMBERS:
+                    return dict(member=row[0],thread=row[1])
+                return None
+            
+            def revoke(cookie, *, db, now):
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return False
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return False
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=rw',uri=True,timeout=2)) as cx:
+                        with cx:
+                            updated=cx.execute('UPDATE enrolled_sessions SET revoked_at=? WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(now,digest,now))
+                            return updated.rowcount==1
+                except sqlite3.Error:
+                    return False
+            
+            def read_report13(config, member, payload):
+                from report13 import run13
+                from release_routes import generation,menu13_from_pm
+                owner=json.loads(private_file(config/(member+'-02.json')).read_text())
+                folder=json.loads(private_file(config/(member+'-13.json')).read_text())
+                if owner.get('member')!=member or folder.get('member')!=member or folder.get('account')!=owner.get('account'):
+                    raise PermissionError('REPORT_OWNER_MISMATCH')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                entry,version=menu13_from_pm(generation(config),owner['account'])
+                r=run13(owner['account'],owner['client_id'],folder['folder_id'],token,payload,entry=entry)
+                out={k:r[k] for k in ('status','choices','catalog_sha256','created_at','data_as_of','report_scope','content_state') if k in r}
+                out['pm_release']=version
+                if r.get('status')=='REPORT_LOOKUP_REMOTE_VERIFIED':
+                    # Existing private Drive permission remains in force; never return a public copy.
+                    out['files']=[{'name':x['name'],'url':'https://drive.google.com/file/d/'+x['id']+'/view'} for x in r['files']]
+                return out
+            
+            def response(req, cookie, *, config=DIR, clock=time.time, reader=None, report_reader=None, holding_reader=None, target_reader=None, review_reader=None, closeout_reader=None):
+                if not isinstance(req,dict) or set(req) not in ({'menu'},{'menu','criteria'}):
+                    return 400,{'error':'INVALID_REQUEST'}
+                menu=req['menu']
+                if not isinstance(menu,str) or menu not in IDS or ('criteria' in req and (menu not in {'05','09','13','14'} or not isinstance(req['criteria'],dict))):
+                    return 400,{'error':'INVALID_MENU'}
+                if not (config/'enabled').is_file():
+                    return 503,{'error':'FORMAL_RUNTIME_NOT_ENABLED'}
+                def use_existing_grant(binding, request):
+                    existing=config.parent.parent/'.family-b07-service'
+                    return drive02(binding,request,token_for=lambda _:token_for_formal02(existing,binding))
+                opts={'read_live':reader if reader is not None else use_existing_grant}
+                db=config/'sessions.sqlite'
+                now=int(clock())
+                if menu=='02':
+                    return official02(req,cookie,lookup_verified_device=lambda c:lookup(c,db=db,now=now),private_config_dir=config,**opts)
+                if menu in {'03','04','05','07','08','09','12','13','14','15'}:
+                    session=lookup(cookie,db=db,now=now)
+                    if not session:
+                        return 401,{'error':'DEVICE_BINDING_REQUIRED'}
+                    if menu=='03':
+                        try:
+                            if target_reader is None:
+                                from menu03_runtime import run03
+                                result=run03(config,config/'menu03-r161',session['member'],ui=True)
+                            else:
+                                result=target_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'TARGET_PROGRESS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='04':
+                        try:
+                            from close04 import load_closeout
+                            result=(closeout_reader or load_closeout)(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'R18_CLOSEOUT_NOT_VERIFIED'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='12':
+                        try:
+                            if review_reader is None:
+                                from review12 import review12
+                                result=review12(config,session['member'])
+                            else:
+                                result=review_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'FORMAL_REVIEW_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='09':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'ticker'}:
+                            return 400,{'error':'INVALID_HOLDING_NEWS_PAYLOAD'}
+                        try:
+                            result=(holding_reader or holding_news)(config,session['member'],payload)
+                        except ValueError as exc:
+                            if str(exc)=='TICKER_NOT_IN_CURRENT_HOLDINGS':
+                                return 400,{'error':'TICKER_NOT_IN_CURRENT_HOLDINGS'}
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        except (OSError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='14':
+                        from report_jobs import submit,status
+                        payload=req.get('criteria',{})
+                        if set(payload) not in ({'create'},{'job'}):
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        if not (config/'report-jobs-enabled').is_file():
+                            return 503,{'error':'REPORT_JOB_NOT_ENABLED'}
+                        try:
+                            result=(submit(config,session['member'],payload['create'],now) if 'create' in payload
+                                 else status(config,session['member'],payload['job'],now))
+                        except ValueError:
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        except (OSError,sqlite3.Error):
+                            return 503,{'error':'REPORT_JOB_UNAVAILABLE'}
+                        if result is None:
+                            return 400,{'error':'REPORT_JOB_NOT_FOUND'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='13':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'date','selection','catalog_sha256'}:
+                            return 400,{'error':'INVALID_REPORT_SELECTION'}
+                        try:
+                            result=(report_reader or read_report13)(config,session['member'],payload)
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'REPORT_NOT_VERIFIED'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu in {'05','08'}:
+                        try:
+                            result=run_public(menu,req.get('criteria',{}),session['member'])
+                        except ValueError:
+                            return 400,{'error':'PUBLIC_EVIDENCE_OR_CRITERIA_INVALID'}
+                        except OSError:
+                            return 503,{'error':'PUBLIC_SOURCE_UNREACHABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='07':
+                        return 200,{'member':session['member'],'menu':menu,'url':V70_URL}
+                    if not revoke(cookie,db=db,now=now):
+                        return 503,{'error':'FORMAL_LOGOUT_NOT_CONFIRMED'}
+                    return 200,{'menu':menu,'signed_out':True}
+                return 503,{'error':'FORMAL_MENU_NOT_CONNECTED'}
+            
+            def main():
+                try:
+                    env=json.loads(sys.stdin.buffer.read(2049))
+                    if not isinstance(env,dict) or set(env)!={'request','device'}: raise ValueError()
+                    code,body=response(env['request'],env['device'])
+                except (OSError, ValueError, TypeError):
+                    code,body=503,{'error':'FORMAL_RUNTIME_UNAVAILABLE'}
+                print(json.dumps({'status':code,'body':body},ensure_ascii=False))
+            if __name__=='__main__':
+                os.umask(0o077)
+                main()
+            LW_QUEUE_1
+            cat > "$tmp/report_jobs.py" <<'LW_QUEUE_2'
+            """Private resumable status for explicit Menu 14 actions, not a scheduled report generator.
+            
+            The CLI worker consumes only user clicks already accepted by the session route.
+            It does not retry interrupted uploads blindly or publish any raw ledger data.
+            """
+            from contextlib import contextmanager
+            import json,os,re,secrets,sqlite3,time
+            from pathlib import Path
+            from publish14 import deliver,stable_private_dir
+            from report14 import prepare14
+            
+            ID=re.compile(r'[a-f0-9]{32}\Z')
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            PENDING_MAX_AGE=300
+            MAX_ACTIVE_AGE=600
+            
+            @contextmanager
+            def queue(config):
+                home=stable_private_dir(config)
+                path=home/'report-jobs.sqlite'
+                fd=os.open(path,os.O_WRONLY|os.O_NOFOLLOW|os.O_CREAT,0o600)
+                os.close(fd)
+                if path.stat().st_uid!=os.geteuid() or path.stat().st_mode&0o077:
+                    raise PermissionError('REPORT_JOB_DB_NOT_PRIVATE')
+                db=sqlite3.connect(path,timeout=5)
+                db.row_factory=sqlite3.Row
+                try:
+                    with db:
+                        db.execute('CREATE TABLE IF NOT EXISTS jobs (job TEXT PRIMARY KEY, member TEXT NOT NULL, request TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, started INTEGER, receipt TEXT, UNIQUE(member,request))')
+                        yield db
+                finally:db.close()
+            
+            def _public(row):
+                r={'job':row['job'],'status':row['state']}
+                if row['receipt']:r['report']=json.loads(row['receipt'])
+                return r
+            
+            def _expire(db,now):
+                db.execute("UPDATE jobs SET state='EXPIRED' WHERE state='QUEUED' AND created<?",(now-PENDING_MAX_AGE,))
+                db.execute("UPDATE jobs SET state='READBACK_NEEDED' WHERE state='RUNNING' AND started<?",(now-MAX_ACTIVE_AGE,))
+                db.execute("DELETE FROM jobs WHERE state!='RUNNING' AND created<?",(now-30*86400,))
+            
+            def submit(config,member,request_id,now):
+                if member not in MEMBERS or not isinstance(request_id,str) or not ID.fullmatch(request_id):
+                    raise ValueError('INVALID_REPORT_JOB_REQUEST')
+                with queue(config) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    _expire(db,now)
+                    row=db.execute('SELECT * FROM jobs WHERE member=? AND request=?',(member,request_id)).fetchone()
+                    if row:return _public(row)
+                    row=db.execute("SELECT * FROM jobs WHERE member=? AND state IN ('QUEUED','RUNNING','READBACK_NEEDED') ORDER BY created DESC LIMIT 1",(member,)).fetchone()
+                    if row:return _public(row)
+                    job=secrets.token_hex(16)
+                    db.execute("INSERT INTO jobs (job, member, request, state, created) VALUES (?,?,?,'QUEUED',?)",(job,member,request_id,now))
+                    return {'job':job,'status':'QUEUED'}
+            
+            def status(config,member,job,now):
+                if member not in MEMBERS or not isinstance(job,str) or not ID.fullmatch(job):
+                    raise ValueError('INVALID_REPORT_JOB_TOKEN')
+                with queue(config) as db:
+                    _expire(db,now)
+                    row=db.execute('SELECT * FROM jobs WHERE job=? AND member=?',(job,member)).fetchone()
+                    return _public(row) if row else None
+            
+            def worker(config,*,prepare=prepare14,publish=deliver,clock=time.time):
+                if not (config/'report-jobs-enabled').is_file():return False
+                now=int(clock())
+                with queue(config) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    _expire(db,now)
+                    item=db.execute("SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created, job LIMIT 1").fetchone()
+                    if not item:return False
+                    db.execute("UPDATE jobs SET state='RUNNING', started=? WHERE job=?",(now,item['job']))
+                began_publish=False
+                try:
+                    with prepare(config,item['member']) as r:
+                        locks=stable_private_dir(config/'report-locks')
+                        began_publish=True
+                        verified=publish(r['plan'],account=r['owner']['account'],client_id=r['owner']['client_id'],
+                           folder=r['folder'],staging=r['staging'],locks=locks,token=r['token'],
+                           generation=r['generation'],confirmed_action=True)
+                        if verified.get('status')!='PERSISTED_REMOTE_VERIFIED':
+                            raise ValueError('ORIGINAL_REPORT_READBACK_NOT_COMPLETE')
+                        state='DELIVERED'
+                        receipt={'status':verified['status'],'attachments':6}
+                except Exception:
+                    state='READBACK_NEEDED' if began_publish else 'REPORT_NOT_RENDERED'
+                    receipt=None
+                with queue(config) as db:
+                    db.execute("UPDATE jobs SET state=?, receipt=? WHERE job=? AND state='RUNNING' AND started=?",
+                               (state,json.dumps(receipt) if receipt else None,item['job'],now))
+                return True
+            
+            if __name__=='__main__':
+                import argparse
+                os.umask(0o077)
+                parser=argparse.ArgumentParser()
+                parser.add_argument('private_runtime',type=Path)
+                args=parser.parse_args()
+                # Process at most one already-requested job per invocation.
+                worker(args.private_runtime)
+            LW_QUEUE_2
+            cat > "$tmp/device_binding.py" <<'LW_QUEUE_3'
+            """One-time device approval for the private Family portal.
+            
+            The browser never displays or asks for a new code. A public PIN may request a
+            binding but never approve it: only an operator with verified household consent
+            may approve the specific pending device through the private admin command.
+            """
+            from contextlib import contextmanager
+            from pathlib import Path
+            import hashlib,os,re,secrets,sqlite3,stat,time
+            NAMES=frozenset(('Arthur','Joseph','MOU','Lilian'))
+            COOKIE=re.compile(r'[0-9a-f]{64}\Z')
+            LABEL=re.compile(r'[0-9a-f]{16}\Z')
+            
+            @contextmanager
+            def database(path,create=False):
+                path=Path(path)
+                parent=path.parent
+                owner=os.geteuid()
+                if (not path.is_absolute() or parent.is_symlink() or not parent.is_dir() or parent.stat().st_uid!=owner
+                    or stat.S_IMODE(parent.stat().st_mode)&0o077):
+                    raise PermissionError('PRIVATE_AUTH_DIRECTORY_REQUIRED')
+                if create and not path.exists():
+                    try: os.close(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600))
+                    except FileExistsError: pass
+                if path.is_symlink() or not path.is_file() or path.stat().st_uid!=owner or path.stat().st_mode & 0o077:
+                    raise PermissionError('PRIVATE_AUTH_FILE_REQUIRED')
+                conn=sqlite3.connect(path.resolve(strict=True).as_uri()+'?mode=rw',uri=True,timeout=3)
+                try:
+                    conn.row_factory=sqlite3.Row
+                    with conn:
+                        if create:
+                            conn.execute('CREATE TABLE IF NOT EXISTS pending_device (digest TEXT PRIMARY KEY,label TEXT UNIQUE NOT NULL,member TEXT NOT NULL,requested_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,approved_at INTEGER)')
+                            conn.execute('CREATE TABLE IF NOT EXISTS paired_devices (digest TEXT PRIMARY KEY,member TEXT NOT NULL,approved_at INTEGER NOT NULL,revoked_at INTEGER)')
+                            conn.execute('CREATE TABLE IF NOT EXISTS enrolled_sessions (cookie_hash TEXT PRIMARY KEY,member TEXT NOT NULL,thread_id TEXT NOT NULL,expires_at INTEGER NOT NULL,revoked_at INTEGER)')
+                        yield conn
+                finally:
+                    conn.close()
+            
+            def digest(raw):
+                return hashlib.sha256(raw.encode('ascii')).hexdigest()
+            
+            def start(path, member, *, pin_was_verified, now):
+                if member not in NAMES or pin_was_verified is not True:
+                    raise PermissionError('PIN_REQUIRED')
+                token,label=secrets.token_hex(32),secrets.token_hex(8)
+                with database(path,create=True) as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    c.execute('DELETE FROM pending_device WHERE expires_at<=?',(now,))
+                    n=c.execute('SELECT count(*) FROM pending_device WHERE member=? AND approved_at IS NULL',(member,)).fetchone()[0]
+                    if n>=4: raise PermissionError('PENDING_LIMIT')
+                    c.execute('INSERT INTO pending_device VALUES (?,?,?,?,?,NULL)',(digest(token),label,member,now,now+900))
+                return {'pending_cookie':token,'reference':label,'expires_at':now+900}
+            
+            def pending_list(path,*,now):
+                with database(path) as c:
+                    return [dict(r) for r in c.execute('SELECT label,member,requested_at FROM pending_device WHERE approved_at IS NULL AND expires_at>? ORDER BY requested_at',(now,))]
+            
+            def approve(path, reference, member, *, consent_verified, now):
+                if member not in NAMES or not isinstance(reference,str) or not LABEL.fullmatch(reference) or consent_verified is not True:
+                    raise PermissionError('VERIFIED_DEVICE_APPROVAL_REQUIRED')
+                with database(path) as c:
+                    r=c.execute('UPDATE pending_device SET approved_at=? WHERE label=? AND member=? AND approved_at IS NULL AND expires_at>?',(now,reference,member,now))
+                    if r.rowcount!=1: raise PermissionError('DEVICE_REQUEST_NOT_FOUND')
+            
+            def redeem(path,pending_cookie,member,*,now):
+                if member not in NAMES or not isinstance(pending_cookie,str) or not COOKIE.fullmatch(pending_cookie):
+                    raise PermissionError('DEVICE_REQUEST_NOT_FOUND')
+                token=secrets.token_hex(32)
+                key=digest(pending_cookie)
+                with database(path) as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    r=c.execute('SELECT approved_at FROM pending_device WHERE digest=? AND member=? AND expires_at>?',(key,member,now)).fetchone()
+                    if r is None: raise PermissionError('DEVICE_REQUEST_NOT_FOUND')
+                    if r[0] is None: return None
+                    c.execute('DELETE FROM pending_device WHERE digest=?',(key,))
+                    c.execute('INSERT INTO paired_devices VALUES (?,?,?,NULL)',(digest(token),member,now))
+                return token
+            
+            def start_session(path, pair_cookie, member, *, pin_was_verified, now):
+                if member not in NAMES or pin_was_verified is not True or not isinstance(pair_cookie,str) or not COOKIE.fullmatch(pair_cookie):
+                    raise PermissionError('APPROVED_DEVICE_REQUIRED')
+                token=secrets.token_hex(32)
+                key=digest(pair_cookie)
+                with database(path) as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    if c.execute('SELECT 1 FROM paired_devices WHERE digest=? AND member=? AND revoked_at IS NULL',(key,member)).fetchone() is None:
+                        raise PermissionError('APPROVED_DEVICE_REQUIRED')
+                    c.execute('DELETE FROM enrolled_sessions WHERE expires_at<=?',(now,))
+                    c.execute('INSERT INTO enrolled_sessions VALUES (?,?,?,?,NULL)',(digest(token),member,secrets.token_hex(16),now+30*86400))
+                return token
+            
+            if __name__=='__main__':
+                import argparse,json
+                p=argparse.ArgumentParser();p.add_argument('path',type=Path)
+                cmds=p.add_subparsers(dest='command',required=True)
+                cmds.add_parser('pending')
+                a=cmds.add_parser('approve');a.add_argument('reference');a.add_argument('member',choices=sorted(NAMES));a.add_argument('--verified-owner-consent',action='store_true',required=True)
+                ns=p.parse_args();now=int(time.time())
+                if ns.command=='pending':
+                    print(json.dumps(pending_list(ns.path,now=now)))
+                else:
+                    approve(ns.path,ns.reference,ns.member,consent_verified=ns.verified_owner_consent,now=now)
+                    print('DEVICE_BINDING_APPROVED')
+            LW_QUEUE_3
+            "$report_python" - <<'LW14_WIRE'
+            import os
+            from pathlib import Path
+            from urllib.error import HTTPError
+            from verify_report_queue_wire import verify
+            try:
+                verify(Path(os.environ['LW_DEST']))
+            except HTTPError as e:
+                print('ANDROID_REPORT_WIRE_HTTP',e.code,flush=True)
+                raise SystemExit(1)
+            except Exception as e:
+                text=str(e)
+                print('ANDROID_REPORT_WIRE_FAILED',type(e).__name__,text if len(text)<100 and text.isupper() and text.replace('_','').isalnum() else '',flush=True)
+                raise SystemExit(1)
+            LW14_WIRE

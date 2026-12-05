@@ -94,4 +94,12 @@ class OnDemandW6Renderer:
                 raise ValueError("W6_WORKBOOK_ARTIFACT_COLLISION")
             output = {**output, "artifacts": {**files, **chapter_files},
                       "analysis_version": f"{output['analysis_version']}+{workbook.VERSION}"}
+        if current["report_content_state"] == "CURRENT_ANALYSIS_PARTIAL":
+            output = {**output,
+                      "analysis_version": f"{output['analysis_version']}+ArthurCurrent-v1",
+                      "report_scope": "CURRENT_ANALYSIS",
+                      "content_state": current["report_content_state"],
+                      "uncomputed_inputs": current["missing_inputs"],
+                      "financial_acceptance": "NOT_ASSERTED",
+                      "formal_output_eligible": False}
         return output

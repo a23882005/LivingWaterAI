@@ -368,3 +368,930 @@ jobs:
                 members=config.get('members',{})
                 print('OLD_PORTAL_ADAPTER_02:',sum('02' in member.get('menu_adapters',{}) for member in members.values()))
             PY
+
+  stage-formal-family-runtime:
+    if: github.event.head_commit.message == 'Stage protected formal family runtime without publishing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Test and stage the family server outside the public website
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 75s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            private="$(dirname "$root")/.livingwater-android-pilot"
+            test -d "$private" && test ! -L "$private"
+            dest="$private/formal-stage"
+            test ! -L "$dest"
+            umask 077
+            stage="$(mktemp -d "$private/formal.XXXXXXXX")"
+            cat > "$stage/family_menu02.py" <<'FORMAL_FILE_0'
+            """LivingWaterAI menu 02, generated from the verified R5.5 read-only sources."""
+            
+            
+            from __future__ import annotations
+            
+            from contextlib import closing
+            from dataclasses import dataclass
+            from decimal import Decimal
+            import hashlib
+            import json
+            from pathlib import Path
+            import re
+            import sqlite3
+            
+            from family_conversation_lease import VerifiedWork, check_menu_login
+            
+            
+            FAMILY_NAMES={"MOU":"mou","JO":"Joseph","AR":"Arthur","LI":"Lilian"}
+            
+            HOUSEHOLD_NAMES = {"AR": "Arthur", "JO": "Joseph", "MOU": "MOU", "LI": "Lilian"}
+            
+            
+            class InputError(ValueError):
+                pass
+            
+            TABLES = (
+                'portfolio_account', 'portfolio_instrument', 'portfolio_position',
+                'account_broker_link', 'account_ownership', 'broker_registry',
+                'cash_account_scope', 'cash_balance_snapshot', 'currency_registry',
+                'funding_domain', 'funding_account_domain_link', 'funding_evaluation',
+                'funding_assignment', 'final_target_version', 'final_target_allocation',
+                'universe_membership', 'universe_confirmation',
+                'protected_funding_claim', 'protected_funding_confirmation',
+                'sgov_role_proposal', 'sgov_role_confirmation',
+                'portfolio_snapshot_run', 'portfolio_snapshot_item', 'portfolio_snapshot_lineage',
+                'permission_policy', 'permission_confirmation',
+                'holding_policy_proposal', 'holding_policy_confirmation', 'funding_source',
+            )
+            
+            def digest(value):
+                return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                    separators=(',', ':'), allow_nan=False).encode()).hexdigest()
+            
+            def _read_reviews(conn, expected_client_id, payload):
+                review_records, review_adoptions = {}, {}
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='holdings_review_record'").fetchone():
+                    rows = conn.execute("""SELECT client_id, review_id, operation_id, receipt_id,
+                        saved_at_utc, record_json FROM holdings_review_record""")
+                    for row in rows:
+                        if row['client_id'] != expected_client_id:
+                            raise InputError('CROSS_CLIENT_ROWS:holdings_review_record')
+                        record = json.loads(row['record_json'])
+                        if record['review_id'] != row['review_id'] or row['review_id'] in review_records:
+                            raise InputError('INVALID_HOLDINGS_REVIEW_RECORD')
+                        review_records[row['review_id']] = {key: row[key] for key in (
+                            'review_id', 'operation_id', 'receipt_id', 'saved_at_utc',
+                        )} | {'record': record}
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='holdings_review_adoption'").fetchone():
+                    for row in conn.execute("SELECT client_id,review_id,receipt_json FROM holdings_review_adoption"):
+                        receipt = json.loads(row['receipt_json'])
+                        if (row['client_id'] != expected_client_id or receipt['binding']['review_id'] != row['review_id']
+                                or row['review_id'] not in review_records):
+                            raise InputError('INVALID_HOLDINGS_ADOPTION_RECEIPT')
+                        key, version = receipt['target_key'], receipt['version']
+                        prior = receipt['previous_version']
+                        versions = {item['version_no']: item for item in payload['final_target_version']
+                                    if item['target_key'] == key and item['lifecycle_state'] == 'CONFIRMED'}
+                        weights = {item['instrument_key']: item['weight_units']
+                                   for item in payload['final_target_allocation']
+                                   if item['target_key'] == key and item['version_no'] == version
+                                   and item['allocation_state'] == 'ACCEPTED'}
+                        if (version not in versions or versions[version]['previous_version_no'] != prior
+                                or (prior is not None and prior not in versions)
+                                or weights != {key: value for key, value in receipt['adopted_weight_units'].items() if value}):
+                            raise InputError('INVALID_HOLDINGS_ADOPTION_TARGET')
+                        review_adoptions[row['review_id']] = receipt
+                return review_records, review_adoptions
+            
+            def read_snapshot(db_path, *, expected_client_id, include_reviews=True, reviews_optional=False):
+                if not isinstance(expected_client_id, str) or not expected_client_id.strip():
+                    raise InputError('CLIENT_REQUIRED')
+                path = Path(db_path).resolve(strict=True)
+                before = hashlib.sha256(path.read_bytes()).hexdigest()
+                with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as conn:
+                    conn.row_factory = sqlite3.Row
+                    conn.execute('PRAGMA query_only=ON')
+                    conn.execute('BEGIN')
+                    identities = [dict(r) for r in conn.execute('SELECT * FROM family_member_identity')]
+                    if len(identities) != 1 or identities[0]['client_id'] != expected_client_id:
+                        raise InputError('CLIENT_MISMATCH')
+                    payload = {}
+                    for table in TABLES:
+                        columns = [r[1] for r in conn.execute('PRAGMA table_info(' + table + ')')]
+                        if not columns:
+                            raise InputError('SCHEMA_MISSING:' + table)
+                        if 'client_id' in columns:
+                            if conn.execute('SELECT 1 FROM ' + table + ' WHERE client_id IS NULL OR client_id <> ? LIMIT 1',
+                                            (expected_client_id,)).fetchone():
+                                raise InputError('CROSS_CLIENT_ROWS:' + table)
+                            rows = conn.execute('SELECT * FROM ' + table + ' WHERE client_id=?',
+                                                (expected_client_id,))
+                        else:
+                            rows = conn.execute('SELECT * FROM ' + table)
+                        payload[table] = sorted((dict(r) for r in rows), key=lambda r: json.dumps(r, sort_keys=True))
+                    review_records, review_adoptions = {}, {}
+                    review_status = 'AVAILABLE' if include_reviews else 'NOT_REQUESTED'
+                    if include_reviews:
+                        try:
+                            review_records, review_adoptions = _read_reviews(conn, expected_client_id, payload)
+                        except (ValueError, KeyError, TypeError, AttributeError, IndexError, sqlite3.Error):
+                            if not reviews_optional:
+                                raise
+                            review_status = 'UNAVAILABLE'
+                    conn.rollback()
+                if hashlib.sha256(path.read_bytes()).hexdigest() != before:
+                    raise InputError('SNAPSHOT_CHANGED_DURING_READ')
+                # Preserve the full histories and original integer/decimal fields. Selecting
+                # an evaluation instant and normalizing owner budgets belong to later seams.
+                return {'schema_version': 'Family.W5.W1Snapshot.v1', 'client_id': expected_client_id,
+                        'source_sha256': before, 'data_provenance': 'SOURCE_BACKED',
+                        'identity': identities[0], 'tables': payload, 'payload_digest': digest(payload),
+                        'holdings_reviews': review_records, 'holdings_review_adoptions': review_adoptions,
+                        'holdings_review_read_status': review_status,
+                        'trade_authorization': 'NONE', 'trade_action': 'NO_TRADE'}
+            
+            
+            DOMAIN = "W8_POST_TRADE_POSITION"
+            
+            def effective_positions(tables):
+                """Zero-inclusive sealed owner snapshots overlay immutable position history."""
+                current={}
+                for row in tables.get("portfolio_position",[]):
+                    key=(row["account_key"],row["instrument_key"])
+                    prev=current.get(key)
+                    if prev is None or row["as_of_utc"]>prev[0]:
+                        current[key]=(row["as_of_utc"],0,row["quantity_decimal"],dict(row))
+                sealed={x["run_id"] for x in tables.get("portfolio_snapshot_run",[]) if x.get("run_state")=="SEALED"}
+                for x in tables.get("portfolio_snapshot_item",[]):
+                    if x.get("domain_code")!=DOMAIN or x.get("field_key")!="quantity_decimal" or x.get("value_state")!="KNOWN" or x.get("run_id") not in sealed:
+                        continue
+                    key=x["entity_key"].split("|",1)
+                    if len(key)!=2:raise ValueError("POST_TRADE_POSITION_KEY_INVALID")
+                    key=tuple(key)
+                    when=x["source_observed_at_utc"];prior=current.get(key)
+                    if prior is None or (when,1)>=(prior[0],prior[1]):
+                        current[key]=(when,1,x["value_text"],dict(x))
+                result=[]
+                for (acct,inst),(when,priority,qty,row) in sorted(current.items()):
+                    if Decimal(qty)==0:continue
+                    data=dict(row)
+                    data.update(account_key=acct,instrument_key=inst,as_of_utc=when,quantity_decimal=qty)
+                    data.setdefault("cost_state","UNKNOWN")
+                    data.setdefault("cost_source_kind","NOT_PROVIDED")
+                    data.setdefault("position_source_kind","OWNER_VERIFIED")
+                    data.setdefault("position_source_reference",row.get("source_reference"))
+                    result.append(data)
+                return result
+            
+            
+            ACCOUNTS = frozenset(('MOU', 'JO', 'AR', 'LI'))
+            
+            LIMIT = 64 * 1024 * 1024
+            
+            @dataclass(frozen=True)
+            class Binding:
+                account: str
+                client_id: str
+                file_id: str
+                family_alias: str
+            
+                def __post_init__(self):
+                    if self.account not in ACCOUNTS or not self.client_id.startswith('fam_') or len(self.client_id) != 36:
+                        raise ValueError('INVALID_FAMILY_BINDING')
+                    if not self.file_id or not self.family_alias:
+                        raise ValueError('INCOMPLETE_FAMILY_BINDING')
+            
+            def inspect(path, binding):
+                p = Path(path).resolve(strict=True)
+                if not p.is_file() or p.stat().st_size > LIMIT:
+                    raise ValueError('INVALID_DATABASE_FILE')
+                # Never upload only the main DB while committed data remains in WAL.
+                for suffix in ('-wal', '-journal'):
+                    sidecar = Path(str(p) + suffix)
+                    if sidecar.exists() and sidecar.stat().st_size:
+                        raise ValueError('UNSEALED_SQLITE_SIDECAR')
+                with p.open('rb') as stream:
+                    header = stream.read(16)
+                if header != b'SQLite format 3\0':
+                    raise ValueError('INVALID_SQLITE_HEADER')
+                with sqlite3.connect(p.as_uri() + '?mode=ro', uri=True) as db:
+                    if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+                        raise ValueError('INTEGRITY_FAILED')
+                    if db.execute('PRAGMA foreign_key_check').fetchall():
+                        raise ValueError('FOREIGN_KEYS_FAILED')
+                    rows = db.execute('SELECT client_id,family_alias FROM family_member_identity').fetchall()
+                    if rows != [(binding.client_id, binding.family_alias)]:
+                        raise PermissionError('FAMILY_IDENTITY_MISMATCH')
+                return {'path': str(p), 'sha256': hashlib.sha256(p.read_bytes()).hexdigest(), 'size': p.stat().st_size}
+            
+            
+            def _project_positions(snapshot):
+                tables = snapshot["tables"]
+                if any(x.get("domain_code") == DOMAIN for x in tables.get("portfolio_snapshot_item", [])):
+                    from copy import deepcopy
+                    snapshot = deepcopy(snapshot)
+                    before = snapshot["payload_digest"]
+                    snapshot["position_history"] = snapshot["tables"]["portfolio_position"]
+                    snapshot["tables"]["portfolio_position"] = effective_positions(snapshot["tables"])
+                    snapshot["historical_payload_digest"] = before
+                    snapshot["payload_digest"] = hashlib.sha256(json.dumps(
+                        snapshot["tables"], ensure_ascii=False, sort_keys=True,
+                        separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+                    snapshot["position_projection"] = "W8_POST_TRADE_CURRENT_V1"
+                return snapshot
+            
+            
+            def read_menu02(*, account, client_id, official_file_id, downloaded_file_id,
+                            db_path, drive_sha256, latest_receipt=None, github_login=None,
+                            payload=None, now=None, verified_work=None):
+                """Read the materialized official file after the conversation's current login check.
+            
+                Binding parameters and the receipt come from the project's private trusted
+                executor context. The menu payload may never select the resource identity.
+                Only the original read-only snapshot and sealed post-trade projection run.
+                """
+                payload = {} if payload is None else payload
+                if not isinstance(payload, dict):
+                    raise ValueError("INVALID_OFFICIAL_INPUT")
+                if any(key in payload for key in ("db_path", "file_id", "client_id", "source_db")):
+                    raise PermissionError("CALLER_RESOURCE_OVERRIDE_REJECTED")
+                household = HOUSEHOLD_NAMES.get(account)
+                if household is None or not re.fullmatch(r"fam_[0-9a-f]{32}", client_id or ""):
+                    raise ValueError("FAMILY_VERIFIED_DRIVE_BINDING_REQUIRED")
+                if verified_work is None:
+                    check_menu_login(household, latest_receipt, github_login, now=now)
+                elif verified_work != VerifiedWork(household, 2):
+                    raise PermissionError("FAMILY_MENU02_WORK_MISMATCH")
+                if not official_file_id or official_file_id != downloaded_file_id:
+                    raise PermissionError("FAMILY_WRONG_MEMBER_RESOURCE")
+                if not isinstance(drive_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", drive_sha256):
+                    raise ValueError("FAMILY_VERIFIED_DRIVE_BINDING_REQUIRED")
+                binding = Binding(account, client_id, official_file_id, FAMILY_NAMES[account])
+                original = inspect(db_path, binding)
+                if original["sha256"] != drive_sha256:
+                    raise RuntimeError("FAMILY_DRIVE_SOURCE_CHANGED")
+                snapshot = read_snapshot(original["path"], expected_client_id=client_id)
+                if snapshot["source_sha256"] != drive_sha256 or snapshot["client_id"] != client_id:
+                    raise PermissionError("OFFICIAL_CLIENT_SNAPSHOT_MISMATCH")
+                snapshot = _project_positions(snapshot)
+                return {"status": "OK", "data_provenance": "SOURCE_BACKED",
+                        "source_sha256": snapshot["source_sha256"], "client_id": snapshot["client_id"],
+                        "snapshot": snapshot, "trade_authorization": "NONE"}
+            FORMAL_FILE_0
+            cat > "$stage/family_conversation_lease.py" <<'FORMAL_FILE_1'
+            """Family conversation registration. Private resource access stays with its provider."""
+            
+            from base64 import b64decode
+            from binascii import Error as Base64Error
+            from dataclasses import dataclass, replace
+            from datetime import timedelta, timezone
+            import re
+            from urllib.parse import unquote, urlsplit
+            
+            
+            RELEASE = "R5.5.4"
+            RECEIPT_HEADER = "登入成功｜本次登入編號："
+            V70_URL = "https://www.happihelp.com/v70-engineering/index.html"
+            LOGIN_REPOSITORY = "a23882005/livingwaterai-family-login-public"
+            HOUSEHOLDS = frozenset({"Arthur", "Joseph", "MOU", "Lilian"})
+            _TAIPEI = timezone(timedelta(hours=8))
+            _STATUSES = frozenset({"登入", "登出", "未啟用", "逾時"})
+            
+            
+            def _key_pattern(household, *, allow_legacy=False):
+                if household not in HOUSEHOLDS:
+                    raise ValueError("登入戶別不符")
+                timestamp = r"[0-9]{14}"
+                prefix = re.escape(household)
+                if allow_legacy and household != "Arthur":
+                    # Existing registrations keep their exact stored key until the next
+                    # confirmed login or switch. Do not translate either side of a check.
+                    prefix = rf"(?:{prefix})?"
+                return prefix + timestamp
+            
+            
+            def receipt_key(household, original_receipt):
+                """Read the identifier field of an already authenticated original receipt."""
+                lines = original_receipt.splitlines() if isinstance(original_receipt, str) else []
+                if not lines or lines[0].startswith(("    ", "\t")):
+                    return None
+                heading = lines[0].strip().removeprefix("**")
+                label = re.match(r"登入成功\s*[｜|]\s*本次登入編號\s*[：:]", heading)
+                if label is None:
+                    return None
+                value = heading[label.end():].lstrip(" *`\t")
+                if not value and len(lines) > 1:
+                    value = lines[1].lstrip(" *`\t")
+                # A closing Markdown marker, punctuation, or citation can follow the
+                # number. A longer word or number must never match by prefix.
+                token = re.match(r"\w+", value)
+                if token and re.fullmatch(_key_pattern(household, allow_legacy=True), token.group()):
+                    return token.group()
+                return None
+            
+            
+            def find_receipt(household, prior_turns):
+                """Use trusted turns in this conversation up to the pending selection.
+            
+                The host supplies message roles and selects genuine registration receipts.
+                Pasted transcripts and text quoted in a message are never host turns.
+                """
+                for turn in reversed(prior_turns):
+                    if turn["role"] != "assistant":
+                        continue
+                    content = turn.get("content")
+                    if receipt_key(household, content):
+                        return content
+                return None
+            
+            
+            @dataclass(frozen=True)
+            class LoginRecord:
+                key: str
+                status: str
+                legacy_metadata: tuple[str, ...] = ()
+            
+                @classmethod
+                def parse(cls, household, markdown):
+                    lines = markdown.removeprefix("\ufeff").splitlines()
+                    if len(lines) not in (2, 4) or not lines[0].startswith("Key "):
+                        raise ValueError("GitHub 登入檔的 Key／Status 格式不符")
+                    if not lines[-1].startswith("Status "):
+                        raise ValueError("GitHub 登入檔缺少 Status")
+                    if len(lines) == 4 and not (
+                        lines[1].startswith("起始時間 ") and lines[2].startswith("結束時間 ")
+                    ):
+                        raise ValueError("GitHub 登入檔的欄位格式不符")
+                    key = lines[0].removeprefix("Key ")
+                    status = lines[-1].removeprefix("Status ")
+                    if status not in _STATUSES:
+                        raise ValueError("GitHub 登入檔的 Status 不符")
+                    if not (status == "未啟用" and not key) and not re.fullmatch(
+                        _key_pattern(household, allow_legacy=True), key
+                    ):
+                        raise ValueError("GitHub 登入檔的 Key 格式不符")
+                    return cls(key, status, tuple(lines[1:-1]))
+            
+                def markdown(self):
+                    return "\n".join((f"Key {self.key}", *self.legacy_metadata, f"Status {self.status}", ""))
+            
+            
+            @dataclass(frozen=True)
+            class Snapshot:
+                household: str
+                version: str
+                record: LoginRecord
+            
+            
+            def read_login_snapshot(household, payload):
+                """Decode the response to the one read of the household's GitHub file."""
+                _key_pattern(household)
+                if not isinstance(payload, dict) or payload.get("isError"):
+                    raise ValueError("GitHub 登入檔未讀取成功")
+                result = payload.get("structuredContent", payload)
+                if not isinstance(result, dict):
+                    raise ValueError("GitHub 登入檔未讀取成功")
+                source = result.get("display_url") or result.get("html_url")
+                if source:
+                    url = urlsplit(source)
+                    path = unquote(url.path)
+                    if (url.scheme, url.hostname) != ("https", "github.com") or not (
+                        path.startswith(f"/{LOGIN_REPOSITORY}/blob/")
+                        and path.endswith(f"/login/{household}登入檔.md")
+                    ):
+                        raise PermissionError("GitHub 登入檔的戶別或來源不符")
+                version, encoding, markdown = result.get("sha"), result.get("encoding"), result.get("content")
+                if not isinstance(version, str) or not version or not isinstance(markdown, str):
+                    raise ValueError("GitHub 登入檔未讀取成功")
+                if encoding == "base64":
+                    try:
+                        markdown = b64decode("".join(markdown.split()), validate=True).decode("utf-8")
+                    except (Base64Error, UnicodeError, ValueError):
+                        raise ValueError("GitHub 登入檔內容無法讀取") from None
+                elif encoding != "utf-8":
+                    raise ValueError("GitHub 登入檔編碼不符")
+                return Snapshot(household, version, LoginRecord.parse(household, markdown))
+            
+            
+            @dataclass(frozen=True)
+            class LoginChange:
+                household: str
+                version: str
+                record: LoginRecord
+            
+                def markdown(self):
+                    return self.record.markdown()
+            
+                def verify(self, readback):
+                    actual = read_login_snapshot(self.household, readback)
+                    if actual.record != self.record:
+                        raise ValueError("GitHub 登記寫入與讀回不一致")
+                    return actual.record
+            
+            
+            def prompt_to_login(snapshot):
+                if snapshot.record.status == "登入":
+                    return "已有對話登入。要把登入切換到這個對話嗎？"
+                return "要在這個對話登入嗎？"
+            
+            
+            def prepare_login(prompted, current, *, confirmed, now):
+                """Prepare a new registration after explicit confirmation in this conversation."""
+                if confirmed is not True:
+                    return None
+                if prompted != current:
+                    raise PermissionError("GitHub 登入登記在確認期間已變更")
+                if now.utcoffset() is None:
+                    raise ValueError("新登入編號的時間須含時區")
+                moment = now.astimezone(_TAIPEI)
+                prefix = current.household
+                key = prefix + moment.strftime("%Y%m%d%H%M%S")
+                if key == current.record.key:
+                    key = prefix + (moment + timedelta(seconds=1)).strftime("%Y%m%d%H%M%S")
+                return LoginChange(current.household, current.version, LoginRecord(key, "登入"))
+            
+            
+            def complete_login(change, readback):
+                record = change.verify(readback)
+                if record.status != "登入":
+                    raise PermissionError("GitHub 登記狀態不是登入")
+                if not re.fullmatch(_key_pattern(change.household), record.key):
+                    raise ValueError("新登入編號須以本戶姓名開頭")
+                return f"{RECEIPT_HEADER}\n{record.key}"
+            
+            
+            def check_menu_login(household, latest_receipt, github_login, *, logout=False, now=None):
+                """Check the supplied genuine receipt and connector result without doing I/O."""
+                key = receipt_key(household, latest_receipt)
+                if key is None:
+                    raise PermissionError("本對話找不到原登入成功回件")
+                snapshot = read_login_snapshot(household, github_login)
+                if snapshot.record.key != key:
+                    raise PermissionError("本對話登入編號與 GitHub 登記不符")
+                if snapshot.record.status != "登入":
+                    raise PermissionError(f"GitHub 登記狀態為「{snapshot.record.status}」")
+                if logout:
+                    return LoginChange(household, snapshot.version, replace(snapshot.record, status="登出"))
+                return None
+            
+            
+            @dataclass(frozen=True)
+            class VerifiedWork:
+                """Receipt for the current work only. The host must start a fresh check for a new selection."""
+            
+                household: str
+                number: int
+            
+            
+            def verify_new_work(household, number, latest_receipt, github_login):
+                if type(number) is not int or not 1 <= number <= 14:
+                    raise ValueError("原選號超出 01–14")
+                check_menu_login(household, latest_receipt, github_login)
+                return VerifiedWork(household, number)
+            
+            
+            def run_menu07(household, latest_receipt, github_login):
+                verify_new_work(household, 7, latest_receipt, github_login)
+                return V70_URL
+            FORMAL_FILE_1
+            cat > "$stage/read02.py" <<'FORMAL_FILE_2'
+            """Read-only adapter for an operator-verified immutable local Drive snapshot."""
+            import json, sys
+            from pathlib import Path
+            from family_menu02 import HOUSEHOLD_NAMES, read_menu02
+            from family_conversation_lease import VerifiedWork
+            
+            def run(config, request):
+                # Server invokes this from the authenticated account-specific command.
+                # No mobile client chooses the input file or supplies the Work assertion.
+                member=config['member']
+                if set(request)!={'member','menu','thread_id'} or request['member']!=member or request['menu']!='02':
+                    raise PermissionError('adapter account mismatch')
+                if HOUSEHOLD_NAMES[config['account']]!=member:
+                    raise PermissionError('adapter household binding mismatch')
+                root=Path(config['trusted_snapshot_dir']).resolve(strict=True)
+                binding=json.loads((root/'source.json').read_text())
+                snap=(root/binding['snapshot_filename']).resolve(strict=True)
+                if not snap.is_relative_to(root): raise PermissionError('snapshot path outside its trusted directory')
+                verified=read_menu02(account=config['account'],client_id=config['client_id'],
+                    official_file_id=config['official_drive_file_id'], downloaded_file_id=binding['downloaded_file_id'],
+                    db_path=snap, drive_sha256=binding['sha256'], verified_work=VerifiedWork(member,2))
+                tables=verified['snapshot']['tables']
+                # Only turn the original checked positions into display text; never expose the full database.
+                from family_menu02 import effective_positions, DOMAIN
+                rows=tables['portfolio_position'] if any(r.get('domain_code')==DOMAIN for r in tables['portfolio_snapshot_item']) else effective_positions(tables)
+                lookup={r.get('instrument_key'):(r.get('ticker') or r.get('symbol') or r.get('instrument_key'))
+                        for r in tables['portfolio_instrument']}
+                out=[f'02 查看持倉｜{member}',*[
+                    f"{lookup.get(r['instrument_key'],r['instrument_key'])}：{r['quantity_decimal']} 單位（紀錄時間 {r['as_of_utc']}）"
+                    for r in rows[:100]]]
+                if len(rows)>100: out.append(f'尚有 {len(rows)-100} 筆未顯示。')
+                if not rows: out.append('此份已核對的帳本沒有有效持倉紀錄。')
+                return {'member':member,'menu':'02','text':'\n'.join(out)}
+            
+            if __name__=='__main__':
+                print(json.dumps(run(json.loads(Path(sys.argv[1]).read_text()),json.load(sys.stdin)),ensure_ascii=False))
+            FORMAL_FILE_2
+            cat > "$stage/drive_live02.py" <<'FORMAL_FILE_3'
+            """Read a single approved, private Drive ledger without storing it on the host."""
+            import base64, hashlib, json, os, re, stat, subprocess, sys, tempfile, time
+            from pathlib import Path
+            from urllib.parse import urlencode
+            from urllib.request import Request, build_opener, HTTPRedirectHandler
+            
+            from family_menu02 import HOUSEHOLD_NAMES
+            from read02 import run as verify
+            
+            OAUTH = "https://oauth2.googleapis.com/token"
+            DRIVE = "https://www.googleapis.com/drive/v3/files/"
+            RO = "https://www.googleapis.com/auth/drive.readonly"
+            MAX_DB = 16 * 1024 * 1024
+            FIELDS = "id,name,size,version,modifiedTime,sha256Checksum,trashed,capabilities(canDownload)"
+            
+            def private(path):
+                p = Path(path)
+                if not p.is_absolute() or p.is_symlink() or not p.is_file():
+                    raise PermissionError("Private file is missing")
+                if "public_html" in p.resolve(strict=True).parts or stat.S_IMODE(p.stat().st_mode) & 0o077:
+                    raise PermissionError("File is not private")
+                return p
+            
+            class NoRedirect(HTTPRedirectHandler):
+                def redirect_request(self, *args, **kwargs):
+                    return None
+            
+            def fetch(url, *, token=None, form=None, limit=65536):
+                headers = {}
+                if token:
+                    headers["Authorization"] = f"Bearer {token}"
+                if form:
+                    headers["Content-Type"] = "application/x-www-form-urlencoded"
+                req = Request(url, headers=headers, data=urlencode(form).encode() if form else None)
+                with build_opener(NoRedirect()).open(req, timeout=5) as response:
+                    raw = response.read(limit + 1)
+                    if len(raw) > limit:
+                        raise ValueError("Drive response exceeded max size")
+                return raw
+            
+            def b64(raw):
+                return base64.urlsafe_b64encode(raw).rstrip(b"=")
+            
+            def sign_in(credentials, request=fetch):
+                c = json.loads(private(credentials).read_text())
+                if c.get("type") != "service_account" or c.get("token_uri") != OAUTH:
+                    raise PermissionError("Only the dedicated Google service account is supported")
+                if not re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.gserviceaccount\.com", c.get("client_email","")):
+                    raise PermissionError("Invalid Google service account")
+                now = int(time.time())
+                parts = [dict(alg="RS256", typ="JWT"), dict(iss=c["client_email"],scope=RO,aud=OAUTH,iat=now,exp=now+300)]
+                message = b".".join(b64(json.dumps(p,separators=(",",":")).encode()) for p in parts)
+                with tempfile.TemporaryDirectory(prefix="lw02-sign-") as d:
+                    key = Path(d)/"key.pem"
+                    fd = os.open(key,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                    with os.fdopen(fd,"w") as f:
+                        f.write(c["private_key"])
+                    signature = subprocess.run(
+                        ["/usr/bin/openssl","dgst","-sha256","-sign",str(key)],
+                        input=message,check=True,capture_output=True,timeout=3
+                    ).stdout
+                response = json.loads(request(OAUTH,form={
+                    "grant_type":"urn:ietf:params:oauth:grant-type:jwt-bearer",
+                    "assertion":(message+b"."+b64(signature)).decode()
+                }))
+                token = response["access_token"]
+                if not isinstance(token,str) or not re.fullmatch(r"[!-~]{30,4000}",token):
+                    raise PermissionError("Invalid OAuth response")
+                return token
+            
+            def live(config, inbound, *, token_for=sign_in, request=fetch):
+                member = config["member"]
+                if (set(inbound)!={"member","menu","thread_id"} or inbound["member"]!=member
+                    or inbound["menu"]!="02" or HOUSEHOLD_NAMES.get(config["account"])!=member):
+                    raise PermissionError("Wrong household for this adapter")
+                fid = config["official_drive_file_id"]
+                if not re.fullmatch(r"[A-Za-z0-9_-]{15,120}",fid):
+                    raise ValueError("Bad configuration file ID")
+                token = token_for(config["drive_service_account_file"])
+                root = DRIVE + fid
+                meta_url = root+"?"+urlencode({"fields":FIELDS,"supportsAllDrives":"true"})
+                before = json.loads(request(meta_url, token=token))
+                crc = before.get("sha256Checksum","")
+                if (before.get("id")!=fid or before.get("trashed") is not False
+                    or before.get("name")!=config["official_drive_file_name"]
+                    or before.get("capabilities",{}).get("canDownload") is not True
+                    or not re.fullmatch(r"[0-9a-f]{64}",crc)
+                    or not str(before.get("version","")).isdigit()
+                    or not 0 < int(before["size"]) <= MAX_DB):
+                    raise PermissionError("Could not verify the approved Drive ledger")
+                db = request(root+"?alt=media&supportsAllDrives=true", token=token, limit=MAX_DB)
+                after = json.loads(request(meta_url, token=token))
+                if (before != after or len(db)!=int(before["size"]) or not db.startswith(b"SQLite format 3\0")
+                    or hashlib.sha256(db).hexdigest()!=crc):
+                    raise ValueError("Drive version or checksum changed; no stale data delivered")
+                with tempfile.TemporaryDirectory(prefix="lw02-read-") as path:
+                    dir = Path(path)
+                    (dir/"ledger.sqlite").write_bytes(db)
+                    (dir/"source.json").write_text(json.dumps(dict(
+                        downloaded_file_id=fid,snapshot_filename="ledger.sqlite",sha256=crc
+                    )))
+                    out = verify(dict(config,trusted_snapshot_dir=path), inbound)
+                out["text"] = "Drive 正式帳本｜來源更新：" + before["modifiedTime"] + "\n" + out["text"]
+                return out
+            
+            if __name__ == "__main__":
+                os.umask(0o077)
+                config = json.loads(private(sys.argv[1]).read_text())
+                print(json.dumps(live(config,json.load(sys.stdin)),ensure_ascii=False))
+            FORMAL_FILE_3
+            cat > "$stage/dispatch02.py" <<'FORMAL_FILE_4'
+            """Server-only entry for official menu 02. No PIN-only or client-selected Drive path."""
+            from pathlib import Path
+            import json, re
+            from drive_live02 import live, private
+            from family_menu02 import HOUSEHOLD_NAMES
+            
+            MEMBERS=frozenset(HOUSEHOLD_NAMES.values())
+            THREAD=re.compile(r'[A-Za-z0-9_-]{16,110}\Z')
+            
+            def dispatch(body, session_cookie, *, lookup_verified_device, private_config_dir, read_live=live):
+                # lookup_verified_device is the host's Google-bound session store, not a client field.
+                # Its contract: only return an active association made after successful Google authorization.
+                if not isinstance(body,dict) or body!={'menu':'02'}:
+                    return 400, {'error':'INVALID_MENU02_REQUEST'}
+                session=lookup_verified_device(session_cookie) if session_cookie else None
+                if not isinstance(session,dict) or session.get('member') not in MEMBERS:
+                    return 401, {'error':'DEVICE_BINDING_REQUIRED'}
+                thread=session.get('thread')
+                if not isinstance(thread,str) or not THREAD.fullmatch(thread):
+                    return 401, {'error':'DEVICE_BINDING_REQUIRED'}
+                member=session['member']
+                try:
+                    p=Path(private_config_dir)/f'{member}-02.json'
+                    conf=json.loads(private(p).read_text())
+                    if conf.get('member')!=member or HOUSEHOLD_NAMES.get(conf.get('account'))!=member:
+                        raise PermissionError('incorrect server binding')
+                    out=read_live(conf,{'member':member,'thread_id':thread,'menu':'02'})
+                    if out.get('member')!=member or out.get('menu')!='02' or not isinstance(out.get('text'),str):
+                        raise PermissionError('bad official receipt')
+                    return 200,{'member':member,'menu':'02','text':out['text']}
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                    return 503,{'error':'OFFICIAL_LEDGER_UNAVAILABLE'}
+            FORMAL_FILE_4
+            cat > "$stage/server.py" <<'FORMAL_FILE_5'
+            """Same-origin family portal backend. The app never supplies a household or file ID here."""
+            import hashlib, json, os, re, sqlite3, stat, sys, time
+            from contextlib import closing
+            from pathlib import Path
+            from dispatch02 import dispatch as official02
+            
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            DIR=Path(__file__).resolve().parent
+            TOKEN_RE=re.compile(r'[a-f0-9]{64}\Z')
+            IDS={f'{n:02d}' for n in range(1,16)}
+            
+            def lookup(cookie, *, db, now):
+                # This DB is created only by the separate, verified device enrollment flow.
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return None
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return None
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)) as cx:
+                        row=cx.execute('SELECT member,thread_id FROM enrolled_sessions WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(digest,now)).fetchone()
+                except sqlite3.Error:
+                    return None
+                if row and row[0] in MEMBERS:
+                    return dict(member=row[0],thread=row[1])
+                return None
+            
+            def response(req, cookie, *, config=DIR, clock=time.time, reader=None):
+                if not isinstance(req,dict) or set(req)!={'menu'}:
+                    return 400,{'error':'INVALID_REQUEST'}
+                menu=req['menu']
+                if not isinstance(menu,str) or menu not in IDS:
+                    return 400,{'error':'INVALID_MENU'}
+                if not (config/'enabled').is_file():
+                    return 503,{'error':'FORMAL_RUNTIME_NOT_ENABLED'}
+                opts={}
+                if reader is not None: opts['read_live']=reader
+                if menu=='02':
+                    return official02(req,cookie,lookup_verified_device=lambda c:lookup(c,db=config/'sessions.sqlite',now=int(clock())),private_config_dir=config,**opts)
+                return 503,{'error':'FORMAL_MENU_NOT_CONNECTED'}
+            
+            def main():
+                try:
+                    env=json.loads(sys.stdin.buffer.read(2049))
+                    if not isinstance(env,dict) or set(env)!={'request','device'}: raise ValueError()
+                    code,body=response(env['request'],env['device'])
+                except (OSError, ValueError, TypeError):
+                    code,body=503,{'error':'FORMAL_RUNTIME_UNAVAILABLE'}
+                print(json.dumps({'status':code,'body':body},ensure_ascii=False))
+            if __name__=='__main__':
+                os.umask(0o077)
+                main()
+            FORMAL_FILE_5
+            cat > "$stage/formal-menu.php" <<'FORMAL_FILE_6'
+            <?php
+            declare(strict_types=1);
+            ini_set('display_errors','0');
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Cache-Control: no-store, private');
+            header('X-Content-Type-Options: nosniff');
+            header('X-Robots-Tag: noindex, nofollow');
+            function stop(int $code,string $error):void {http_response_code($code);echo json_encode(['error'=>$error]);exit;}
+            if(($_SERVER['HTTPS']??'')!=='on'||($_SERVER['HTTP_HOST']??'')!=='www.happihelp.com')stop(403,'HTTPS_REQUIRED');
+            if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||($_SERVER['REQUEST_URI']??'')!=='/livingwater-android-pilot/formal-menu.php')stop(404,'NOT_FOUND');
+            if(($_SERVER['HTTP_ORIGIN']??'')!=='https://www.happihelp.com')stop(403,'ORIGIN_NOT_ALLOWED');
+            if(!preg_match('~^application/json(?:;|$)~i', $_SERVER['CONTENT_TYPE']??''))stop(415,'JSON_REQUIRED');
+            $cookie=$_COOKIE['__Host-LW_DEVICE']??'';
+            if(!is_string($cookie)||!preg_match('/\A[a-f0-9]{64}\z/',$cookie))stop(401,'DEVICE_BINDING_REQUIRED');
+            $raw=file_get_contents('php://input',false,null,0,1025);
+            if($raw===false||strlen($raw)>1024)stop(413,'REQUEST_TOO_LARGE');
+            $body=json_decode($raw);
+            if(!is_object($body)||json_last_error()!==JSON_ERROR_NONE)stop(400,'INVALID_REQUEST');
+            $worker=dirname(__DIR__,2).'/.livingwater-android-pilot/formal/server.py';
+            if(!is_file($worker)||is_link($worker))stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+            $json=json_encode(['request'=>$body,'device'=>$cookie]);
+            if(!is_string($json))stop(400,'INVALID_REQUEST');
+            $opts=[0=>['pipe','r'],1=>['pipe','w'],2=>['file','/dev/null','w']];
+            $p=proc_open(['timeout','35s','python3',$worker],$opts,$pipes,dirname($worker),['PATH'=>'/usr/local/bin:/usr/bin:/bin','PYTHONDONTWRITEBYTECODE'=>'1']);
+            if(!is_resource($p))stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+            $sent=fwrite($pipes[0],$json);
+            fclose($pipes[0]);
+            $answer=stream_get_contents($pipes[1],65537);
+            fclose($pipes[1]);
+            $exit=proc_close($p);
+            if($sent!==strlen($json)||$exit!==0||!is_string($answer)||strlen($answer)>65536)stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+            $reply=json_decode($answer,true);
+            $http=$reply['status']??0;$value=$reply['body']??null;
+            if(!in_array($http,[200,400,401,503],true)||!is_array($value))stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+            http_response_code($http);echo json_encode($value,JSON_UNESCAPED_UNICODE);
+            FORMAL_FILE_6
+            cat > "$stage/test_server.py" <<'FORMAL_FILE_7'
+            import unittest,tempfile,sqlite3,hashlib
+            from pathlib import Path
+            from server import lookup,response
+            class TestServer(unittest.TestCase):
+                def test_scope_and_expiry(self):
+                    with tempfile.TemporaryDirectory() as t:
+                        p=Path(t)
+                        (p/'enabled').touch()
+                        db=p/'sessions.sqlite'
+                        with sqlite3.connect(db) as c:
+                            c.execute('CREATE TABLE enrolled_sessions(cookie_hash TEXT PRIMARY KEY, member TEXT, thread_id TEXT, expires_at INTEGER, revoked_at INTEGER)')
+                            for token,member,exp,revoked in [('a','Arthur',100,None),('b','Joseph',30,None),('c','MOU',100,10)]:
+                                c.execute('INSERT INTO enrolled_sessions VALUES (?,?,?,?,?)',(hashlib.sha256((token*64).encode()).hexdigest(),member,'k'*20,exp,revoked))
+                        db.chmod(0o600)
+                        self.assertEqual(lookup('a'*64,db=db,now=50)['member'],'Arthur')
+                        for bad in ['0022','b'*64,'c'*64,'d'*64]:
+                            self.assertIsNone(lookup(bad,db=db,now=50))
+                        self.assertEqual(response({'menu':'02','member':'MOU'},'a'*64,config=p)[0],400)
+                        self.assertEqual(response({'menu':'02'},'0022',config=p)[0],401)
+                        self.assertEqual(response({'menu':'02'},'a'*64,config=p,clock=lambda:50)[0],503)
+                def test_disabled_until_explicit_activation(self):
+                    with tempfile.TemporaryDirectory() as t:
+                        p=Path(t)
+                        self.assertEqual(response({'menu':'02'},'a'*64,config=p)[1]['error'],'FORMAL_RUNTIME_NOT_ENABLED')
+            FORMAL_FILE_7
+            cat > "$stage/test_dispatch02.py" <<'FORMAL_FILE_8'
+            import os,tempfile,unittest,json
+            from pathlib import Path
+            from dispatch02 import dispatch
+            
+            class Gate(unittest.TestCase):
+                def setup_args(self,p):
+                    p=Path(p)
+                    for member,acct in [('Arthur','AR'),('Joseph','JO')]:
+                        f=p/f'{member}-02.json'
+                        f.write_text(json.dumps(dict(member=member,account=acct)))
+                        f.chmod(0o600)
+                    self.calls=[]
+                    def real(conf,body):
+                        self.calls.append((conf,body))
+                        return {'member':body['member'],'menu':'02','text':'verified fixture'}
+                    return dict(lookup_verified_device=lambda code:
+                                dict(member='Arthur',thread='a'*20) if code=='bound-session' else None,
+                                private_config_dir=p,read_live=real)
+            
+                def test_server_controls_which_household(self):
+                    with tempfile.TemporaryDirectory() as p:
+                        opts=self.setup_args(p)
+                        self.assertEqual(dispatch({'menu':'02','member':'Joseph'},'bound-session',**opts)[0],400)
+                        self.assertEqual(dispatch({'menu':'02','file_id':'Joseph'},'bound-session',**opts)[0],400)
+                        self.assertEqual(self.calls,[])
+                        status,out=dispatch({'menu':'02'},'bound-session',**opts)
+                        self.assertEqual((status,out['member']),(200,'Arthur'))
+                        self.assertEqual(self.calls[0][0]['account'],'AR')
+            
+                def test_no_pin_only_or_anonymous_read(self):
+                    with tempfile.TemporaryDirectory() as p:
+                        opts=self.setup_args(p)
+                        for code in (None,'1234','not-a-session'):
+                            status,out=dispatch({'menu':'02'},code,**opts)
+                            self.assertEqual(status,401)
+                        self.assertEqual(self.calls,[])
+            
+                def test_broken_binding_fails_closed(self):
+                    with tempfile.TemporaryDirectory() as p:
+                        opts=self.setup_args(p)
+                        (Path(p)/'Arthur-02.json').chmod(0o644)
+                        self.assertEqual(dispatch({'menu':'02'},'bound-session',**opts)[0],503)
+                        self.assertEqual(self.calls,[])
+            FORMAL_FILE_8
+            cat > "$stage/test_drive_live02.py" <<'FORMAL_FILE_9'
+            import hashlib, json, unittest
+            from unittest.mock import patch
+            import drive_live02 as module
+            
+            class Drive02(unittest.TestCase):
+                def setUp(self):
+                    self.fid="official_test_ID_01"
+                    self.c=dict(member="Arthur",account="AR",official_drive_file_id=self.fid, official_drive_file_name="Fixture.db",drive_service_account_file="/private/test")
+                    self.inb=dict(member="Arthur",menu="02",thread_id="fixture")
+                    self.db=b"SQLite format 3\0"+b"demo"
+                    self.m=dict(id=self.fid,name="Fixture.db",size=str(len(self.db)),version="4",modifiedTime="2026-12-05T00:00:00Z",sha256Checksum=hashlib.sha256(self.db).hexdigest(),trashed=False,capabilities={"canDownload":True})
+            
+                def invocation(self, *items):
+                    calls=[]
+                    def stub(url, **kw):
+                        calls.append(url)
+                        value=items[len(calls)-1]
+                        return value if isinstance(value,bytes) else json.dumps(value).encode()
+                    with patch.object(module,"verify",return_value=dict(text="fixtures",member="Arthur",menu="02")) as verify:
+                        out=module.live(self.c,self.inb,token_for=lambda _: "test",request=stub)
+                        self.assertIn("來源更新：2026-12-05",out["text"])
+                        self.assertEqual(verify.call_count,1)
+                    self.assertEqual(len(calls),3)
+                    self.assertTrue(all(self.fid in u for u in calls))
+            
+                def test_success(self):
+                    self.invocation(self.m,self.db,self.m)
+            
+                def test_refuses_changed_or_wrong_bytes(self):
+                    for db, after in ((self.db+b"!",self.m),(self.db,dict(self.m,version="5")),(self.db[:-1]+b"x",self.m)):
+                        with self.subTest(after=after["version"]), self.assertRaises(ValueError):
+                            self.invocation(self.m,db,after)
+            
+                def test_wrong_file_and_wrong_household_refused(self):
+                    with self.assertRaises(PermissionError):
+                        self.invocation(dict(self.m,id="substitution"),self.db,self.m)
+                    with self.assertRaises(PermissionError):
+                        module.live(self.c,dict(self.inb,member="Lilian"),token_for=lambda _: self.fail("No outbound request"))
+            
+            if __name__=="__main__":
+                unittest.main()
+            FORMAL_FILE_9
+            cat > "$stage/test_read02.py" <<'FORMAL_FILE_10'
+            from pathlib import Path
+            import hashlib,json,sqlite3,tempfile,unittest
+            from family_menu02 import TABLES
+            from read02 import run
+            
+            class Read02(unittest.TestCase):
+             def test_four_member_bindings(self):
+              for i,(acct,member,alias) in enumerate([('AR','Arthur','Arthur'),('JO','Joseph','Joseph'),('MOU','MOU','mou'),('LI','Lilian','Lilian')],1):
+               with tempfile.TemporaryDirectory() as d:
+                root=Path(d); p=root/'snapshot.sqlite'; fid='fixture'+str(i); cid=f'fam_{i:032x}'
+                with sqlite3.connect(p) as db:
+                 db.execute('CREATE TABLE family_member_identity(client_id,family_alias)')
+                 db.execute('INSERT INTO family_member_identity VALUES (?,?)',(cid,alias))
+                 for table in TABLES:
+                  add=',account_key,instrument_key,as_of_utc,quantity_decimal' if table=='portfolio_position' else ',instrument_key,ticker' if table=='portfolio_instrument' else ''
+                  db.execute('CREATE TABLE '+table+'(client_id'+add+')')
+                 db.execute('INSERT INTO portfolio_position VALUES (?,?,?,?,?)',(cid,'test-account','xyz','2026-01-01','5'))
+                 db.execute('INSERT INTO portfolio_position VALUES (?,?,?,?,?)',(cid,'test-account','xyz','2025-01-01','3'))
+                 db.execute('INSERT INTO portfolio_instrument VALUES (?,?,?)',(cid,'xyz','TEST-TICKER'))
+                digest=hashlib.sha256(p.read_bytes()).hexdigest()
+                conf={'member':member,'account':acct,'client_id':cid,'official_drive_file_id':fid,'trusted_snapshot_dir':d}
+                request={'member':member,'menu':'02','thread_id':'test-thread'}
+                (root/'source.json').write_text(json.dumps(dict(downloaded_file_id=fid,snapshot_filename=p.name,sha256=digest)))
+                self.assertIn('TEST-TICKER：5',run(conf,request)['text'])
+                with self.assertRaises(PermissionError): run(conf,{**request,'member':'different'})
+                (root/'source.json').write_text(json.dumps(dict(downloaded_file_id='foreign',snapshot_filename=p.name,sha256=digest)))
+                with self.assertRaises(PermissionError): run(conf,request)
+                self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(),digest)
+            if __name__=='__main__':unittest.main()
+            FORMAL_FILE_10
+            (cd "$stage" && php -l formal-menu.php && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q)
+            if [ ! -d "$dest" ]; then mkdir -m 700 "$dest"; fi
+            for file in "$stage"/*.py "$stage"/*.php; do
+              base="$(basename "$file")"
+              test ! -L "$dest/$base"
+              install -m 600 "$file" "$stage/$base.checked"
+              mv "$stage/$base.checked" "$dest/$base"
+            done
+            test ! -e "$dest/enabled"
+            test ! -e "$root/livingwater-android-pilot/formal-menu.php"
+            echo PRIVATE_FORMAL_RUNTIME_STAGED_NO_PUBLIC_ROUTE

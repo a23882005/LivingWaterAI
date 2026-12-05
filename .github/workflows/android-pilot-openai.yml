@@ -404,11 +404,11 @@ jobs:
             PY
 
   stage-formal-family-runtime:
-    if: github.event.head_commit.message == 'Stage protected formal family runtime without publishing'
+    if: github.event.head_commit.message == 'Verify official Menu 02 on Hostinger without publishing'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 5
     steps:
-      - name: Test and stage the family server outside the public website
+      - name: Run original Menu 02 against four formal ledgers privately
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
         env:
           LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
@@ -418,17 +418,19 @@ jobs:
           password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
           port: 65002
           envs: LW_DIR
-          command_timeout: 75s
+          command_timeout: 170s
           script: |
             set -eu
             root="${LW_DIR%/}"
             case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
-            private="$(dirname "$root")/.livingwater-android-pilot"
+            parent="$(dirname "$root")"
+            private="$parent/.livingwater-android-pilot"
             test -d "$private" && test ! -L "$private"
             dest="$private/formal-stage"
             test ! -L "$dest"
             umask 077
             stage="$(mktemp -d "$private/formal.XXXXXXXX")"
+            export PYTHONDONTWRITEBYTECODE=1
             cat > "$stage/family_menu02.py" <<'FORMAL_FILE_0'
             """LivingWaterAI menu 02, generated from the verified R5.5 read-only sources."""
             
@@ -1016,7 +1018,7 @@ jobs:
                 fid = config["official_drive_file_id"]
                 if not re.fullmatch(r"[A-Za-z0-9_-]{15,120}",fid):
                     raise ValueError("Bad configuration file ID")
-                token = token_for(config["drive_service_account_file"])
+                token = token_for(config.get("drive_service_account_file"))
                 root = DRIVE + fid
                 meta_url = root+"?"+urlencode({"fields":FIELDS,"supportsAllDrives":"true"})
                 before = json.loads(request(meta_url, token=token))
@@ -1082,12 +1084,126 @@ jobs:
                 except (OSError, ValueError, KeyError, TypeError, RuntimeError):
                     return 503,{'error':'OFFICIAL_LEDGER_UNAVAILABLE'}
             FORMAL_FILE_4
-            cat > "$stage/server.py" <<'FORMAL_FILE_5'
+            cat > "$stage/existing_oauth.py" <<'FORMAL_FILE_5'
+            """Reuse the private Family-Drive grant on the same host, for pinned 02 reads only."""
+            import hmac,json,os,stat
+            from pathlib import Path
+            from drive_live02 import fetch,OAUTH
+            from family_menu02 import HOUSEHOLD_NAMES
+            
+            RESOURCE={'Arthur':'family.arthur','Joseph':'family.joseph','MOU':'family.mou','Lilian':'family.lilian'}
+            
+            def read_legacy_configuration(old_root):
+                # old_root is selected by the server, never derived from submitted content.
+                p=Path(old_root)
+                if p.is_symlink() or not p.is_dir() or p.stat().st_uid!=os.geteuid() or p.stat().st_mode&0o077:
+                    raise PermissionError('EXISTING_FAMILY_GRANT_DIR_NOT_PRIVATE')
+                fd=os.open(p/'runtime.json',os.O_RDONLY|os.O_NOFOLLOW)
+                with os.fdopen(fd,'rb') as f:
+                    st=os.fstat(f.fileno())
+                    if not stat.S_ISREG(st.st_mode) or st.st_size>1048576 or st.st_uid!=os.geteuid() or st.st_mode&0o077:
+                        raise PermissionError('EXISTING_FAMILY_GRANT_FILE_NOT_PRIVATE')
+                    source=json.load(f)
+                if source.get('schema')!='Family-B07-private-runtime-v1':
+                    raise PermissionError('EXISTING_FAMILY_GRANT_SCHEMA')
+                return source
+            
+            def token_for_formal02(old_root, config, request=fetch):
+                source=read_legacy_configuration(old_root)
+                member=config.get('member')
+                if member not in RESOURCE or HOUSEHOLD_NAMES.get(config.get('account'))!=member:
+                    raise PermissionError('EXISTING_FAMILY_GRANT_OWNER')
+                resource=source['resource_config']
+                expected=resource['headers'][RESOURCE[member]]['file_id']
+                if not isinstance(expected,str) or not hmac.compare_digest(expected,config['official_drive_file_id']) or expected not in resource['resources']:
+                    raise PermissionError('EXISTING_FAMILY_GRANT_RESOURCE')
+                raw=source['google_oauth']
+                grant={k:raw[k] for k in ('client_id','client_secret','refresh_token')}
+                grant['grant_type']='refresh_token'
+                out=json.loads(request(OAUTH,form=grant))
+                token=out.get('access_token')
+                if not isinstance(token,str) or not 30<=len(token)<=4000 or any(not 33<=ord(ch)<=126 for ch in token):
+                    raise PermissionError('EXISTING_FAMILY_GRANT_TOKEN')
+                return token
+            FORMAL_FILE_5
+            cat > "$stage/verify_host02.py" <<'FORMAL_FILE_6'
+            """Verify authentic Menu 02 on the real host. No web access, secrets or balances output."""
+            import sys,tempfile,json,os,re,stat,sqlite3,hashlib
+            from urllib.parse import urlencode
+            from pathlib import Path
+            from contextlib import closing
+            from existing_oauth import read_legacy_configuration, token_for_formal02, RESOURCE
+            from drive_live02 import DRIVE, FIELDS, MAX_DB, fetch, live
+            from family_menu02 import HOUSEHOLD_NAMES
+            
+            NAMES={'Arthur':'Arthur.db','Joseph':'Joseph.db','MOU':'mou.db','Lilian':'Lilian.db'}
+            
+            def check(oldroot,dest,pins):
+                state=read_legacy_configuration(oldroot)
+                out=[]
+                for account,member in HOUSEHOLD_NAMES.items():
+                    header=state['resource_config']['headers'][RESOURCE[member]]
+                    fid=header['file_id']
+                    if header['binding']!='BOUND' or not re.fullmatch(r'[A-Za-z0-9_-]{15,120}',fid):
+                        raise ValueError('NOT_BOUND_RESOURCE')
+                    cfg={'member':member,'account':account,'official_drive_file_id':fid,'official_drive_file_name':NAMES[member]}
+                    token=token_for_formal02(oldroot,cfg)
+                    base=DRIVE+fid
+                    query=urlencode({'fields':FIELDS,'supportsAllDrives':'true'})
+                    meta=json.loads(fetch(base+'?'+query,token=token))
+                    if not (meta.get('id')==fid and meta.get('name')==NAMES[member] and meta.get('trashed') is False
+                            and 0<int(meta['size'])<=MAX_DB and meta['capabilities']['canDownload'] is True):
+                        raise ValueError('NOT_CURRENT_OFFICIAL_RESOURCE')
+                    data=fetch(base+'?alt=media&supportsAllDrives=true',token=token,limit=MAX_DB)
+                    if hashlib.sha256(data).hexdigest()!=meta['sha256Checksum']:
+                        raise ValueError('SOURCE_CHANGED')
+                    with tempfile.TemporaryDirectory() as d:
+                        path=Path(d)/'id.sqlite'
+                        path.write_bytes(data)
+                        with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as cx:
+                            row=cx.execute('SELECT client_id FROM family_member_identity').fetchall()
+                        if len(row)!=1 or not re.fullmatch(r'fam_[a-f0-9]{32}',row[0][0]):
+                            raise ValueError('ORIGINAL_IDENTITY_MISSING')
+                        cfg['client_id']=row[0][0]
+                    if hashlib.sha256((fid+':'+cfg['client_id']).encode()).hexdigest()!=pins[member]:
+                        raise PermissionError('ORIGINAL_SOURCES_PIN_MISMATCH')
+                    result=live(cfg,{'member':member,'thread_id':'private-host-02-verification','menu':'02'},token_for=lambda _:token)
+                    if result.get('member')!=member or result.get('menu')!='02' or not result.get('text','').startswith('Drive 正式帳本'):
+                        raise ValueError('ORIGINAL_02_RECEIPT_NOT_VALID')
+                    out.append(cfg)
+                    print('FORMAL_MENU_02_VERIFIED',member)
+                if len({x['official_drive_file_id'] for x in out})!=4:
+                    raise ValueError('CROSS_HOUSEHOLD_RESOURCE')
+                for cfg in out:
+                    target=dest/(cfg['member']+'-02.json')
+                    if target.is_symlink(): raise ValueError('INVALID_CONFIG_PATH')
+                    fd,path=tempfile.mkstemp(prefix='.binding-',dir=dest)
+                    try:
+                        with os.fdopen(fd,'w') as f: json.dump(cfg,f); f.flush(); os.fsync(f.fileno())
+                        os.replace(path,target)
+                    finally:
+                        if os.path.exists(path): os.unlink(path)
+                print('FORMAL_HOST_02_VERIFIED_4_OF_4_WRITE_COUNT_0')
+            if __name__=='__main__':
+                os.umask(0o077)
+                try:
+                    root,dest=map(Path,sys.argv[1:3])
+                    if dest.is_symlink() or not stat.S_ISDIR(dest.stat().st_mode) or dest.stat().st_mode&0o077 or dest.stat().st_uid!=os.geteuid():
+                        raise PermissionError('STAGE_NOT_PRIVATE')
+                    check(root,dest,json.load(sys.stdin))
+                except Exception as e:
+                    print('FORMAL_HOST_02_CHECK_FAILED',type(e).__name__)
+                    sys.exit(1)
+            FORMAL_FILE_6
+            cat > "$stage/server.py" <<'FORMAL_FILE_7'
             """Same-origin family portal backend. The app never supplies a household or file ID here."""
             import hashlib, json, os, re, sqlite3, stat, sys, time
             from contextlib import closing
             from pathlib import Path
             from dispatch02 import dispatch as official02
+            from family_conversation_lease import V70_URL
+            from drive_live02 import live as drive02
+            from existing_oauth import token_for_formal02
             
             MEMBERS={'Arthur','Joseph','MOU','Lilian'}
             DIR=Path(__file__).resolve().parent
@@ -1110,6 +1226,20 @@ jobs:
                     return dict(member=row[0],thread=row[1])
                 return None
             
+            def revoke(cookie, *, db, now):
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return False
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return False
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=rw',uri=True,timeout=2)) as cx:
+                        with cx:
+                            updated=cx.execute('UPDATE enrolled_sessions SET revoked_at=? WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(now,digest,now))
+                            return updated.rowcount==1
+                except sqlite3.Error:
+                    return False
+            
             def response(req, cookie, *, config=DIR, clock=time.time, reader=None):
                 if not isinstance(req,dict) or set(req)!={'menu'}:
                     return 400,{'error':'INVALID_REQUEST'}
@@ -1118,10 +1248,23 @@ jobs:
                     return 400,{'error':'INVALID_MENU'}
                 if not (config/'enabled').is_file():
                     return 503,{'error':'FORMAL_RUNTIME_NOT_ENABLED'}
-                opts={}
-                if reader is not None: opts['read_live']=reader
+                def use_existing_grant(binding, request):
+                    existing=config.parent.parent/'.family-b07-service'
+                    return drive02(binding,request,token_for=lambda _:token_for_formal02(existing,binding))
+                opts={'read_live':reader if reader is not None else use_existing_grant}
+                db=config/'sessions.sqlite'
+                now=int(clock())
                 if menu=='02':
-                    return official02(req,cookie,lookup_verified_device=lambda c:lookup(c,db=config/'sessions.sqlite',now=int(clock())),private_config_dir=config,**opts)
+                    return official02(req,cookie,lookup_verified_device=lambda c:lookup(c,db=db,now=now),private_config_dir=config,**opts)
+                if menu in {'07','15'}:
+                    session=lookup(cookie,db=db,now=now)
+                    if not session:
+                        return 401,{'error':'DEVICE_BINDING_REQUIRED'}
+                    if menu=='07':
+                        return 200,{'member':session['member'],'menu':menu,'url':V70_URL}
+                    if not revoke(cookie,db=db,now=now):
+                        return 503,{'error':'FORMAL_LOGOUT_NOT_CONFIRMED'}
+                    return 200,{'menu':menu,'signed_out':True}
                 return 503,{'error':'FORMAL_MENU_NOT_CONNECTED'}
             
             def main():
@@ -1135,8 +1278,8 @@ jobs:
             if __name__=='__main__':
                 os.umask(0o077)
                 main()
-            FORMAL_FILE_5
-            cat > "$stage/formal-menu.php" <<'FORMAL_FILE_6'
+            FORMAL_FILE_7
+            cat > "$stage/formal-menu.php" <<'FORMAL_FILE_8'
             <?php
             declare(strict_types=1);
             ini_set('display_errors','0');
@@ -1171,9 +1314,12 @@ jobs:
             $reply=json_decode($answer,true);
             $http=$reply['status']??0;$value=$reply['body']??null;
             if(!in_array($http,[200,400,401,503],true)||!is_array($value))stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
+            if($http===200&&($value['menu']??'')==='15'&&($value['signed_out']??false)===true){
+                setcookie('__Host-LW_DEVICE','',['expires'=>1,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);
+            }
             http_response_code($http);echo json_encode($value,JSON_UNESCAPED_UNICODE);
-            FORMAL_FILE_6
-            cat > "$stage/test_server.py" <<'FORMAL_FILE_7'
+            FORMAL_FILE_8
+            cat > "$stage/test_server.py" <<'FORMAL_FILE_9'
             import unittest,tempfile,sqlite3,hashlib
             from pathlib import Path
             from server import lookup,response
@@ -1194,12 +1340,18 @@ jobs:
                         self.assertEqual(response({'menu':'02','member':'MOU'},'a'*64,config=p)[0],400)
                         self.assertEqual(response({'menu':'02'},'0022',config=p)[0],401)
                         self.assertEqual(response({'menu':'02'},'a'*64,config=p,clock=lambda:50)[0],503)
+                        self.assertEqual(response({'menu':'07'},'a'*64,config=p,clock=lambda:50)[1]['url'],'https://www.happihelp.com/v70-engineering/index.html')
+                        with sqlite3.connect(db) as c:
+                            c.execute('INSERT INTO enrolled_sessions VALUES (?,?,?,?,NULL)',(hashlib.sha256(('f'*64).encode()).hexdigest(),'Lilian','x'*20,100))
+                        self.assertEqual(response({'menu':'15'},'a'*64,config=p,clock=lambda:50),(200,{'menu':'15','signed_out':True}))
+                        self.assertEqual(response({'menu':'07'},'a'*64,config=p,clock=lambda:50)[0],401)
+                        self.assertEqual(response({'menu':'07'},'f'*64,config=p,clock=lambda:50)[1]['member'],'Lilian')
                 def test_disabled_until_explicit_activation(self):
                     with tempfile.TemporaryDirectory() as t:
                         p=Path(t)
                         self.assertEqual(response({'menu':'02'},'a'*64,config=p)[1]['error'],'FORMAL_RUNTIME_NOT_ENABLED')
-            FORMAL_FILE_7
-            cat > "$stage/test_dispatch02.py" <<'FORMAL_FILE_8'
+            FORMAL_FILE_9
+            cat > "$stage/test_dispatch02.py" <<'FORMAL_FILE_10'
             import os,tempfile,unittest,json
             from pathlib import Path
             from dispatch02 import dispatch
@@ -1243,8 +1395,8 @@ jobs:
                         (Path(p)/'Arthur-02.json').chmod(0o644)
                         self.assertEqual(dispatch({'menu':'02'},'bound-session',**opts)[0],503)
                         self.assertEqual(self.calls,[])
-            FORMAL_FILE_8
-            cat > "$stage/test_drive_live02.py" <<'FORMAL_FILE_9'
+            FORMAL_FILE_10
+            cat > "$stage/test_drive_live02.py" <<'FORMAL_FILE_11'
             import hashlib, json, unittest
             from unittest.mock import patch
             import drive_live02 as module
@@ -1286,8 +1438,8 @@ jobs:
             
             if __name__=="__main__":
                 unittest.main()
-            FORMAL_FILE_9
-            cat > "$stage/test_read02.py" <<'FORMAL_FILE_10'
+            FORMAL_FILE_11
+            cat > "$stage/test_read02.py" <<'FORMAL_FILE_12'
             from pathlib import Path
             import hashlib,json,sqlite3,tempfile,unittest
             from family_menu02 import TABLES
@@ -1317,15 +1469,45 @@ jobs:
                 with self.assertRaises(PermissionError): run(conf,request)
                 self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(),digest)
             if __name__=='__main__':unittest.main()
-            FORMAL_FILE_10
-            (cd "$stage" && php -l formal-menu.php && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q)
+            FORMAL_FILE_12
+            cat > "$stage/test_existing_oauth.py" <<'FORMAL_FILE_13'
+            from pathlib import Path
+            import unittest,tempfile,json
+            from existing_oauth import token_for_formal02
+            from drive_live02 import OAUTH
+            
+            class Existing(unittest.TestCase):
+                def test_reuse_requires_exact_private_resource(self):
+                    with tempfile.TemporaryDirectory() as t:
+                        f=Path(t)/'runtime.json'
+                        f.write_text(json.dumps(dict(schema='Family-B07-private-runtime-v1',
+                            resource_config={'headers':{'family.arthur':{'file_id':'arthur-asset'}},'resources':{'arthur-asset':{}}},
+                            google_oauth={'client_id':'fixture','client_secret':'fixture','refresh_token':'fixture'})))
+                        f.chmod(0o600)
+                        seen=[]
+                        def reply(url,*,form):
+                            seen.append((url,form['grant_type']))
+                            return json.dumps({'access_token':'A'*33}).encode()
+                        cfg={'member':'Arthur','account':'AR','official_drive_file_id':'arthur-asset'}
+                        for mod in ({'account':'JO'},{'official_drive_file_id':'other-asset'}):
+                            with self.assertRaises(PermissionError): token_for_formal02(t,dict(cfg,**mod),request=reply)
+                        self.assertEqual(seen,[])
+                        self.assertEqual(token_for_formal02(t,cfg,request=reply),'A'*33)
+                        self.assertEqual(seen,[(OAUTH,'refresh_token')])
+                        f.chmod(0o644)
+                        with self.assertRaises(PermissionError): token_for_formal02(t,cfg,request=reply)
+            FORMAL_FILE_13
+            (cd "$stage" && php -l formal-menu.php && python3 -m unittest -q)
+            cat <<'PINS' | python3 "$stage/verify_host02.py" "$parent/.family-b07-service" "$stage"
+            {"Arthur":"066d2cd597dd4bde3393978ce76688f8a94649e68ba0e019b97dc41de6aec3fd","Joseph":"08650e32eee555359ec76e3b52ae1061c649207be395019cd2ef633b7a6ac355","MOU":"a9fc9989462cf9a6b8e241c2f7242cd6b28e7382ebeeed9c30726ca9dfa810a6","Lilian":"b83976da1d37ba44aa413e385eda024b1aadc4bc0462ceca8886b40e75a5a6e6"}
+            PINS
             if [ ! -d "$dest" ]; then mkdir -m 700 "$dest"; fi
-            for file in "$stage"/*.py "$stage"/*.php; do
-              base="$(basename "$file")"
-              test ! -L "$dest/$base"
-              install -m 600 "$file" "$stage/$base.checked"
-              mv "$stage/$base.checked" "$dest/$base"
+            for file in "$stage"/*.py "$stage"/*.php "$stage"/*-02.json; do
+              name="$(basename "$file")"
+              test ! -L "$dest/$name"
+              mv "$file" "$dest/$name"
             done
+            rmdir "$stage"
             test ! -e "$dest/enabled"
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
             echo PRIVATE_FORMAL_RUNTIME_STAGED_NO_PUBLIC_ROUTE

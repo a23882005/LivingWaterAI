@@ -1,0 +1,262 @@
+name: Install Android private report worker
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-install-private-report-worker.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install and verify the private report runtime
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 11m
+          script: |
+            set -eu
+            umask 077
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            command -v flock >/dev/null
+            command -v timeout >/dev/null
+            deps="$dest/report-deps"
+            test ! -e "$deps" && test ! -L "$deps"
+            tmp="$(mktemp -d "$private/install-report.XXXXXXXX")"
+            mkdir -m 700 "$deps"
+            ready=no
+            trap 'rm -rf -- "$tmp"; if [ "$ready" != yes ]; then rm -rf -- "$deps"; fi' EXIT
+            export LW_STAGE="$dest" PYTHONPATH="$dest" PYTHONDONTWRITEBYTECODE=1
+            echo PRIVATE_14_DEPENDENCY_INSTALL
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            if [ -z "$report_python" ]; then
+              if ! python3 -m pip --isolated --disable-pip-version-check install --no-input --target "$deps/bootstrap" 'uv==0.8.20' >"$deps/bootstrap.log" 2>&1; then
+                echo PRIVATE_W6_PYTHON_BOOTSTRAP_UNAVAILABLE
+                exit 1
+              fi
+              uv="$deps/bootstrap/bin/uv"
+              if [ ! -x "$uv" ]; then uv="$(find "$deps/bootstrap" -name uv -type f -print -quit)"; fi
+              test -x "$uv"
+              export UV_PYTHON_INSTALL_DIR="$deps/python"
+              if ! "$uv" python install 3.11 >"$deps/python.log" 2>&1; then
+                echo PRIVATE_W6_PYTHON311_INSTALL_UNAVAILABLE
+                exit 1
+              fi
+              report_python="$("$uv" python find --managed-python 3.11)"
+            fi
+            report_python="$(command -v "$report_python")"
+            case "$report_python" in /*) ;; *) exit 1 ;; esac
+            printf '%s\n' "$report_python" > "$deps/python-path"
+            "$report_python" -c 'import sys; print("PRIVATE_REPORT_PYTHON", ".".join(map(str, sys.version_info[:3])))'
+            if ! "$report_python" -m pip --isolated --disable-pip-version-check install --no-input --target "$deps/pkg" 'XlsxWriter==3.2.5' 'openpyxl==3.1.5' 'playwright==1.55.0' >"$deps/install.log" 2>&1; then
+              echo PRIVATE_W6_PACKAGE_INSTALL_UNAVAILABLE
+              exit 1
+            fi
+            export PYTHONPATH="$deps/pkg:$PYTHONPATH"
+            export PLAYWRIGHT_BROWSERS_PATH="$deps/browsers"
+            if ! "$report_python" -m playwright install chromium --only-shell >"$deps/browser.log" 2>&1; then
+              echo PRIVATE_W6_BROWSER_INSTALL_UNAVAILABLE
+              exit 1
+            fi
+            exe="$(find "$deps/browsers" -path '*/chrome-linux*/headless_shell' -type f -print -quit)"
+            if [ -z "$exe" ]; then exe="$(find "$deps/browsers" -name chrome-headless-shell -type f -print -quit)"; fi
+            test -n "$exe" && test -x "$exe"
+            mkdir -m 700 "$deps/bin"
+            cat > "$deps/bin/chromium" <<'BROWSER_SCRIPT'
+            #!/bin/sh
+            exec "$LW_HEADLESS_EXECUTABLE" --no-sandbox --disable-dev-shm-usage --disable-gpu --no-zygote --single-process --disable-crash-reporter --disable-breakpad "$@"
+            BROWSER_SCRIPT
+            chmod 700 "$deps/bin/chromium"
+            printf '%s\n' "$exe" > "$deps/headless-path"
+            export LW_HEADLESS_EXECUTABLE="$exe"
+            export PATH="$deps/bin:$PATH"
+            export TEST_CHROME="$deps/bin/chromium"
+            "$report_python" - <<'LW14_CHECK'
+            import hashlib,os
+            from pathlib import Path
+            from report14 import prepare14
+            root=Path(os.environ['LW_STAGE'])
+            failed=False
+            approved={'report.pdf','index.html','report.html','report.zip','report_data.xlsx','report_chapters.zip'}
+            for member in ('Arthur','Joseph','MOU','Lilian'):
+                try:
+                    with prepare14(root,member) as r:
+                        plan=r['plan']
+                        if {x['artifact'] for x in plan['uploads']}!=approved:raise ValueError('ARTIFACT_SET')
+                        for row in plan['uploads']:
+                            p=Path(row['path'])
+                            if p.resolve().parent!=r['staging'].resolve():raise ValueError('ARTIFACT_PATH')
+                            raw=p.read_bytes()
+                            if len(raw)!=row['bytes'] or hashlib.sha256(raw).hexdigest()!=row['sha256']:
+                                raise ValueError('ARTIFACT_HASH')
+                    print('FORMAL_14_ORIGINAL_DRY_RENDER',member,'6 OF 6',flush=True)
+                except Exception as exc:
+                    failed=True
+                    exact=str(exc)
+                    print('FORMAL_14_ORIGINAL_DRY_RENDER',member,'FAILED',type(exc).__name__,exact if len(exact)<90 and exact.isupper() and exact.replace('_','').isalnum() else '',flush=True)
+            if failed:raise SystemExit(1)
+            LW14_CHECK
+            cat > "$tmp/run_report_worker.sh" <<'LW_STAGE_0'
+            #!/bin/sh
+            # A Hostinger cron invocation handles at most one job already requested by the user.
+            set -eu
+            umask 077
+            config="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
+            [ -f "$config/enabled" ] && [ ! -L "$config/enabled" ] || exit 0
+            [ -f "$config/report-jobs-enabled" ] && [ ! -L "$config/report-jobs-enabled" ] || exit 0
+            deps="$config/report-deps"
+            [ -d "$deps/pkg" ] && [ -d "$deps/browsers" ] && [ ! -L "$deps" ] || exit 78
+            [ -f "$deps/python-path" ] && [ ! -L "$deps/python-path" ] || exit 78
+            IFS= read -r python < "$deps/python-path"
+            case "$python" in /*) ;; *) exit 78 ;; esac
+            [ -x "$python" ] || exit 78
+            [ -f "$deps/headless-path" ] && [ ! -L "$deps/headless-path" ] && [ -x "$deps/bin/chromium" ] || exit 78
+            IFS= read -r executable < "$deps/headless-path"
+            case "$executable" in "$deps"/browsers/*) ;; *) exit 78 ;; esac
+            [ -x "$executable" ] || exit 78
+            export LW_HEADLESS_EXECUTABLE="$executable" TEST_CHROME="$deps/bin/chromium"
+            export PATH="$deps/bin:/usr/local/bin:/usr/bin:/bin"
+            export PYTHONPATH="$config:$deps/pkg"
+            export PLAYWRIGHT_BROWSERS_PATH="$deps/browsers"
+            export PYTHONDONTWRITEBYTECODE=1
+            cd "$config"
+            # Outlast network stalls cleanly; the queue, not cron, decides whether a job can be retried.
+            exec flock -n "$config/report-worker.lock" timeout 480s "$python" "$config/report_jobs.py" "$config"
+            LW_STAGE_0
+            cat > "$tmp/report_jobs.py" <<'LW_STAGE_1'
+            """Private resumable status for explicit Menu 14 actions, not a scheduled report generator.
+            
+            The CLI worker consumes only user clicks already accepted by the session route.
+            It does not retry interrupted uploads blindly or publish any raw ledger data.
+            """
+            from contextlib import contextmanager
+            import json,os,re,secrets,sqlite3,time
+            from pathlib import Path
+            from publish14 import deliver,stable_private_dir
+            from report14 import prepare14
+            
+            ID=re.compile(r'[a-f0-9]{32}\Z')
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            PENDING_MAX_AGE=300
+            MAX_ACTIVE_AGE=600
+            
+            @contextmanager
+            def queue(config):
+                home=stable_private_dir(config)
+                path=home/'report-jobs.sqlite'
+                fd=os.open(path,os.O_WRONLY|os.O_NOFOLLOW|os.O_CREAT,0o600)
+                os.close(fd)
+                if path.stat().st_uid!=os.geteuid() or path.stat().st_mode&0o077:
+                    raise PermissionError('REPORT_JOB_DB_NOT_PRIVATE')
+                db=sqlite3.connect(path,timeout=5)
+                db.row_factory=sqlite3.Row
+                try:
+                    with db:
+                        db.execute('CREATE TABLE IF NOT EXISTS jobs (job TEXT PRIMARY KEY, member TEXT NOT NULL, request TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, started INTEGER, receipt TEXT, UNIQUE(member,request))')
+                        yield db
+                finally:db.close()
+            
+            def _public(row):
+                r={'job':row['job'],'status':row['state']}
+                if row['receipt']:r['report']=json.loads(row['receipt'])
+                return r
+            
+            def _expire(db,now):
+                db.execute("UPDATE jobs SET state='EXPIRED' WHERE state='QUEUED' AND created<?",(now-PENDING_MAX_AGE,))
+                db.execute("UPDATE jobs SET state='READBACK_NEEDED' WHERE state='RUNNING' AND started<?",(now-MAX_ACTIVE_AGE,))
+                db.execute("DELETE FROM jobs WHERE state!='RUNNING' AND created<?",(now-30*86400,))
+            
+            def submit(config,member,request_id,now):
+                if member not in MEMBERS or not isinstance(request_id,str) or not ID.fullmatch(request_id):
+                    raise ValueError('INVALID_REPORT_JOB_REQUEST')
+                with queue(config) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    _expire(db,now)
+                    row=db.execute('SELECT * FROM jobs WHERE member=? AND request=?',(member,request_id)).fetchone()
+                    if row:return _public(row)
+                    row=db.execute("SELECT * FROM jobs WHERE member=? AND state IN ('QUEUED','RUNNING','READBACK_NEEDED') ORDER BY created DESC LIMIT 1",(member,)).fetchone()
+                    if row:return _public(row)
+                    job=secrets.token_hex(16)
+                    db.execute("INSERT INTO jobs (job, member, request, state, created) VALUES (?,?,?,'QUEUED',?)",(job,member,request_id,now))
+                    return {'job':job,'status':'QUEUED'}
+            
+            def status(config,member,job,now):
+                if member not in MEMBERS or not isinstance(job,str) or not ID.fullmatch(job):
+                    raise ValueError('INVALID_REPORT_JOB_TOKEN')
+                with queue(config) as db:
+                    _expire(db,now)
+                    row=db.execute('SELECT * FROM jobs WHERE job=? AND member=?',(job,member)).fetchone()
+                    return _public(row) if row else None
+            
+            def worker(config,*,prepare=prepare14,publish=deliver,clock=time.time):
+                if not (config/'report-jobs-enabled').is_file():return False
+                now=int(clock())
+                with queue(config) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    _expire(db,now)
+                    item=db.execute("SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created, job LIMIT 1").fetchone()
+                    if not item:return False
+                    db.execute("UPDATE jobs SET state='RUNNING', started=? WHERE job=?",(now,item['job']))
+                began_publish=False
+                try:
+                    with prepare(config,item['member']) as r:
+                        lock_dir=stable_private_dir(config)/'report-locks'
+                        lock_dir.mkdir(mode=0o700,exist_ok=True)
+                        locks=stable_private_dir(lock_dir)
+                        began_publish=True
+                        verified=publish(r['plan'],account=r['owner']['account'],client_id=r['owner']['client_id'],
+                           folder=r['folder'],staging=r['staging'],locks=locks,token=r['token'],
+                           generation=r['generation'],confirmed_action=True)
+                        if verified.get('status')!='PERSISTED_REMOTE_VERIFIED':
+                            raise ValueError('ORIGINAL_REPORT_READBACK_NOT_COMPLETE')
+                        state='DELIVERED'
+                        receipt={'status':verified['status'],'attachments':6}
+                except Exception:
+                    state='READBACK_NEEDED' if began_publish else 'REPORT_NOT_RENDERED'
+                    receipt=None
+                with queue(config) as db:
+                    db.execute("UPDATE jobs SET state=?, receipt=? WHERE job=? AND state='RUNNING' AND started=?",
+                               (state,json.dumps(receipt) if receipt else None,item['job'],now))
+                return True
+            
+            if __name__=='__main__':
+                import argparse
+                os.umask(0o077)
+                parser=argparse.ArgumentParser()
+                parser.add_argument('private_runtime',type=Path)
+                args=parser.parse_args()
+                # Process at most one already-requested job per invocation.
+                worker(args.private_runtime)
+            LW_STAGE_1
+            
+            for f in report_jobs.py run_report_worker.sh; do
+              test ! -d "$dest/$f" && test ! -L "$dest/$f"
+            done
+            chmod 700 "$tmp/run_report_worker.sh"
+            sh -n "$tmp/run_report_worker.sh"
+            "$report_python" -B -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); compile(p.read_text(),str(p),"exec")' "$tmp/report_jobs.py"
+            sh "$tmp/run_report_worker.sh"
+            cp "$tmp/report_jobs.py" "$dest/.report_jobs.py.next"
+            cp "$tmp/run_report_worker.sh" "$dest/.run_report_worker.sh.next"
+            mv -f "$dest/.report_jobs.py.next" "$dest/report_jobs.py"
+            mv -f "$dest/.run_report_worker.sh.next" "$dest/run_report_worker.sh"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled"
+            "$dest/run_report_worker.sh"
+            ready=yes
+            echo ANDROID_14_PERSISTENT_RUNTIME_INSTALLED_4_OF_4_DRY_RENDER_NO_DRIVE_WRITES

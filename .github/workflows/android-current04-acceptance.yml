@@ -1,0 +1,359 @@
+name: Verify private Android 04 current source display
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-current04-acceptance.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify four current official ledgers without writing
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            cat > "$tmp/current04.py" <<'LW_CURRENT04_0'
+            """Display official 04 source facts even when the funding engine cannot price a new run."""
+            from datetime import datetime, timezone
+            from decimal import Decimal, InvalidOperation
+            from hashlib import sha256
+            import json
+            import tempfile
+            from pathlib import Path
+            from drive_live02 import checked_ledger
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            from release_routes import generation, load, PACKS
+            from report14 import SelectedReport
+            
+            def quantity(value):
+                if value is None:
+                    return None
+                try:
+                    return value if isinstance(value,str) and len(value)<=45 and Decimal(value).is_finite() else None
+                except InvalidOperation:
+                    return None
+            
+            def display_label(value):
+                if not isinstance(value,str):
+                    return None
+                result=value.strip()
+                return result if result and len(result)<=100 and all(c.isprintable() for c in result) else None
+            
+            def project(projection, target, member, checked_at, target_note):
+                # Preserve broker/account rows. Do not add two representations of the same holding.
+                records={}
+                for row in projection.get('ledger_only_positions',[]):
+                    key=(row.get('account_key'),row.get('instrument_key'))
+                    previous=records.get(key)
+                    if previous is None or row['observed_at']>previous['observed_at']:
+                        records[key]=row
+                    elif row['observed_at']==previous['observed_at'] and quantity(row.get('quantity'))!=quantity(previous.get('quantity')):
+                        records[key]={**previous,'quantity':None}
+                positions=[]
+                for row in [*projection.get('analysis_security_positions',[]),*records.values()]:
+                    ticker=display_label(row.get('symbol'))
+                    if not ticker:
+                        continue
+                    val=quantity(row.get('quantity'))
+                    if val is not None and Decimal(val)==0:
+                        continue
+                    positions.append({'symbol':ticker,'quantity':val,
+                        'account':display_label(row.get('broker')) or display_label(row.get('account_key')),
+                        'observed_at':display_label(row.get('observed_at')),
+                        'source_overlap':ticker in projection.get('source_layer_conflicts',[])})
+                targets=[]; target_version=None
+                if target:
+                    target_version=target['version']['version_no']
+                    for row,item in zip(target['allocations'],target['instruments'],strict=True):
+                        symbol=display_label(item.get('ticker')) or display_label(item.get('instrument_type'))
+                        if symbol and type(row['weight_units']) is int and 0<=row['weight_units']<=1000000:
+                            targets.append({'symbol':symbol,'weight_percent':str(Decimal(row['weight_units'])/10000)})
+                return {'member':member,'status':'CURRENT_SOURCE_PARTIAL','checked_at':checked_at,
+                    'positions':positions,'targets':targets,'target_version':target_version,
+                    'target_note':target_note,'proposed_amount':None,
+                    'amount_status':'SAME_ROUND_MARKET_AND_FUNDING_NOT_BOUND','database_written':False}
+            
+            def current04(config,member,*,grant=token_for_formal02,read=checked_ledger,version=generation,loader=load):
+                owner=identity(config,member)
+                token=grant(config.parent.parent/'.family-b07-service',owner)
+                raw,meta=read(owner,token=token)
+                expected=meta['sha256Checksum']
+                if meta['id']!=owner['official_drive_file_id'] or sha256(raw).hexdigest()!=expected:
+                    raise PermissionError('CURRENT04_LEDGER_MISMATCH')
+                repo=version(config)/'04'
+                if json.loads((repo/'RELEASE.json').read_bytes()).get('release_commit')!=PACKS['04'][2]:
+                    raise PermissionError('CURRENT04_ORIGINAL_RELEASE_REQUIRED')
+                w8=repo/'系統工程/Family/W8'
+                with tempfile.TemporaryDirectory(dir=config,prefix='mobile04-current-') as temp:
+                    db=Path(temp)/'official.db'
+                    db.write_bytes(raw)
+                    original=loader(w8/'on_demand_project.py','mobile04_original_source')
+                    work=SelectedReport(owner,raw,expected)
+                    work.number=4
+                    menu=original.build_project_menu(family_login=work,project_name=member,login_account=owner['account'],
+                        client_id=owner['client_id'],family_alias='mou' if member=='MOU' else member,
+                        downloaded_db_path=db,official_drive_file_id=owner['official_drive_file_id'],verified_drive_sha256=expected)
+                    # The original read route also applies the W8 post-trade position overlay.
+                    snapshot=menu.select(2,payload={})['result']['snapshot']
+                    if snapshot['client_id']!=owner['client_id'] or snapshot['source_sha256']!=expected:
+                        raise PermissionError('CURRENT04_SNAPSHOT_MISMATCH')
+                    at=datetime.now(timezone.utc).isoformat(timespec='seconds')
+                    sources=loader(w8/'on_demand_current_sources.py','mobile04_current_sources')
+                    projection=sources.read_official_holdings(snapshot,evaluation_at=at)
+                    if projection['client_id']!=owner['client_id'] or projection['source_db_sha256']!=expected:
+                        raise PermissionError('CURRENT04_HOLDING_SCOPE_MISMATCH')
+                    selector=loader(w8/'official_target_input.py','mobile04_target_selection')
+                    try:
+                        target=selector.read_confirmed_weights(snapshot,evaluation_at=at)
+                    except ValueError:
+                        # An incomplete or ambiguous target never hides already verified holdings.
+                        target=None
+                    note=None if target else '此輪未從正式帳本讀到可直接顯示的完整核准目標。'
+                    if not target and member=='Joseph':
+                        note='此處不以舊目標代替 Joseph 的核准文件；可從 12 查閱本人正式目標。'
+                    return project(projection,target,member,at,note)
+            LW_CURRENT04_0
+            cat > "$tmp/server.py" <<'LW_CURRENT04_1'
+            """Same-origin family portal backend. The app never supplies a household or file ID here."""
+            import hashlib, json, os, re, sqlite3, stat, sys, time
+            from contextlib import closing
+            from pathlib import Path
+            from dispatch02 import dispatch as official02
+            from family_conversation_lease import V70_URL
+            from drive_live02 import live as drive02, private as private_file
+            from existing_oauth import token_for_formal02
+            from public_menu import run_public
+            from holding_route import holding_news
+            
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            DIR=Path(__file__).resolve().parent
+            TOKEN_RE=re.compile(r'[a-f0-9]{64}\Z')
+            IDS={f'{n:02d}' for n in range(1,16)}
+            
+            def lookup(cookie, *, db, now):
+                # This DB is created only by the separate, verified device enrollment flow.
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return None
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return None
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)) as cx:
+                        row=cx.execute('SELECT member,thread_id FROM enrolled_sessions WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(digest,now)).fetchone()
+                except sqlite3.Error:
+                    return None
+                if row and row[0] in MEMBERS:
+                    return dict(member=row[0],thread=row[1])
+                return None
+            
+            def revoke(cookie, *, db, now):
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return False
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return False
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=rw',uri=True,timeout=2)) as cx:
+                        with cx:
+                            updated=cx.execute('UPDATE enrolled_sessions SET revoked_at=? WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(now,digest,now))
+                            return updated.rowcount==1
+                except sqlite3.Error:
+                    return False
+            
+            def read_report13(config, member, payload):
+                from report13 import run13
+                from release_routes import generation,menu13_from_pm
+                owner=json.loads(private_file(config/(member+'-02.json')).read_text())
+                folder=json.loads(private_file(config/(member+'-13.json')).read_text())
+                if owner.get('member')!=member or folder.get('member')!=member or folder.get('account')!=owner.get('account'):
+                    raise PermissionError('REPORT_OWNER_MISMATCH')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                entry,version=menu13_from_pm(generation(config),owner['account'])
+                r=run13(owner['account'],owner['client_id'],folder['folder_id'],token,payload,entry=entry)
+                out={k:r[k] for k in ('status','choices','catalog_sha256','created_at','data_as_of','report_scope','content_state') if k in r}
+                out['pm_release']=version
+                if r.get('status')=='REPORT_LOOKUP_REMOTE_VERIFIED':
+                    # Existing private Drive permission remains in force; never return a public copy.
+                    out['files']=[{'name':x['name'],'url':'https://drive.google.com/file/d/'+x['id']+'/view'} for x in r['files']]
+                return out
+            
+            def response(req, cookie, *, config=DIR, clock=time.time, reader=None, report_reader=None, holding_reader=None, target_reader=None, review_reader=None, closeout_reader=None, current04_reader=None):
+                if not isinstance(req,dict) or set(req) not in ({'menu'},{'menu','criteria'}):
+                    return 400,{'error':'INVALID_REQUEST'}
+                menu=req['menu']
+                if not isinstance(menu,str) or menu not in IDS or ('criteria' in req and (menu not in {'05','09','13','14'} or not isinstance(req['criteria'],dict))):
+                    return 400,{'error':'INVALID_MENU'}
+                if not (config/'enabled').is_file():
+                    return 503,{'error':'FORMAL_RUNTIME_NOT_ENABLED'}
+                def use_existing_grant(binding, request):
+                    existing=config.parent.parent/'.family-b07-service'
+                    return drive02(binding,request,token_for=lambda _:token_for_formal02(existing,binding))
+                opts={'read_live':reader if reader is not None else use_existing_grant}
+                db=config/'sessions.sqlite'
+                now=int(clock())
+                if menu=='02':
+                    return official02(req,cookie,lookup_verified_device=lambda c:lookup(c,db=db,now=now),private_config_dir=config,**opts)
+                if menu in {'03','04','05','07','08','09','12','13','14','15'}:
+                    session=lookup(cookie,db=db,now=now)
+                    if not session:
+                        return 401,{'error':'DEVICE_BINDING_REQUIRED'}
+                    if menu=='03':
+                        try:
+                            if target_reader is None:
+                                from menu03_runtime import run03
+                                result=run03(config,config/'menu03-r161',session['member'],ui=True)
+                            else:
+                                result=target_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'TARGET_PROGRESS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='04':
+                        from close04 import load_closeout
+                        from current04 import current04
+                        member=session['member']
+                        history=current=None
+                        try:
+                            candidate=(closeout_reader or load_closeout)(config,member)
+                            if candidate.get('member')==member:history=candidate
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError,ImportError):
+                            pass
+                        try:
+                            candidate=(current04_reader or current04)(config,member)
+                            if candidate.get('member')==member:current=candidate
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError,ImportError,sqlite3.Error):
+                            pass
+                        if history is None and current is None:
+                            return 503,{'error':'DEPLOYMENT_04_SOURCE_UNAVAILABLE'}
+                        return 200,{'member':member,'menu':menu,'result':history,'current':current}
+                    if menu=='12':
+                        try:
+                            if review_reader is None:
+                                from review12 import review12
+                                result=review12(config,session['member'])
+                            else:
+                                result=review_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'FORMAL_REVIEW_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='09':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'ticker'}:
+                            return 400,{'error':'INVALID_HOLDING_NEWS_PAYLOAD'}
+                        try:
+                            result=(holding_reader or holding_news)(config,session['member'],payload)
+                        except ValueError as exc:
+                            if str(exc)=='TICKER_NOT_IN_CURRENT_HOLDINGS':
+                                return 400,{'error':'TICKER_NOT_IN_CURRENT_HOLDINGS'}
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        except (OSError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='14':
+                        from report_jobs import submit,status
+                        payload=req.get('criteria',{})
+                        if set(payload) not in ({'create'},{'job'}):
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        if not (config/'report-jobs-enabled').is_file():
+                            return 503,{'error':'REPORT_JOB_NOT_ENABLED'}
+                        try:
+                            result=(submit(config,session['member'],payload['create'],now) if 'create' in payload
+                                 else status(config,session['member'],payload['job'],now))
+                        except ValueError:
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        except (OSError,sqlite3.Error):
+                            return 503,{'error':'REPORT_JOB_UNAVAILABLE'}
+                        if result is None:
+                            return 400,{'error':'REPORT_JOB_NOT_FOUND'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='13':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'date','selection','catalog_sha256'}:
+                            return 400,{'error':'INVALID_REPORT_SELECTION'}
+                        try:
+                            result=(report_reader or read_report13)(config,session['member'],payload)
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'REPORT_NOT_VERIFIED'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu in {'05','08'}:
+                        try:
+                            result=run_public(menu,req.get('criteria',{}),session['member'])
+                        except ValueError:
+                            return 400,{'error':'PUBLIC_EVIDENCE_OR_CRITERIA_INVALID'}
+                        except OSError:
+                            return 503,{'error':'PUBLIC_SOURCE_UNREACHABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='07':
+                        return 200,{'member':session['member'],'menu':menu,'url':V70_URL}
+                    if not revoke(cookie,db=db,now=now):
+                        return 503,{'error':'FORMAL_LOGOUT_NOT_CONFIRMED'}
+                    return 200,{'menu':menu,'signed_out':True}
+                return 503,{'error':'FORMAL_MENU_NOT_CONNECTED'}
+            
+            def main():
+                try:
+                    env=json.loads(sys.stdin.buffer.read(2049))
+                    if not isinstance(env,dict) or set(env)!={'request','device'}: raise ValueError()
+                    code,body=response(env['request'],env['device'])
+                except (OSError, ValueError, TypeError):
+                    code,body=503,{'error':'FORMAL_RUNTIME_UNAVAILABLE'}
+                print(json.dumps({'status':code,'body':body},ensure_ascii=False))
+            if __name__=='__main__':
+                os.umask(0o077)
+                main()
+            LW_CURRENT04_1
+            "$report_python" - <<'LW_CURRENT04_QA'
+            import os
+            from pathlib import Path
+            from current04 import current04
+            from close04 import load_closeout
+            root=Path(os.environ['LW_DEST'])
+            failed=False
+            for member in ('Arthur','Joseph','MOU','Lilian'):
+                try:
+                    report=current04(root,member)
+                    assert report['member']==member and report['status']=='CURRENT_SOURCE_PARTIAL'
+                    assert report['positions'] and report['database_written'] is False and report['proposed_amount'] is None
+                    assert load_closeout(root,member)['mode']=='HISTORICAL_NOT_LIVE'
+                    print('ANDROID_CURRENT04_READONLY',member,'PASS',flush=True)
+                except Exception as e:
+                    failed=True
+                    msg=str(e)
+                    tag=msg if len(msg)<90 and msg.isupper() and msg.replace('_','').isalnum() else ''
+                    print('ANDROID_CURRENT04_READONLY',member,'FAIL',type(e).__name__,tag,flush=True)
+            if failed:raise SystemExit(1)
+            LW_CURRENT04_QA
+            test ! -e "$dest/enabled"
+            for file in current04.py server.py; do
+              test ! -d "$dest/$file" && test ! -L "$dest/$file"
+            done
+            mv "$tmp/current04.py" "$dest/current04.py"
+            mv "$tmp/server.py" "$dest/server.py"
+            echo PRIVATE_ANDROID_CURRENT04_STAGED_4_OF_4_NO_WRITES

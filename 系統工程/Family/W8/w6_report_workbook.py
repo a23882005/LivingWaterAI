@@ -37,6 +37,7 @@ def _digest(value):
 
 def _rows(data, market, source):
     sections = data.get("verified_sections") or {}
+    partial = data.get("report_content_state") == "CURRENT_ANALYSIS_PARTIAL"
     absent = []
     report_sections = {}
     for key, sheet in SECTIONS.items():
@@ -47,6 +48,10 @@ def _rows(data, market, source):
                       "body": "缺少正式 04 金額，本報告未列金額或交易指令。",
                       "source_reference": "Menu 14 同輪分析回件：04 金額未提供",
                       "data_state": "NOT_PROVIDED"}]
+        if not items and partial:
+            items = [{"heading": sheet, "body": "同輪資料不足，本章未計算。",
+                      "source_reference": "Arthur 本輪分析輸入狀態",
+                      "data_state": "NOT_CALCULATED"}]
         if not isinstance(items, list) or not items:
             absent.append(sheet)
             continue
@@ -57,7 +62,8 @@ def _rows(data, market, source):
                     absent.append(f"{sheet}／第 {index} 列 {field}")
         report_sections[key] = items
     radar = data.get("approved_radar")
-    if not isinstance(radar, dict) or not radar.get("source_reference") or not radar.get("views"):
+    if ((radar is not None or not partial)
+            and (not isinstance(radar, dict) or not radar.get("source_reference") or not radar.get("views"))):
         absent.append("09_市場情境與攻防定位／四組六軸評等及來源")
     if absent:
         raise ValueError("W6_WORKBOOK_REQUIRED_FIELDS: " + "、".join(absent))
@@ -72,20 +78,26 @@ def _rows(data, market, source):
         SHEETS[1]: [["欄位", "原值（JSON）"]] + [[k, canonical(v)] for k, v in sorted(data.items()) if k not in PARTS],
         SHEETS[2]: [["章", "工作表"]] + [[i, s] for i, s in enumerate(SHEETS[2:16], 1)],
         SHEETS[3]: [["摘要項目", "值", "幣別", "來源"],
-                    ["current_total_twd", data["current_total_twd"], "TWD", "03_目前實際配置詳細餅圖"]],
+                    ["current_total_twd", data["current_total_twd"], "TWD",
+                     "已估值帳本證券小計" if partial else "03_目前實際配置詳細餅圖"]],
         SHEETS[4]: [list(ALLOC)] + [[r[k] for k in ALLOC] for r in data["actual"]],
         SHEETS[5]: [["統計組", "來源", "筆數"], ["目前實際配置", SHEETS[4], len(data["actual"])]],
         SHEETS[6]: [list(ALLOC)] + [[r[k] for k in ALLOC] for r in data["target"]],
         SHEETS[7]: [list(DRIFT)] + [[r[k] for k in DRIFT] for r in data["drift"]],
-        SHEETS[16]: [["評等項目", "值（JSON）"]] + [[k, canonical(v)] for k, v in radar.items() if k != "views"]
-                    + [[f"views:{k}", canonical(v)] for k, v in radar["views"].items()],
+        SHEETS[16]: [["評等項目", "值（JSON）"]] + (
+            [["未計算", "null"]] if radar is None else
+            [[k, canonical(v)] for k, v in radar.items() if k != "views"]
+            + [[f"views:{k}", canonical(v)] for k, v in radar["views"].items()]),
         SHEETS[17]: [["券商帳戶", "標的", "數量", "估值TWD", "行情來源", "持倉來源"]],
     }
     quotes = {(r["account_key"], r["instrument_key"]): r for r in market.get("position_values_twd", [])}
     for r in source.get("actual_position_records", []):
-        quote = quotes[r["account_key"], r["instrument_key"]]
+        quote = quotes.get((r["account_key"], r["instrument_key"]))
+        if quote is None and not partial:
+            raise ValueError("W6_WORKBOOK_POSITION_PRICE_REQUIRED")
         rows[SHEETS[17]].append([r["account_key"], r["ticker"], r["quantity"],
-                                str(quote["market_value_twd"]), quote["source_reference"],
+                                str(quote["market_value_twd"]) if quote else "",
+                                quote["source_reference"] if quote else "",
                                 r.get("source_reference")])
     for key, sheet in SECTIONS.items():
         rows[sheet] = [["項目", "內容", "來源", "其他欄位（JSON）"]] + [
@@ -119,9 +131,12 @@ def _read_chapters(directory, expected_digest):
             for heading, body, source, other in _csv_rows(directory, SHEETS.index(sheet))
         ]
     result["verified_sections"] = sections
-    radar = {key: json.loads(value) for key, value in _csv_rows(directory, 16)}
-    radar["views"] = {key.removeprefix("views:"): radar.pop(key)
-                      for key in tuple(radar) if key.startswith("views:")}
+    radar_rows = _csv_rows(directory, 16)
+    radar = None
+    if radar_rows != [["未計算", "null"]]:
+        radar = {key: json.loads(value) for key, value in radar_rows}
+        radar["views"] = {key.removeprefix("views:"): radar.pop(key)
+                          for key in tuple(radar) if key.startswith("views:")}
     result["approved_radar"] = radar
     if result.get("digest") != expected_digest or _digest({k: v for k, v in result.items() if k != "digest"}) != expected_digest:
         raise ValueError("W6_WORKBOOK_CSV_SOURCE_MISMATCH")

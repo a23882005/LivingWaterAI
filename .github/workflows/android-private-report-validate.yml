@@ -1,0 +1,309 @@
+name: Stage private Android report renderer
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-private-report-validate.yml]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify original 14 render with all four current ledgers without Drive writes
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 6m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest" && test ! -e "$dest/enabled"
+            umask 077
+            temp="$(mktemp -d "$private/report14-check.XXXXXXXX")"
+            trap 'rm -rf -- "$temp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$temp:$dest" LW_STAGE="$dest"
+            cat > "$temp/report14.py" <<'LW14_0'
+            """Prepare 14 with the signed-off household report engine and a verified Drive ledger."""
+            from contextlib import contextmanager
+            from datetime import datetime,timezone
+            import hashlib,json,tempfile
+            from pathlib import Path
+            from types import SimpleNamespace
+            from drive_live02 import checked_ledger,private
+            from existing_oauth import token_for_formal02
+            from family_menu02 import HOUSEHOLD_NAMES
+            from release_routes import generation,menu14_from_pm
+            from report13 import FILE
+            
+            def owner_and_folder(config,member):
+                if member not in HOUSEHOLD_NAMES.values():raise PermissionError('INVALID_REPORT_OWNER')
+                owner=json.loads(private(config/(member+'-02.json')).read_text())
+                folder=json.loads(private(config/(member+'-13.json')).read_text())
+                if (member!=owner.get('member') or HOUSEHOLD_NAMES.get(owner.get('account'))!=member
+                    or member!=folder.get('member') or owner['account']!=folder.get('account')
+                    or not FILE.fullmatch(folder.get('folder_id',''))):
+                    raise PermissionError('REPORT_OWNER_MISMATCH')
+                return owner,folder['folder_id']
+            
+            class SelectedReport:
+                number=14
+                def __init__(self,owner,ledger,digest):
+                    self.user_id=owner['account']
+                    self.client_id=owner['client_id']
+                    self.files=SimpleNamespace(ledger_id=owner['official_drive_file_id'])
+                    self.ledger=ledger
+                    self.digest=digest
+                def require_login(self):
+                    return self.user_id
+                def _read_file(self,_provider,ident,path):
+                    if ident!=self.files.ledger_id:raise PermissionError('CROSS_HOUSEHOLD_FILE')
+                    Path(path).write_bytes(self.ledger)
+                    return self.digest
+            
+            def observations_for(config,owner,digest):
+                source=config/(owner['member']+'-14-observations.json')
+                if source.exists():
+                    obj=json.loads(private(source).read_text())
+                    if obj.get('source_db_sha256')==digest and obj.get('client_id')==owner['client_id']:
+                        # The original report pipeline still validates each market observation.
+                        return obj
+                return {'client_id':owner['client_id'],'source_db_sha256':digest,
+                        'evaluation_at':datetime.now(timezone.utc).isoformat(),'trade_authorization':'NONE',
+                        'quotes':[],'classifications':{},'fx_to_twd':{}}
+            
+            @contextmanager
+            def prepare14(config,member,*,grant=token_for_formal02,download=checked_ledger,
+                          renderer=menu14_from_pm,release=generation,observations=observations_for):
+                owner,folder=owner_and_folder(config,member)
+                token=grant(config.parent.parent/'.family-b07-service',owner)
+                blob,meta=download(owner,token=token)
+                digest=meta['sha256Checksum']
+                if hashlib.sha256(blob).hexdigest()!=digest or meta['id']!=owner['official_drive_file_id']:
+                    raise PermissionError('REPORT_INPUT_DIGEST_CHANGED')
+                source=observations(config,owner,digest)
+                if source.get('source_db_sha256')!=digest or source.get('client_id')!=owner['client_id']:
+                    raise PermissionError('REPORT_OBSERVATION_SCOPE_MISMATCH')
+                def observation(snapshot,options):
+                    if snapshot.get('source_sha256')!=digest or snapshot.get('client_id')!=owner['client_id']:
+                        raise PermissionError('REPORT_SNAPSHOT_SCOPE_MISMATCH')
+                    return source
+                with tempfile.TemporaryDirectory(dir=config,prefix='lw14-') as t:
+                    scratch=Path(t)
+                    db=scratch/'current.db'
+                    db.write_bytes(blob)
+                    stage=scratch/'report'
+                    stage.mkdir(mode=0o700)
+                    route='trusted_arthur_current_observations' if owner['account']=='AR' else 'trusted_member_current_observations'
+                    options={'family_login':SelectedReport(owner,blob,digest),
+                             'project_name':member,'family_alias':member,'login_account':owner['account'],
+                             'client_id':owner['client_id'],'downloaded_db_path':db,
+                             'official_drive_file_id':owner['official_drive_file_id'],'verified_drive_sha256':digest,
+                             'official_report_folder_id':folder,'report_staging_dir':stage,route:observation}
+                    pinned=release(config)
+                    r=renderer(pinned,owner['account'],trusted_options=options,payload={})
+                    reply=r['work_reply']
+                    plan=reply.get('result',{})
+                    if (reply.get('status')!='REPORT_UPLOAD_REQUIRED' or plan.get('status')!='STAGED_NOT_PERSISTED'
+                        or len(plan.get('uploads',[]))!=6 or r.get('delivery_confirmed') is not False):
+                        raise ValueError('ORIGINAL_14_STAGE_INCOMPLETE')
+                    yield {'plan':plan,'staging':stage,'folder':folder,'owner':owner,'token':token,'generation':pinned,'pm_release':r['pm_release']}
+            LW14_0
+            cat > "$temp/publish14.py" <<'LW14_1'
+            """One explicit same-household 14 action: write exact artifacts, read back, manifest last."""
+            from contextlib import contextmanager
+            import fcntl,hashlib,json,os,re,secrets
+            from pathlib import Path
+            from urllib.parse import urlencode
+            from urllib.request import build_opener,Request
+            from drive_live02 import NoRedirect,fetch,DRIVE
+            from report13 import ReportDrive,FILE
+            from release_routes import _report_root,load
+            
+            MIME={'text/html','application/pdf','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                  'application/zip','application/json'}
+            UPLOAD='https://www.googleapis.com/upload/drive/v3/files'
+            
+            def stable_private_dir(path):
+                p=Path(path)
+                if p.is_symlink() or not p.is_dir() or p.stat().st_mode&0o077 or p.stat().st_uid!=os.geteuid():
+                    raise PermissionError('PRIVATE_REPORT_STAGING_REQUIRED')
+                return p.resolve(strict=True)
+            
+            @contextmanager
+            def lock(folder,owner):
+                path=folder/(hashlib.sha256(owner.encode()).hexdigest()+'.lock')
+                fd=os.open(path,os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600)
+                try:
+                    fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    yield
+                finally:os.close(fd)
+            
+            class DrivePublish:
+                def __init__(self,token,folder,request=fetch):
+                    self.token=token;self.folder=folder
+                    self.read=ReportDrive(token,folder,request)
+                    self.request=request
+                def ensure_folder(self):
+                    meta=self.read.file(self.folder)
+                    if (meta.get('id')!=self.folder or meta.get('mimeType')!='application/vnd.google-apps.folder'
+                        or meta.get('shared') is not False or meta.get('trashed') is not False):
+                        raise PermissionError('REPORT_OUTPUT_FOLDER_NOT_PRIVATE')
+                def existing(self,name):
+                    s=name.replace('\\','\\\\').replace("'", "\\'")
+                    q=urlencode({'q':f"'{self.folder}' in parents and name = '{s}' and trashed = false",
+                        'fields':'nextPageToken,files(id)','pageSize':10})
+                    found=json.loads(self.request(DRIVE.rstrip('/')+'?'+q,token=self.token,limit=65536))
+                    ids=found['files']
+                    if found.get('nextPageToken') or len(ids)>1:
+                        raise PermissionError('DUPLICATE_REPORT_NAME')
+                    return ids[0]['id'] if ids else None
+                def upload(self,name,mime,data):
+                    if mime not in MIME or not isinstance(data,bytes) or not 0<len(data)<=64*1024*1024:
+                        raise ValueError('REPORT_UPLOAD_CONTENT_NOT_ALLOWED')
+                    existing=self.existing(name)
+                    if existing is not None:return existing
+                    boundary='lw_report_'+secrets.token_hex(20)
+                    metadata=json.dumps({'name':name,'mimeType':mime,'parents':[self.folder]},ensure_ascii=False).encode()
+                    sep=b'--'+boundary.encode()
+                    content=(sep+b'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+metadata
+                        +b'\r\n'+sep+b'\r\nContent-Type: '+mime.encode()+b'\r\n\r\n'+data+b'\r\n'+sep+b'--\r\n')
+                    req=Request(UPLOAD+'?uploadType=multipart&fields=id',data=content,method='POST',
+                        headers={'Authorization':'Bearer '+self.token,'Content-Type':'multipart/related; boundary='+boundary})
+                    with build_opener(NoRedirect()).open(req,timeout=35) as f:
+                        out=json.loads(f.read(65536))
+                    ident=out.get('id')
+                    if not isinstance(ident,str) or not FILE.fullmatch(ident):raise ValueError('REPORT_UPLOAD_ID_INVALID')
+                    return ident
+                def readback(self,ident,name,maximum):
+                    meta=self.read.file(ident)
+                    if meta.get('name')!=name:return None
+                    return self.read.child(ident,maximum)
+            
+            def deliver(plan,*, account,client_id,folder,staging,locks,token,generation,confirmed_action,transport=None):
+                # Construct confirmed_action in the verified session route, never from JSON.
+                if confirmed_action is not True or not isinstance(plan,dict) or plan.get('status')!='STAGED_NOT_PERSISTED':
+                    raise PermissionError('EXPLICIT_MEMBER_REPORT_ACTION_REQUIRED')
+                if any(plan['receipt'].get(k)!=v for k,v in {'account':account,'client_id':client_id,'folder_id':folder}.items()):
+                    raise PermissionError('REPORT_PUBLISH_MEMBER_SCOPE_MISMATCH')
+                dest=stable_private_dir(staging)
+                work_lock=stable_private_dir(locks)
+                path,_=_report_root(generation,account,'standalone14')
+                official=load(path/'W8/on_demand_report_delivery.py','apk_pm_publisher')
+                rows=plan['uploads']
+                if {r['artifact'] for r in rows}!=set(official.ARTIFACT_SUFFIX) or len(rows)!=6:
+                    raise ValueError('REPORT_UPLOAD_SET_INCOMPLETE')
+                # Verify every local file once before issuing any outbound writes.
+                local=[]
+                for row in rows:
+                    p=Path(row['path'])
+                    if p.is_symlink() or not p.is_file() or p.resolve().parent!=dest or row['name']!=p.name or row['mime'] not in MIME:
+                        raise PermissionError('UNAPPROVED_REPORT_STAGE_FILE')
+                    if p.stat().st_size!=row['bytes'] or not 0<row['bytes']<=64*1024*1024:
+                        raise ValueError('REPORT_LOCAL_SIZE_MISMATCH')
+                    blob=p.read_bytes()
+                    if hashlib.sha256(blob).hexdigest()!=row['sha256']:raise ValueError('REPORT_LOCAL_HASH_MISMATCH')
+                    local.append(blob)
+                bridge=transport if transport is not None else DrivePublish(token,folder)
+                if bridge.folder!=folder:
+                    raise PermissionError('REPORT_TRANSPORT_SCOPE_MISMATCH')
+                with lock(work_lock,client_id):
+                    bridge.ensure_folder()
+                    receipts=[];readbacks={}
+                    for row,data in zip(rows,local):
+                        remote=bridge.upload(row['name'],row['mime'],data)
+                        readbacks[remote]=bridge.readback(remote,row['name'],row['bytes'])
+                        if readbacks[remote]!=data:raise ValueError('REPORT_REMOTE_READBACK_FAILED')
+                        receipts.append({'name':row['name'],'parent_id':folder,'success':True,'id':remote})
+                    verified=official.prepare_verified_manifest(plan,receipts,readbacks)
+                    name=verified['manifest_filename']
+                    remote=bridge.upload(name,'application/json',verified['manifest_bytes'])
+                    return official.verify_published_manifest(verified,
+                        {'name':name,'parent_id':folder,'success':True,'id':remote},
+                        bridge.readback(remote,name,len(verified['manifest_bytes'])))
+            LW14_1
+            deps="$(mktemp -d "$private/report-deps.XXXXXXXX")"
+            echo PRIVATE_14_DEPENDENCY_INSTALL
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            if [ -z "$report_python" ]; then
+              if ! python3 -m pip --isolated --disable-pip-version-check install --no-input --target "$deps/bootstrap" 'uv==0.8.20' >"$deps/bootstrap.log" 2>&1; then
+                echo PRIVATE_W6_PYTHON_BOOTSTRAP_UNAVAILABLE
+                exit 1
+              fi
+              uv="$deps/bootstrap/bin/uv"
+              if [ ! -x "$uv" ]; then uv="$(find "$deps/bootstrap" -name uv -type f -print -quit)"; fi
+              test -x "$uv"
+              export UV_PYTHON_INSTALL_DIR="$deps/python"
+              if ! "$uv" python install 3.11 >"$deps/python.log" 2>&1; then
+                echo PRIVATE_W6_PYTHON311_INSTALL_UNAVAILABLE
+                exit 1
+              fi
+              report_python="$("$uv" python find --managed-python 3.11)"
+            fi
+            "$report_python" -c 'import sys; print("PRIVATE_REPORT_PYTHON", ".".join(map(str, sys.version_info[:3])))'
+            if ! "$report_python" -m pip --isolated --disable-pip-version-check install --no-input --target "$deps/pkg" 'XlsxWriter==3.2.5' 'openpyxl==3.1.5' 'playwright==1.55.0' >"$deps/install.log" 2>&1; then
+              echo PRIVATE_W6_PACKAGE_INSTALL_UNAVAILABLE
+              exit 1
+            fi
+            export PYTHONPATH="$deps/pkg:$PYTHONPATH"
+            export PLAYWRIGHT_BROWSERS_PATH="$deps/browsers"
+            if ! "$report_python" -m playwright install chromium >"$deps/browser.log" 2>&1; then
+              echo PRIVATE_W6_BROWSER_INSTALL_UNAVAILABLE
+              exit 1
+            fi
+            exe="$(find "$deps/browsers" -path '*/chrome-linux*/headless_shell' -type f -print -quit)"
+            if [ -z "$exe" ]; then exe="$(find "$deps/browsers" -name chrome-headless-shell -type f -print -quit)"; fi
+            test -n "$exe" && test -x "$exe"
+            mkdir -m 700 "$deps/bin"
+            cat > "$deps/bin/chromium" <<'BROWSER_SCRIPT'
+            #!/bin/sh
+            exec "$LW_HEADLESS_EXECUTABLE" --no-sandbox --disable-dev-shm-usage --disable-gpu --no-zygote --single-process --disable-crash-reporter --disable-breakpad "$@"
+            BROWSER_SCRIPT
+            chmod 700 "$deps/bin/chromium"
+            export LW_HEADLESS_EXECUTABLE="$exe"
+            export PATH="$deps/bin:$PATH"
+            export TEST_CHROME="$deps/bin/chromium"
+            "$report_python" - <<'LW14_CHECK'
+            import hashlib,os
+            from pathlib import Path
+            from report14 import prepare14
+            root=Path(os.environ['LW_STAGE'])
+            failed=False
+            approved={'report.pdf','index.html','report.html','report.zip','report_data.xlsx','report_chapters.zip'}
+            for member in ('Arthur','Joseph','MOU','Lilian'):
+                try:
+                    with prepare14(root,member) as r:
+                        plan=r['plan']
+                        if {x['artifact'] for x in plan['uploads']}!=approved:raise ValueError('ARTIFACT_SET')
+                        for row in plan['uploads']:
+                            p=Path(row['path'])
+                            if p.resolve().parent!=r['staging'].resolve():raise ValueError('ARTIFACT_PATH')
+                            raw=p.read_bytes()
+                            if len(raw)!=row['bytes'] or hashlib.sha256(raw).hexdigest()!=row['sha256']:
+                                raise ValueError('ARTIFACT_HASH')
+                    print('FORMAL_14_ORIGINAL_DRY_RENDER',member,'6 OF 6',flush=True)
+                except Exception as exc:
+                    failed=True
+                    exact=str(exc)
+                    print('FORMAL_14_ORIGINAL_DRY_RENDER',member,'FAILED',type(exc).__name__,exact if len(exact)<90 and exact.isupper() and exact.replace('_','').isalnum() else '',flush=True)
+            if failed:raise SystemExit(1)
+            LW14_CHECK
+            for file in "$temp"/*.py; do
+              name="$(basename "$file")"
+              test ! -L "$dest/$name"
+              mv "$file" "$dest/$name"
+            done
+            echo VERIFIED_ORIGINAL_14_PRIVATELY_STAGED_WITHOUT_DRIVE_WRITES

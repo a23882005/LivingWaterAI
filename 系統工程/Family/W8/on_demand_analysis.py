@@ -43,6 +43,10 @@ class OnDemandAnalysisProvider:
         self.runner_factory = runner_factory
 
     def __call__(self, snapshot, payload):
+        request, runner, _ = self._prepare(snapshot, payload)
+        return request, runner
+
+    def _prepare(self, snapshot, payload, *, report_options=None):
         if (not isinstance(snapshot, dict)
                 or snapshot.get("schema_version") != "Family.W5.W1Snapshot.v1"
                 or not re.fullmatch(r"fam_[0-9a-f]{32}",
@@ -64,7 +68,10 @@ class OnDemandAnalysisProvider:
             question = question.strip()
         # The ChatGPT/operator-bound provider gets the W5 source once for this
         # exact DB version. It cannot pick a different family or a different DB.
-        pack = self.producer(deepcopy(snapshot), {"question": question})
+        asked = {"question": question}
+        if report_options:
+            asked["report_options"] = deepcopy(report_options)
+        pack = self.producer(deepcopy(snapshot), asked)
         if not isinstance(pack, dict):
             raise ValueError("ON_DEMAND_SOURCE_PACK_REQUIRED")
         request = pack.get("request")
@@ -121,4 +128,43 @@ class OnDemandAnalysisProvider:
             spec.loader.exec_module(module)
             runner = module.FamilyRunner(self.repo_root,
                                          context_provider=lambda: deepcopy(context))
-        return deepcopy(request), runner
+        return deepcopy(request), runner, metadata
+
+    def report_inputs(self, snapshot, options=None):
+        """Use the original W5 runner and the producer's same-run W6 evidence."""
+        request, runner, metadata = self._prepare(
+            snapshot, {"question": "產生最新配置報告"}, report_options=options)
+        market = metadata.get("report_market")
+        sections = metadata.get("report_sections")
+        if not isinstance(market, dict) or not isinstance(sections, dict):
+            raise ValueError("W6_CURRENT_INPUTS_MISSING: 同輪行情或各章正式來源")
+
+        binding = {"client_id": request["client_id"], "run_id": request["run_id"],
+                   "source_db_sha256": snapshot["source_sha256"]}
+        if any(evidence.get(key) != value for evidence in (market, sections)
+               for key, value in binding.items()):
+            raise PermissionError("W6_REPORT_EVIDENCE_SOURCE_MISMATCH")
+        if (_iso(market.get("market_as_of")) != _iso(metadata["market_as_of"])
+                or market.get("data_provenance") != "SOURCE_BACKED"
+                or market.get("verified") is not True
+                or sections.get("data_provenance") != "SOURCE_BACKED"
+                or not isinstance(sections.get("source_reference"), str)
+                or not sections["source_reference"].strip()):
+            raise ValueError("W6_REPORT_EVIDENCE_UNVERIFIED")
+
+        result = runner.analyze(request)
+        if not isinstance(result, dict) or result.get("status") != "OK":
+            issues = result.get("issue_codes", []) if isinstance(result, dict) else []
+            raise ValueError(f"W6_W5_ANALYSIS_INCOMPLETE: {', '.join(issues)}")
+        if (result.get("client_id") != binding["client_id"]
+                or result.get("run_id") != binding["run_id"]
+                or _iso(result.get("evaluation_at")) != _iso(request["evaluation_at"])
+                or result.get("data_provenance") != "SOURCE_BACKED"
+                or result.get("trade_action") != "NO_TRADE"):
+            raise PermissionError("W6_W5_RESULT_SOURCE_MISMATCH")
+        result = {**result, "source_db_sha256": binding["source_db_sha256"]}
+        for key in ("approved_w6_section_content", "approved_report_radar",
+                    "report_asset_classifications"):
+            if key in sections:
+                result[key] = sections[key]
+        return deepcopy({"market": market, "engine": result})

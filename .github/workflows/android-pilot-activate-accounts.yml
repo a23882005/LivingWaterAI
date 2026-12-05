@@ -130,7 +130,7 @@ jobs:
             if(!is_object($r))fail(400,'REQUEST_INVALID');
             $payload=json_encode(['ip'=>$_SERVER['REMOTE_ADDR']??'', 'request'=>$r],JSON_INVALID_UTF8_SUBSTITUTE);
             if($payload===false)fail(400,'REQUEST_INVALID');
-            $p=proc_open(['timeout','40s','python3',$script],[0=>['pipe','r'],1=>['pipe','w'],2=>['file','/dev/null']],$pipes,dirname($script),['PATH'=>'/usr/local/bin:/usr/bin:/bin','PYTHONDONTWRITEBYTECODE'=>'1']);
+            $p=proc_open(['timeout','40s','python3',$script],[0=>['pipe','r'],1=>['pipe','w'],2=>['file','/dev/null','w']],$pipes,dirname($script),['PATH'=>'/usr/local/bin:/usr/bin:/bin','PYTHONDONTWRITEBYTECODE'=>'1']);
             if(!is_resource($p))fail(503,'API_UNAVAILABLE');
             $n=0;
             while($n<strlen($payload)){

@@ -43,6 +43,7 @@ on:
       - 'experiments/macro-safety-monthly-research/quarterly_12charts_consensus_20261020/**'
       - 'tests/test_v703_monthly_release.py'
       - 'tests/test_v703_mmfi_fallback.py'
+      - 'tests/test_v703_policy*.py'
       - 'tests/test_macro_safety_monthly.py'
       - 'tests/test_bank_macro_monthly.py'
       - 'tests/test_v703_research_charts.py'

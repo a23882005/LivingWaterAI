@@ -1,0 +1,110 @@
+name: Family 14 / 13 official releases
+run-name: Verify and publish the Family 14 / 13 source releases
+
+on:
+  push:
+    branches: [release/family-menu14-13-20261206]
+    paths:
+      - '.github/workflows/family-menu14-13-official-release.yml'
+      - '系統工程/Family/W8/查核紀錄/Family_Menu14_13_Release_20261206.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: family-menu14-13-release-20261206
+  cancel-in-progress: false
+
+jobs:
+  verify-released-source:
+    name: Verify ${{ matrix.variant }} source
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: Arthur
+            sha: 21f541725c80219658b0724830c0c71561dbdf84
+          - variant: Three households
+            sha: 52e39a18fcf96af5d3790be9b00a477afdd27c92
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate the exact source commit
+        env:
+          SOURCE_SHA: ${{ matrix.sha }}
+          VARIANT: ${{ matrix.variant }}
+          PYTHONPATH: 系統工程/Family/W8/tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          tests=(
+            test_formal_report_source_current test_on_demand_analysis
+            test_on_demand_report_delivery test_on_demand_w6
+            test_w6_current_data test_w6_member_render test_w6_report_radar
+          )
+          if [[ "$VARIANT" == "Arthur" ]]; then
+            tests+=(test_menu14_current_analysis)
+            tests+=(test_nohost_report_menu)
+          fi
+          python -B -m unittest "${tests[@]}" -v
+          printf '%s\n' "Verified $VARIANT source at $SOURCE_SHA. Offline source tests use synthetic fixtures; deployed package and native Menu 13 readback have separate acceptance records." >> "$GITHUB_STEP_SUMMARY"
+
+  publish-verified-source:
+    name: Publish both verified source releases
+    needs: verify-released-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    if: github.ref == 'refs/heads/release/family-menu14-13-20261206'
+    permissions:
+      contents: write
+    steps:
+      - name: Publish and verify pinned releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          publish() {
+            local tag="$1" sha="$2" digest="$3" audience="$4" title="$5"
+            local remote="https://github.com/${GITHUB_REPOSITORY}.git" tag_ref="refs/tags/$tag"
+            local observed notes release_url
+            observed=$(git ls-remote "$remote" "$tag_ref" | cut -f1)
+            if [[ -n "$observed" && "$observed" != "$sha" ]]; then
+              printf 'Existing tag %s targets a different source commit.\n' "$tag" >&2
+              return 1
+            fi
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
+              notes=$(printf '%s\n\n%s\n%s\n\n%s\n%s' \
+                "$audience" \
+                "Source commit: $sha" \
+                "Deployed runtime ZIP SHA-256: $digest" \
+                'GitHub Actions validated this source commit with offline synthetic regressions.' \
+                'The separately accepted production runtime, household inputs, and reports are maintained in private storage.')
+              gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+                --target "$sha" --title "$title" --notes "$notes" --latest=false
+            fi
+            observed=$(git ls-remote "$remote" "$tag_ref" | cut -f1)
+            test "$observed" = "$sha"
+            release_url=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+              --json tagName,isDraft,isPrerelease,url \
+              --jq 'select(.isDraft == false and .isPrerelease == false) | .url')
+            test -n "$release_url"
+            printf '%s %s\n' "$tag" "$release_url" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          publish R5.5.4-Arthur14-v1.3 21f541725c80219658b0724830c0c71561dbdf84 \
+            7b6de9a9f6769863c622ea1701c4e6a66d689118598feb1403e5cc4984eda5f5 \
+            'Menu 14 report generation and Menu 13 readback for the Arthur project.' \
+            'Arthur 14 / 13 · R5.5.4-Arthur14-v1.3'
+          publish R5.5.4-Family14-v1.0 52e39a18fcf96af5d3790be9b00a477afdd27c92 \
+            ad7cf4b376141e91ff067f0d6686c8c40bc3b49a24eb326acfd750c9f032dbcd \
+            'Menu 14 report generation and Menu 13 readback for the three-household release.' \
+            'Family 14 / 13 · R5.5.4-Family14-v1.0'

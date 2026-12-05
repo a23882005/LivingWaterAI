@@ -9,7 +9,7 @@ concurrency: android-pilot-openai-probe
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Verify response handling without family data
         env:

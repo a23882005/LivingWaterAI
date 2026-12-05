@@ -39,7 +39,7 @@ jobs:
               if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
             done
             test -n "$report_python"
-            cat > "$tmp/verify_original_drive_save.py" <<'LW_TEST_ORIGINAL_DRIVE'
+            cat > "$tmp/verify_original_drive_save.py" <<'LW_DRIVE_ONLY_0'
             """Run the original W8 write/backup/readback contract on a disposable Drive SQLite file."""
             import hashlib,importlib,re,json,os,secrets,sqlite3,tempfile,sys
             from pathlib import Path
@@ -48,6 +48,7 @@ jobs:
             from drive_live02 import DRIVE,NoRedirect
             from existing_oauth import token_for_formal02
             from menu03_runtime import identity
+            from direct_drive_save import DriveOnly,save
             UPLOAD='https://www.googleapis.com/upload/drive/v3/files'
             
             def verify(config):
@@ -99,6 +100,7 @@ jobs:
                             db.execute('INSERT INTO family_member_identity VALUES (?,?)',(fake,'Arthur'))
                             db.execute('CREATE TABLE qa_only(value TEXT)')
                             db.execute('INSERT INTO qa_only VALUES (?)',('before',))
+                            db.execute('CREATE TABLE _family_io_receipts(subject TEXT,request_id TEXT,fingerprint TEXT)')
                         boundary='lwprobe'+marker
                         obj={'name':'disposable-original.db','mimeType':'application/vnd.sqlite3','parents':[folder],
                              'appProperties':{'lwadisposable':marker}}
@@ -112,39 +114,521 @@ jobs:
                         original=importlib.import_module('on_demand_drive_io')
                         assert Path(original.__file__).parent.resolve()==runtime.resolve()
                         original.seal_working_copy(source,proposal)
-                        with sqlite3.connect(proposal) as db:db.execute('UPDATE qa_only SET value=?',('after',))
+                        stamp=secrets.token_hex(32)
+                        with sqlite3.connect(proposal) as db:
+                            db.execute('UPDATE qa_only SET value=?',('after',))
+                            db.execute('INSERT INTO _family_io_receipts VALUES (?,?,?)',('account:AR',marker,stamp))
                         writer=original.OnDemandWriteback(original.Binding('AR',fake,fid,'Arthur'),lambda:'AR')
                         plan=writer.prepare(source,proposal)
-                        before=plan['source']['sha256']
-                        file_verified(fid,before)
-                        backup=valid_id(js(DRIVE+fid+'/copy?fields=id','POST',{'name':'disposable-backup.db','parents':[folder]}).get('id'))
-                        fresh=scratch/'from-drive-before.db';back=scratch/'backup-readback.db'
-                        download(fid,before,fresh);download(backup,before,back)
-                        pending=writer.authorize_update(plan,fresh,back,backup,candidate_file_uri=str(proposal),local_upload_supported=True)
-                        if pending['status']!='READY_NOT_PERSISTED' or pending['update_file_args']['fileId']!=fid:
-                            raise ValueError('ORIGINAL_READY_RESULT_MISMATCH')
-                        # This fixture has only one writer. Do not use it to waive concurrent production write protection.
-                        file_verified(fid,before)
-                        reply=json.loads(request(UPLOAD+'/'+fid+'?uploadType=media&fields=id','PATCH',proposal.read_bytes(),'application/vnd.sqlite3'))
-                        assert reply=={'id':fid}
-                        fresh_after=scratch/'from-drive-after.db'
-                        download(fid,plan['candidate']['sha256'],fresh_after)
-                        receipt=writer.verify_readback(plan,fresh_after,fid,[('SELECT value FROM qa_only',[],[('after',)])])
+                        second=DriveOnly({'official_drive_file_id':fid,'official_drive_file_name':obj['name']},token)
+                        receipt=save(writer,plan,{'file_id':fid,'request_id':marker,'fingerprint':stamp},second,scratch)
                         assert receipt['status']=='PERSISTED_REMOTE_VERIFIED'
+                        fresh=scratch/'independent-drive-readback.db'
+                        download(fid,plan['candidate']['sha256'],fresh)
+                        with sqlite3.connect(fresh.as_uri()+'?mode=ro',uri=True) as db:
+                            assert db.execute('SELECT value FROM qa_only').fetchall()==[('after',)]
                         print('ANDROID_ORIGINAL_W8_DRIVE_ONLY_SAME_ID_BACKUP_AND_READBACK_PASSED',flush=True)
                 finally:
                     folder_verified()
                     result=js(DRIVE+folder+'?fields=id,trashed','PATCH',{'trashed':True})
                     assert result.get('trashed') is True
                     print('ANDROID_SINGLE_WRITER_DISPOSABLE_DRIVE_FOLDER_TRASHED',flush=True)
-            LW_TEST_ORIGINAL_DRIVE
-            "$report_python" - <<'LW_RUN_ORIGINAL_DRIVE'
+            LW_DRIVE_ONLY_0
+            cat > "$tmp/direct_drive_save.py" <<'LW_DRIVE_ONLY_1'
+            """Android-only Drive transport for W8. Uses the original preparation/verification."""
+            import hashlib,json,secrets
+            from pathlib import Path
+            from urllib.parse import urlencode
+            from drive_live02 import DRIVE,MAX_DB
+            from docs_drive_writeback import ident,request,UPLOAD
+            
+            class DriveOnly:
+                def __init__(self,owner,token,*,call=request):
+                    self.owner=owner
+                    self.token=token
+                    self.fid=ident(owner['official_drive_file_id'])
+                    self.call=call
+            
+                def rpc(self,url,method='GET',body=None,mime=None,limit=MAX_DB):
+                    return self.call(url,token=self.token,method=method,body=body,mime=mime,limit=limit)
+            
+                def obj(self,url,method='GET',body=None):
+                    return json.loads(self.rpc(url,method,
+                        json.dumps(body).encode() if body is not None else None,
+                        'application/json' if body is not None else None,limit=65536))
+            
+                def meta(self,fid):
+                    fields='id,name,parents,trashed,shared,mimeType,size,sha256Checksum,version,capabilities(canEdit,canDownload,canCopy)'
+                    return self.obj(DRIVE+ident(fid)+'?'+urlencode({'fields':fields,'supportsAllDrives':'true'}))
+            
+                def check_source(self,m):
+                    if (m.get('id')!=self.fid or m.get('name')!=self.owner['official_drive_file_name']
+                        or m.get('trashed') is not False or not all(m.get('capabilities',{}).get(k) is True for k in ('canEdit','canDownload','canCopy'))):
+                        raise PermissionError('DRIVE_ORIGINAL_WRITE_PERMISSION_OR_SCOPE')
+                    return m
+            
+                def read(self,fid,path,*,backup_parent=None):
+                    first=self.meta(fid)
+                    if (first.get('id')!=fid or first.get('trashed') is not False
+                        or first.get('capabilities',{}).get('canDownload') is not True):
+                        raise PermissionError('DRIVE_READBACK_SCOPE')
+                    if fid==self.fid:self.check_source(first)
+                    elif first.get('parents')!=[backup_parent] or first.get('shared') is not False:
+                        raise PermissionError('DRIVE_BACKUP_SCOPE')
+                    b=self.rpc(DRIVE+fid+'?alt=media&supportsAllDrives=true')
+                    if (first!=self.meta(fid) or hashlib.sha256(b).hexdigest()!=first.get('sha256Checksum')
+                        or len(b)!=int(first.get('size',-1))):
+                        raise RuntimeError('DRIVE_READBACK_CHANGED')
+                    path.write_bytes(b)
+                    return first
+            
+                def backup(self,source_sha):
+                    m=self.check_source(self.meta(self.fid))
+                    if m.get('sha256Checksum')!=source_sha:
+                        raise RuntimeError('DRIVE_SOURCE_CHANGED_BEFORE_BACKUP')
+                    # Keep a backup in the ledger's private directory, or the owner-authorized TEMP if needed.
+                    parents=m.get('parents',[])
+                    preferred=parents[0] if len(parents)==1 else None
+                    folder=None
+                    for candidate in (preferred,self.owner.get('private_backup_folder_id')):
+                        if not candidate:continue
+                        details=self.meta(candidate)
+                        if (details.get('id')==candidate and details.get('shared') is False and details.get('trashed') is False
+                           and details.get('mimeType')=='application/vnd.google-apps.folder'):
+                            folder=candidate
+                            break
+                    if folder is None:raise PermissionError('DRIVE_PRIVATE_BACKUP_FOLDER_NOT_VERIFIED')
+                    response=self.obj(DRIVE+self.fid+'/copy?fields=id,parents,shared&supportsAllDrives=true','POST',
+                        {'name':m['name']+'.before-mobile-'+secrets.token_hex(6)+'.bak.db','parents':[folder]})
+                    fid=ident(response.get('id'))
+                    record=self.meta(fid)
+                    parents=record.get('parents',[])
+                    if fid==self.fid or record.get('shared') is not False or parents!=[folder]:
+                        raise PermissionError('DRIVE_BACKUP_PRIVATE_COPY_UNVERIFIED')
+                    return fid,parents[0]
+            
+                def update(self,pending,path):
+                    if pending!=dict(fileId=self.fid,file_uri=str(path),mime_type='application/vnd.sqlite3'):
+                        raise PermissionError('DRIVE_ORIGINAL_WRITE_SCOPE_CHANGED')
+                    u=UPLOAD+self.fid+'?uploadType=media&fields=id&supportsAllDrives=true'
+                    result=json.loads(self.rpc(u,'PATCH',path.read_bytes(),'application/vnd.sqlite3',limit=65536))
+                    if result.get('id')!=self.fid:raise RuntimeError('DRIVE_ORIGINAL_ID_NOT_CONFIRMED')
+            
+            def save(original,plan,receipt,drive,scratch):
+                if plan.get('file_id')!=drive.fid or receipt.get('file_id')!=drive.fid:
+                    raise PermissionError('DRIVE_ORIGINAL_WRITE_SCOPE_CHANGED')
+                source=scratch/'check-drive-before.db';old=scratch/'check-drive-backup.db'
+                after=scratch/'check-drive-after.db';candidate=Path(plan['candidate']['path'])
+                bid,parent=drive.backup(plan['source']['sha256'])
+                drive.read(drive.fid,source);drive.read(bid,old,backup_parent=parent)
+                ready=original.authorize_update(plan,source,old,bid,candidate_file_uri=str(candidate),local_upload_supported=True)
+                if ready.get('status')!='READY_NOT_PERSISTED':raise ValueError('ORIGINAL_WRITE_NOT_READY')
+                # Preserve the existing original preflight. Between channels the last successful save wins.
+                try:drive.update(ready['update_file_args'],candidate)
+                except (OSError,ValueError,RuntimeError):
+                    pass  # A lost response may already have saved. Read back once; do not overwrite again.
+                try:
+                    drive.read(drive.fid,after)
+                    checks=[('SELECT fingerprint FROM _family_io_receipts WHERE subject=? AND request_id=?',
+                             ['account:'+plan['account'],receipt['request_id']],[(receipt['fingerprint'],)])]
+                    return original.verify_readback(plan,after,drive.fid,checks)
+                except (OSError,ValueError,RuntimeError) as error:
+                    raise RuntimeError('DRIVE_WRITE_STATUS_UNCONFIRMED') from error
+            LW_DRIVE_ONLY_1
+            cat > "$tmp/record_route.py" <<'LW_DRIVE_ONLY_2'
+            """Private authenticated candidate staging adapter for the original W8 writer."""
+            from mutation_backend import OPS,copier,stage
+            
+            def prepare(config,member,menu,payload):
+                if menu not in OPS or not isinstance(payload,dict) or set(payload)!={'record','request_id','owner_confirmed'}:
+                    raise ValueError('ORIGINAL_WRITE_REQUEST_INVALID')
+                if payload['owner_confirmed'] is not True or not isinstance(payload['record'],dict):
+                    raise ValueError('ORIGINAL_WRITE_OWNER_CONFIRMATION_REQUIRED')
+                runtime=config/'mutation-r161'
+                if runtime.is_symlink() or not runtime.is_dir():raise PermissionError('ORIGINAL_WRITER_NOT_INSTALLED')
+                with copier(config,member) as (owner,token,meta,source):
+                    value=stage(config,runtime,owner,source,meta,menu,payload['record'],
+                                request_id=payload['request_id'],owner_confirmed=True)
+                    if value['status']!='STAGED_NOT_PERSISTED':
+                        raise RuntimeError('ORIGINAL_CANDIDATE_UNVERIFIED')
+                    return {'status':'STAGED_NOT_PERSISTED','request_id':payload['request_id'],
+                            'operation':value['operation'],'official_write_completed':False}
+            
+            
+            def persist(config,member,menu,payload):
+                from direct_drive_save import DriveOnly,save
+                from mutation_backend import FILE_RE
+                from release_routes import load
+                if menu not in OPS or not isinstance(payload,dict) or set(payload)!={'record','request_id','owner_confirmed'}:
+                    raise ValueError('ORIGINAL_WRITE_REQUEST_INVALID')
+                if payload['owner_confirmed'] is not True or not isinstance(payload['record'],dict) or not isinstance(payload['request_id'],str) or not FILE_RE.fullmatch(payload['request_id']):
+                    raise ValueError('ORIGINAL_WRITE_OWNER_CONFIRMATION_REQUIRED')
+                runtime=config/'mutation-r161'
+                if runtime.is_symlink() or not runtime.is_dir():raise PermissionError('ORIGINAL_WRITER_NOT_INSTALLED')
+                with copier(config,member) as (owner,token,metadata,source):
+                    staged=stage(config,runtime,owner,source,metadata,menu,payload['record'],
+                                 request_id=payload['request_id'],owner_confirmed=True,allow_existing=True)
+                    if staged['status']=='STAGED_NOT_PERSISTED':
+                        mod=load(runtime/'系統工程/Family/W8/on_demand_drive_io.py','apk_drive_original')
+                        auth=mod.Binding(owner['account'],owner['client_id'],owner['official_drive_file_id'],
+                                         'mou' if member=='MOU' else member)
+                        original=mod.OnDemandWriteback(auth,lambda:owner['account'])
+                        receipt=save(original,staged['writeback_plan'],staged['receipt_key'],
+                                    DriveOnly(owner,token),source.parent)
+                        if receipt.get('status')!='PERSISTED_REMOTE_VERIFIED':
+                            raise RuntimeError('DRIVE_WRITE_STATUS_UNCONFIRMED')
+                    return {'status':'PERSISTED_REMOTE_VERIFIED','request_id':payload['request_id'],
+                            'operation':OPS[menu],'official_write_completed':True}
+            
+            
+            def funding_options(config,member):
+                from contextlib import closing
+                import sqlite3
+                with copier(config,member) as (owner,_,_,source):
+                    with closing(sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)) as db:
+                        db.execute('PRAGMA query_only=ON')
+                        rows=db.execute('SELECT DISTINCT s.account_key,s.currency_code,a.account_label '
+                            'FROM cash_account_scope s JOIN portfolio_account a '
+                            'ON a.client_id=s.client_id AND a.account_key=s.account_key '
+                            'WHERE s.client_id=? ORDER BY s.account_key,s.currency_code',(owner['client_id'],)).fetchall()
+                    return {'status':'OFFICIAL_FUNDING_ACCOUNTS',
+                            'accounts':[{'account_key':a,'currency':c,'label':label or a} for a,c,label in rows]}
+            LW_DRIVE_ONLY_2
+            cat > "$tmp/mutation_backend.py" <<'LW_DRIVE_ONLY_3'
+            """Stage original 01/06/10/11 actions in disposable private SQLite copies."""
+            from contextlib import contextmanager
+            from datetime import datetime,timezone
+            from decimal import Decimal,InvalidOperation
+            from pathlib import Path
+            import hashlib,re,secrets,sqlite3,tempfile
+            from drive_live02 import checked_ledger
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            from release_routes import load
+            from report14 import SelectedReport
+            
+            OPS={'01':'first_allocation','06':'new_funding','10':'update_profile','11':'record_event'}
+            FILE_RE=re.compile('[0-9a-f]{32}\\Z')
+            R161='fd39da5dd0c4cc8f33a0fd5c15e0ab828d7565ed3c88808f5e75ead56792968b'
+            STAMP='2026-11-01T00:00:00Z'
+            QA='isolated Android transport acceptance; never persist'
+            
+            @contextmanager
+            def copier(config,member):
+                owner=identity(config,member)
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                contents,meta=checked_ledger(owner,token=token)
+                with tempfile.TemporaryDirectory(dir=config,prefix='formal-mutations-') as t:
+                    root=Path(t)
+                    source=root/'source.db'
+                    source.write_bytes(contents)
+                    yield owner,token,meta,source
+            
+            def stage(config, runtime, owner, source, meta, menu, record, *, request_id, owner_confirmed, allow_existing=False):
+                if menu not in OPS or owner_confirmed is not True or not isinstance(record,dict):
+                    raise PermissionError('FORMAL_MUTATION_NOT_OWNER_CONFIRMED')
+                if not isinstance(request_id,str) or not FILE_RE.fullmatch(request_id):
+                    raise ValueError('FORMAL_MUTATION_REQUEST_INVALID')
+                if (runtime/'R161.sha256').read_text().strip()!=R161:raise PermissionError('FORMAL_MUTATION_RELEASE_INVALID')
+                digest=hashlib.sha256(source.read_bytes()).hexdigest()
+                if digest!=meta['sha256Checksum'] or meta['id']!=owner['official_drive_file_id']:
+                    raise PermissionError('FORMAL_MUTATION_STALE_LEDGER')
+                work=SelectedReport(owner,source.read_bytes(),digest)
+                work.number=int(menu)
+                m=load(runtime/'系統工程/Family/W8/on_demand_mutations.py','apk_stager')
+                entry=m.OnDemandMutationStager(auth=work,login_account=owner['account'],client_id=owner['client_id'],
+                   family_alias='mou' if owner['member']=='MOU' else owner['member'],official_drive_file_id=meta['id'],
+                   downloaded_db_path=source,verified_drive_sha256=digest,staging_dir=source.parent)
+                reply=entry.stage(OPS[menu],{'record':record,'request_id':request_id,'owner_confirmed':True})
+                accepted={'STAGED_NOT_PERSISTED'}|({'PERSISTED_REMOTE_VERIFIED'} if allow_existing else set())
+                if reply.get('status') not in accepted or reply.get('business_result',{}).get('status')!='STORED':
+                    raise ValueError('FORMAL_CANDIDATE_NOT_STAGED')
+                if hashlib.sha256(source.read_bytes()).hexdigest()!=digest:
+                    raise ValueError('FORMAL_SOURCE_COPY_CHANGED')
+                return reply
+            
+            def proof_records(source,owner):
+                """Synthetic values are used only in a copy and are never published or returned to a phone."""
+                c=owner['client_id']
+                with sqlite3.connect(source.as_uri()+'?mode=ro',uri=True) as db:
+                    account,currency=db.execute(
+                        'SELECT account_key,currency_code FROM cash_account_scope WHERE client_id=? ORDER BY account_key,currency_code LIMIT 1',(c,)).fetchone()
+                    profile=db.execute(
+                        "SELECT field_key FROM personal_profile_field_catalog WHERE value_type='TEXT' ORDER BY field_key LIMIT 1").fetchone()[0]
+                    assets=db.execute("""SELECT p.account_key, i.ticker, i.exchange_code, i.quote_currency, p.quantity_decimal
+                                    FROM portfolio_position p JOIN portfolio_instrument i
+                                    ON i.client_id=p.client_id AND i.instrument_key=p.instrument_key
+                                    WHERE p.client_id=? AND i.ticker IS NOT NULL
+                                    AND (SELECT count(*) FROM portfolio_instrument k WHERE k.client_id=i.client_id AND upper(k.ticker)=upper(i.ticker))=1
+                                    ORDER BY p.as_of_utc DESC LIMIT 100""",(c,)).fetchall()
+                    x=None
+                    for key,ticker,venue,cur,q in assets:
+                        if not isinstance(ticker,str) or not re.fullmatch(r'[A-Za-z0-9.^_-]{1,40}',ticker):
+                            continue
+                        try:
+                            quantity=Decimal(q)
+                            if not quantity.is_finite() or quantity<0:continue
+                        except (ValueError,InvalidOperation,TypeError):continue
+                        text_qty=format(quantity,'f')
+                        if re.fullmatch(r'[0-9]{1,38}(?:\.[0-9]{1,18})?',text_qty):
+                            x=(key,ticker,venue,cur,text_qty)
+                            break
+                    fill=db.execute("""SELECT instrument_key,ticker,quote_currency FROM portfolio_instrument
+                                     WHERE client_id=? AND ticker IS NOT NULL AND quote_currency IS NOT NULL
+                                     ORDER BY instrument_key LIMIT 1""",(c,)).fetchone()
+                at=datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
+                rows={
+                 '01':{'interview_confirmed':True,'confirmation_reference':QA,'as_of_utc':at,
+                       'mentor_answers':{'synthetic_test':True},'holdings':[],
+                       'cash':[{'currency':currency,'reported_amount':'1.00'}],
+                       'account_key':'QA_01_'+secrets.token_hex(4),'account_label':'Disposable checkout QA'},
+                 '06':{'source_id':'QA-06-'+secrets.token_hex(8),'source_reference':QA,'account_key':account,
+                       'currency':currency,'amount':'1.00','as_of_utc':at},
+                 '10':{'field_key':profile,'source_reference':QA,'value':'Disposable checkout QA'},
+                }
+                if x:
+                    key,ticker,venue,cur,q=x
+                    item={'ticker':ticker,'quantity':q}
+                    if venue:item['exchange_code']=venue
+                    if cur:item['currency']=cur
+                    rows['11']={'event_kind':'CURRENT_HOLDINGS','source_reference':QA,
+                                 'as_of_utc':at,'account_key':key,'positions':[item]}
+                elif fill:
+                    key,ticker,cur=fill
+                    rows['11']={'event_kind':'FILLED_TRADE','event_id':'QA-11-'+secrets.token_hex(8),
+                       'source_reference':QA,'event_occurred_at_utc':at,'account_key':account,
+                       'ticker':ticker,'side':'BUY','quantity':'1','price':'1','currency':cur,'instrument_key':key}
+                return rows
+            LW_DRIVE_ONLY_3
+            cat > "$tmp/server.py" <<'LW_DRIVE_ONLY_4'
+            """Same-origin family portal backend. The app never supplies a household or file ID here."""
+            import hashlib, json, os, re, sqlite3, stat, sys, time
+            from contextlib import closing
+            from pathlib import Path
+            from dispatch02 import dispatch as official02
+            from family_conversation_lease import V70_URL
+            from drive_live02 import live as drive02, private as private_file
+            from existing_oauth import token_for_formal02
+            from public_menu import run_public
+            from holding_route import holding_news
+            
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            DIR=Path(__file__).resolve().parent
+            TOKEN_RE=re.compile(r'[a-f0-9]{64}\Z')
+            IDS={f'{n:02d}' for n in range(1,16)}
+            
+            def lookup(cookie, *, db, now):
+                # This DB is created only by the separate, verified device enrollment flow.
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return None
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return None
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)) as cx:
+                        row=cx.execute('SELECT member,thread_id FROM enrolled_sessions WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(digest,now)).fetchone()
+                except sqlite3.Error:
+                    return None
+                if row and row[0] in MEMBERS:
+                    return dict(member=row[0],thread=row[1])
+                return None
+            
+            def revoke(cookie, *, db, now):
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return False
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return False
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=rw',uri=True,timeout=2)) as cx:
+                        with cx:
+                            updated=cx.execute('UPDATE enrolled_sessions SET revoked_at=? WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(now,digest,now))
+                            return updated.rowcount==1
+                except sqlite3.Error:
+                    return False
+            
+            def read_report13(config, member, payload):
+                from report13 import run13
+                from release_routes import generation,menu13_from_pm
+                owner=json.loads(private_file(config/(member+'-02.json')).read_text())
+                folder=json.loads(private_file(config/(member+'-13.json')).read_text())
+                if owner.get('member')!=member or folder.get('member')!=member or folder.get('account')!=owner.get('account'):
+                    raise PermissionError('REPORT_OWNER_MISMATCH')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                entry,version=menu13_from_pm(generation(config),owner['account'])
+                r=run13(owner['account'],owner['client_id'],folder['folder_id'],token,payload,entry=entry)
+                out={k:r[k] for k in ('status','choices','catalog_sha256','created_at','data_as_of','report_scope','content_state') if k in r}
+                out['pm_release']=version
+                if r.get('status')=='REPORT_LOOKUP_REMOTE_VERIFIED':
+                    # Existing private Drive permission remains in force; never return a public copy.
+                    out['files']=[{'name':x['name'],'url':'https://drive.google.com/file/d/'+x['id']+'/view'} for x in r['files']]
+                return out
+            
+            def response(req, cookie, *, config=DIR, clock=time.time, reader=None, report_reader=None, holding_reader=None, target_reader=None, review_reader=None, closeout_reader=None, mutation_reader=None):
+                if not isinstance(req,dict) or set(req) not in ({'menu'},{'menu','criteria'}):
+                    return 400,{'error':'INVALID_REQUEST'}
+                menu=req['menu']
+                if not isinstance(menu,str) or menu not in IDS or ('criteria' in req and (menu not in {'01','05','06','09','10','11','13','14'} or not isinstance(req['criteria'],dict))):
+                    return 400,{'error':'INVALID_MENU'}
+                if not (config/'enabled').is_file():
+                    return 503,{'error':'FORMAL_RUNTIME_NOT_ENABLED'}
+                def use_existing_grant(binding, request):
+                    existing=config.parent.parent/'.family-b07-service'
+                    return drive02(binding,request,token_for=lambda _:token_for_formal02(existing,binding))
+                opts={'read_live':reader if reader is not None else use_existing_grant}
+                db=config/'sessions.sqlite'
+                now=int(clock())
+                if menu=='02':
+                    return official02(req,cookie,lookup_verified_device=lambda c:lookup(c,db=db,now=now),private_config_dir=config,**opts)
+                if menu in {'01','06','10','11'}:
+                    from record_route import prepare,persist,funding_options
+                    session=lookup(cookie,db=db,now=now)
+                    if not session:return 401,{'error':'DEVICE_BINDING_REQUIRED'}
+                    enabled=(config/'drive-save-enabled').is_file()
+                    if menu=='06' and not req.get('criteria'):
+                        try:
+                            result=funding_options(config,session['member'])
+                        except (OSError,ValueError,RuntimeError,ImportError,sqlite3.Error):
+                            return 503,{'error':'OFFICIAL_FUNDING_ACCOUNTS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if not enabled and not (config/'mutation-staging-enabled').is_file():
+                        return 503,{'error':'ORIGINAL_WRITEBACK_NOT_ENABLED'}
+                    if set(req.get('criteria',{}))!={'record','request_id','owner_confirmed'}:
+                        return 400,{'error':'ORIGINAL_WRITE_REQUEST_INVALID'}
+                    try:
+                        worker=persist if enabled else prepare
+                        result=(mutation_reader or worker)(config,session['member'],menu,req['criteria'])
+                    except ValueError:
+                        return 400,{'error':'ORIGINAL_WRITE_REQUEST_INVALID'}
+                    except (OSError,RuntimeError,ImportError,sqlite3.Error) as error:
+                        label='DRIVE_WRITE_STATUS_UNCONFIRMED' if str(error)=='DRIVE_WRITE_STATUS_UNCONFIRMED' else 'ORIGINAL_CANDIDATE_UNAVAILABLE'
+                        return 503,{'error':label}
+                    if (result.get('status'),result.get('official_write_completed')) != (
+                        ('PERSISTED_REMOTE_VERIFIED',True) if enabled else ('STAGED_NOT_PERSISTED',False)):
+                        return 503,{'error':'ORIGINAL_CANDIDATE_UNVERIFIED'}
+                    return 200,{'member':session['member'],'menu':menu,'result':result}
+                if menu in {'03','04','05','07','08','09','12','13','14','15'}:
+                    session=lookup(cookie,db=db,now=now)
+                    if not session:
+                        return 401,{'error':'DEVICE_BINDING_REQUIRED'}
+                    if menu=='03':
+                        try:
+                            if target_reader is None:
+                                from menu03_runtime import run03
+                                result=run03(config,config/'menu03-r161',session['member'],ui=True)
+                            else:
+                                result=target_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'TARGET_PROGRESS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='04':
+                        # Mobile is a reader of the signed-off ChatGPT round, never a fresh scenario.
+                        from close04 import load_closeout
+                        member=session['member']
+                        try:
+                            result=(closeout_reader or load_closeout)(config,member)
+                            if (result.get('member')!=member or result.get('status')!='R18_CLOSEOUT_VERIFIED'
+                                or result.get('mode')!='HISTORICAL_NOT_LIVE'):
+                                raise PermissionError('R18_RESULT_OWNER_OR_ROUND_MISMATCH')
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError,ImportError,sqlite3.Error):
+                            return 503,{'error':'R18_CLOSEOUT_NOT_VERIFIED'}
+                        return 200,{'member':member,'menu':menu,'result':result}
+                    if menu=='12':
+                        try:
+                            if review_reader is None:
+                                from review12 import review12
+                                result=review12(config,session['member'])
+                            else:
+                                result=review_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'FORMAL_REVIEW_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='09':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'ticker'}:
+                            return 400,{'error':'INVALID_HOLDING_NEWS_PAYLOAD'}
+                        try:
+                            result=(holding_reader or holding_news)(config,session['member'],payload)
+                        except ValueError as exc:
+                            if str(exc)=='TICKER_NOT_IN_CURRENT_HOLDINGS':
+                                return 400,{'error':'TICKER_NOT_IN_CURRENT_HOLDINGS'}
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        except (OSError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='14':
+                        from report_jobs import submit,status
+                        payload=req.get('criteria',{})
+                        if set(payload) not in ({'create'},{'job'}):
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        if not (config/'report-jobs-enabled').is_file():
+                            return 503,{'error':'REPORT_JOB_NOT_ENABLED'}
+                        try:
+                            result=(submit(config,session['member'],payload['create'],now) if 'create' in payload
+                                 else status(config,session['member'],payload['job'],now))
+                        except ValueError:
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        except (OSError,sqlite3.Error):
+                            return 503,{'error':'REPORT_JOB_UNAVAILABLE'}
+                        if result is None:
+                            return 400,{'error':'REPORT_JOB_NOT_FOUND'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='13':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'date','selection','catalog_sha256'}:
+                            return 400,{'error':'INVALID_REPORT_SELECTION'}
+                        try:
+                            result=(report_reader or read_report13)(config,session['member'],payload)
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'REPORT_NOT_VERIFIED'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu in {'05','08'}:
+                        try:
+                            result=run_public(menu,req.get('criteria',{}),session['member'])
+                        except ValueError:
+                            return 400,{'error':'PUBLIC_EVIDENCE_OR_CRITERIA_INVALID'}
+                        except OSError:
+                            return 503,{'error':'PUBLIC_SOURCE_UNREACHABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='07':
+                        return 200,{'member':session['member'],'menu':menu,'url':V70_URL}
+                    if not revoke(cookie,db=db,now=now):
+                        return 503,{'error':'FORMAL_LOGOUT_NOT_CONFIRMED'}
+                    return 200,{'menu':menu,'signed_out':True}
+                return 503,{'error':'FORMAL_MENU_NOT_CONNECTED'}
+            
+            def main():
+                try:
+                    env=json.loads(sys.stdin.buffer.read(2049))
+                    if not isinstance(env,dict) or set(env)!={'request','device'}: raise ValueError()
+                    code,body=response(env['request'],env['device'])
+                except (OSError, ValueError, TypeError):
+                    code,body=503,{'error':'FORMAL_RUNTIME_UNAVAILABLE'}
+                print(json.dumps({'status':code,'body':body},ensure_ascii=False))
+            if __name__=='__main__':
+                os.umask(0o077)
+                main()
+            LW_DRIVE_ONLY_4
+            "$report_python" - <<'LW_RUN_DIRECT_WRITE'
             import os
             from pathlib import Path
             from urllib.error import HTTPError
             from verify_original_drive_save import verify
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            from direct_drive_save import DriveOnly
+            root=Path(os.environ['LW_DEST'])
             try:
-                verify(Path(os.environ['LW_DEST']))
+                verify(root)
+                for member in ('Arthur','Joseph','MOU','Lilian'):
+                    owner=identity(root,member)
+                    token=token_for_formal02(root.parent.parent/'.family-b07-service',owner)
+                    d=DriveOnly(owner,token)
+                    data=d.check_source(d.meta(d.fid))
+                    parent=d.meta(data['parents'][0])
+                    if parent.get('shared') is not False:
+                        raise PermissionError('APPROVED_PRIVATE_PARENT_NOT_READY')
+                    print('ANDROID_ORIGINAL_W8_DRIVE_PERMISSIONS_READY',member,flush=True)
             except HTTPError as error:
                 print('ANDROID_ORIGINAL_W8_DRIVE_TEST_HTTP',error.code,flush=True)
                 raise SystemExit(1)
@@ -152,4 +636,12 @@ jobs:
                 msg=str(error)
                 print('ANDROID_ORIGINAL_W8_DRIVE_TEST_ERROR',type(error).__name__,msg if msg.isupper() and len(msg)<100 and msg.replace('_','').isalnum() else '',flush=True)
                 raise SystemExit(1)
-            LW_RUN_ORIGINAL_DRIVE
+            LW_RUN_DIRECT_WRITE
+            test ! -e "$dest/enabled" && test ! -e "$dest/drive-save-enabled"
+            for n in direct_drive_save.py record_route.py mutation_backend.py server.py; do
+              test ! -L "$dest/$n" && test ! -d "$dest/$n"
+            done
+            for n in direct_drive_save.py record_route.py mutation_backend.py server.py; do
+              mv "$tmp/$n" "$dest/$n"
+            done
+            echo ANDROID_ORIGINAL_W8_DRIVE_ONLY_DIRECT_ADAPTER_STAGED_NO_OFFICIAL_WRITE

@@ -28,7 +28,7 @@ class ConclusionTests(unittest.TestCase):
             self.assertIn('研究參考', summary)
             self.assertNotIn('部署成功', summary)
 
-    def render_email(self, conclusion, branch="family/example"):
+    def render_email(self, conclusion, branch="family/example", event="workflow_dispatch", jobs=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             artifact = root / "artifact"
@@ -38,19 +38,26 @@ class ConclusionTests(unittest.TestCase):
                 "SOURCE_RUN_ID": "test-run",
                 "SOURCE_RUN_CREATED_AT": "2026-10-30T02:18:06Z",
                 "SOURCE_RUN_UPDATED_AT": "2026-10-30T02:18:07Z",
-                "SOURCE_RUN_EVENT": "push",
+                "SOURCE_RUN_EVENT": event,
                 "SOURCE_RUN_HEAD_BRANCH": branch,
                 "GMAIL_APP_PASSWORD": "test-only",
                 "GITHUB_STEP_SUMMARY": str(root / "summary.md"),
             }
             if conclusion is not None:
                 env["SOURCE_RUN_CONCLUSION"] = conclusion
+            argv = ["report", "--artifact-dir", str(artifact)]
+            if jobs is not None:
+                source_jobs = root / "source-jobs.json"
+                source_jobs.write_text(json.dumps(jobs), encoding="utf-8")
+                argv.extend(["--source-jobs", str(source_jobs)])
             smtp = MagicMock()
             old_cwd = Path.cwd()
             try:
                 os.chdir(root)
-                with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["report", "--artifact-dir", str(artifact)]), patch.object(report.smtplib, "SMTP_SSL", return_value=smtp), patch("builtins.print"):
+                with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", argv), patch.object(report.smtplib, "SMTP_SSL", return_value=smtp) as connect, patch("builtins.print"):
                     report.main()
+                if not connect.called:
+                    return None
                 message = smtp.__enter__.return_value.send_message.call_args.args[0]
                 body = message.get_body(preferencelist=("plain",)).get_content()
                 self.assertIn(body.strip(), (root / "summary.md").read_text())
@@ -88,10 +95,38 @@ class ConclusionTests(unittest.TestCase):
         _, body = self.render_email("skipped", "main")
         self.assertNotIn("符合部署保護條件", body)
 
+    def test_expected_push_skip_does_not_send_but_scheduled_skip_does(self):
+        self.assertIsNone(self.render_email("skipped", "main", event="push"))
+        subject, _ = self.render_email("skipped", "main", event="schedule")
+        self.assertIn("略過通知", subject)
+
     def test_failure_keeps_diagnostics(self):
         _, body = self.render_email("failure")
         self.assertIn("未取得 QA.json", body)
         self.assertIn("修復方向", body)
+
+    def test_failure_lists_source_steps_even_when_qa_was_not_written(self):
+        failed_step = "Validate 18 core plus 8 supplement inputs; build V70-3-27"
+        jobs = [{"name": "build-and-deploy", "conclusion": "failure", "steps": [
+            {"name": failed_step, "conclusion": "failure"},
+            {"name": report.LIVE_READBACK_STEP, "conclusion": "skipped"},
+        ]}]
+        subject, body = self.render_email("failure", "main", event="push", jobs=jobs)
+        self.assertIn("失敗警報", subject)
+        self.assertIn("失敗步驟：" + failed_step, body)
+        self.assertNotIn(report.LIVE_READBACK_STEP, body)
+
+    def test_success_requires_actual_readback_evidence(self):
+        _, body = self.render_email("success", "main", jobs=[
+            {"name": "build-and-deploy", "conclusion": "skipped", "steps": []},
+        ])
+        self.assertIn("網站讀回：待核實", body)
+        _, body = self.render_email("success", "main", jobs=[
+            {"name": "build-and-deploy", "conclusion": "success", "steps": [
+                {"name": report.LIVE_READBACK_STEP, "conclusion": "success"},
+            ]},
+        ])
+        self.assertIn("Hostinger 首頁與 JSON 已通過線上驗證", body)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,86 @@
+name: Identify the project used by the Android Docs connection
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-docs-project-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the exact API consumer in an encrypted diagnostic
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            cat > "$tmp/project-diagnostic-public.pem" <<'DIAG_PUBLIC'
+            -----BEGIN PUBLIC KEY-----
+            MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4qqKgc+Sv1mZUUvwmD5W
+            t7zSKrfZe4E3NoS4cff2RuPDq2rcw5BtUAxksa2m/vqKVJ0kzmZNm+KeVgdcmcak
+            sH7DRXdpKpiQ/fElvzSvnvumHpC3PKaOH6hlbSoiNYXrefWgahXNLFmEfatK1DLV
+            Sx6kRCPnjwQ8zv0a3dHvMdt4dfeFMefkxFMd5j0hP0hqHT/hJZxonvKgDG6PxwBn
+            cUhnkqx+J5+4W7TQAU74TyfOJl+zQ5oi4Hr4lrXz8skrV0mdCXFcDHkvIawdwrYi
+            XAtNYrmcS5SJfAmetDkEMyZauU863KmtjcsOcNbqKJywlyS9NNhQRB8GtXr+TcP+
+            jQIDAQAB
+            -----END PUBLIC KEY-----
+            DIAG_PUBLIC
+            export DIAGNOSTIC_PUBLIC="$tmp/project-diagnostic-public.pem"
+            "$report_python" - <<'LW_PROJECT'
+            import base64,json,os,re,subprocess
+            from pathlib import Path
+            from urllib.error import HTTPError
+            from drive_live02 import fetch
+            from existing_oauth import read_legacy_configuration,token_for_formal02
+            from menu03_runtime import identity,locate
+            root=Path(os.environ['LW_DEST'])
+            config=identity(root,'Arthur')
+            legacy=root.parent.parent/'.family-b07-service'
+            token=token_for_formal02(legacy,config)
+            ident=locate('Arthur 帳本共用存檔協調｜T42','d90cb37f1c0c52894679ba973d45696ab1b9294e07216ae230f65ef9272913bf',token)
+            try:
+                got=json.loads(fetch('https://docs.googleapis.com/v1/documents/'+ident+'?includeTabsContent=true',token=token,limit=65536))
+                assert got.get('documentId')==ident and got.get('revisionId')
+                print('GOOGLE_DOCS_LIVE_READY',flush=True)
+            except HTTPError as e:
+                msg=json.loads(e.read(32768)).get('error',{})
+                reasons=[x.get('metadata',{}) for x in msg.get('details',[]) if isinstance(x,dict) and x.get('reason')=='SERVICE_DISABLED']
+                if len(reasons)!=1 or reasons[0].get('service')!='docs.googleapis.com':
+                    print('GOOGLE_DOCS_DIAGNOSTIC_HTTP',e.code)
+                    raise SystemExit(0)
+                number=re.fullmatch(r'projects/([0-9]{5,18})',reasons[0].get('consumer',''))
+                if not number:
+                    print('GOOGLE_DOCS_CONSUMER_UNAVAILABLE')
+                    raise SystemExit(0)
+                project=number.group(1)
+                client=read_legacy_configuration(legacy)['google_oauth']['client_id']
+                encrypted=subprocess.run(['openssl','pkeyutl','-encrypt','-pubin','-inkey',os.environ['DIAGNOSTIC_PUBLIC'],
+                   '-pkeyopt','rsa_padding_mode:oaep'],input=project.encode('ascii'),capture_output=True,check=True).stdout
+                print('GOOGLE_DOCS_CONSUMER_ENCRYPTED',base64.b64encode(encrypted).decode(),flush=True)
+                print('GOOGLE_DOCS_CONSUMER_MATCHES_APP',client.startswith(project+'-'),flush=True)
+            LW_PROJECT

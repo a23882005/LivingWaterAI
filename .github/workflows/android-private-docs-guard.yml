@@ -1,0 +1,72 @@
+name: Verify existing Android shared write guards
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-private-docs-guard.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read only the existing pinned shared write documents
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            "$report_python" - <<'LW_GUARD'
+            import hashlib,json,os
+            from pathlib import Path
+            from urllib.error import HTTPError
+            from drive_live02 import fetch
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity,locate
+            root=Path(os.environ['LW_DEST'])
+            pins={
+             'Arthur':('Arthur 帳本共用存檔協調｜T42','d90cb37f1c0c52894679ba973d45696ab1b9294e07216ae230f65ef9272913bf'),
+             'Joseph':('Joseph_帳本共用寫入協調_T41','e79dd63f0b59244b716fad87aa7d78c42e92a6be4a4ca8efe5a3fea6b6c0a80f'),
+            }
+            for member,(name,pin) in pins.items():
+                try:
+                    cfg=identity(root,member)
+                    token=token_for_formal02(root.parent.parent/'.family-b07-service',cfg)
+                    doc=locate(name,pin,token)
+                    data=json.loads(fetch('https://docs.googleapis.com/v1/documents/'+doc+'?includeTabsContent=true',token=token,limit=65536))
+                    prefix='LW_WRITEBACK_V1:'+hashlib.sha256(cfg['official_drive_file_id'].encode()).hexdigest()+':'
+                    tabs=data['tabs']
+                    assert len(tabs)==1 and data['documentId']==doc and data['revisionId']
+                    rows=[x['paragraph'] for x in tabs[0]['documentTab']['body']['content'] if 'paragraph' in x]
+                    assert len(rows)==1
+                    line=''.join(el['textRun']['content'] for el in rows[0]['elements']).strip()
+                    assert line.startswith(prefix)
+                    print('FORMAL_SHARED_WRITE_DOC_READ',member,'FREE' if line==prefix+'FREE' else 'ALREADY_HELD',flush=True)
+                except HTTPError as e:
+                    print('FORMAL_SHARED_WRITE_DOC_READ',member,'HTTP',e.code,flush=True)
+                except Exception as e:
+                    print('FORMAL_SHARED_WRITE_DOC_READ',member,'NOT_VERIFIED',type(e).__name__,flush=True)
+            LW_GUARD

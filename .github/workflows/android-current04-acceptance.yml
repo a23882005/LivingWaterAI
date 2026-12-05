@@ -45,6 +45,7 @@ jobs:
             from decimal import Decimal, InvalidOperation
             from hashlib import sha256
             import json
+            import sys
             import tempfile
             from pathlib import Path
             from drive_live02 import checked_ledger
@@ -112,6 +113,10 @@ jobs:
                 if json.loads((repo/'RELEASE.json').read_bytes()).get('release_commit')!=PACKS['04'][2]:
                     raise PermissionError('CURRENT04_ORIGINAL_RELEASE_REQUIRED')
                 w8=repo/'系統工程/Family/W8'
+                # The PM package originally expects sibling W8/W5 modules on the runner path.
+                for dependency_dir in (w8, w8.parent/'W5'):
+                    if str(dependency_dir) not in sys.path:
+                        sys.path.insert(0,str(dependency_dir))
                 with tempfile.TemporaryDirectory(dir=config,prefix='mobile04-current-') as temp:
                     db=Path(temp)/'official.db'
                     db.write_bytes(raw)
@@ -347,6 +352,7 @@ jobs:
                     failed=True
                     msg=str(e)
                     tag=msg if len(msg)<90 and msg.isupper() and msg.replace('_','').isalnum() else ''
+                    if isinstance(e,ModuleNotFoundError) and (e.name or '').replace('_','').replace('.','').isalnum():tag=e.name
                     print('ANDROID_CURRENT04_READONLY',member,'FAIL',type(e).__name__,tag,flush=True)
             if failed:raise SystemExit(1)
             LW_CURRENT04_QA

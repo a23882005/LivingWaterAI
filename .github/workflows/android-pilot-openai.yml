@@ -2604,11 +2604,11 @@ jobs:
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
 
   test-pm-mobile-runtime-private:
-    if: github.event.head_commit.message == 'Prepare private Excel and PDF runtime for official report 14'
+    if: github.event.head_commit.message == 'Confirm official 04 sources and report size corrections'
     strategy:
       fail-fast: false
       matrix:
-        menu: ['14']
+        menu: ['04','13','14']
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -2717,7 +2717,7 @@ jobs:
                         manifests.update({i:drive.child(i,256*1024) for i in ids})
                     elif step=='READ_SELECTED_ATTACHMENTS':
                         if sum(int(metadata[i]['size']) for i in ids)>48*1024*1024: raise ValueError('REPORT_ATTACHMENTS_TOO_LARGE')
-                        attachments.update({i:drive.child(i,16*1024*1024) for i in ids})
+                        attachments.update({i:drive.child(i,32*1024*1024) for i in ids})
                     else: raise ValueError('INVALID_REPORT_STAGE')
                 raise ValueError('REPORT_STAGE_DID_NOT_COMPLETE')
             LW_TPM_0
@@ -2726,6 +2726,8 @@ jobs:
             import argparse,hashlib,json,sys,tempfile,zipfile,os,shutil
             from types import SimpleNamespace
             from datetime import datetime,timezone
+            from concurrent.futures import ThreadPoolExecutor
+            import re,traceback
             from pathlib import Path
             from urllib.parse import urlencode
             from drive_live02 import DRIVE,FIELDS,fetch
@@ -2779,7 +2781,7 @@ jobs:
                 if len(matching)!=1:raise PermissionError('EXACT_REPORT_FOLDER_NOT_FOUND')
                 return matching[0]
             
-            def verify_member(old,stage,g,member,pins, target, macro=None):
+            def verify_member(old,stage,g,member,pins, target, macro=None, history=None):
                 cfg=json.loads((stage/(member+'-02.json')).read_text())
                 if cfg['member']!=member:raise PermissionError('CONFIGURED_WRONG_HOUSEHOLD')
                 token=token_for_formal02(old,cfg)
@@ -2796,6 +2798,13 @@ jobs:
                         else:
                             if not isinstance(macro,bytes):raise ValueError('OFFICIAL_MACRO_SIDECAR_REQUIRED')
                             path.write_bytes(macro)
+                        if history:
+                            hist_dir=isolated/'04/data/market_history/global'
+                            hist_dir.mkdir(parents=True,exist_ok=True)
+                            for name,raw in history.items():
+                                dest=hist_dir/name
+                                if dest.exists() and dest.read_bytes()!=raw:raise ValueError('APPROVED_CACHE_FILE_CONFLICT')
+                                if not dest.exists():dest.write_bytes(raw)
                         work=LocalOperatorCheck(cfg,token,4)
                         r=select04_from_pm(isolated,work,work_dir=t/'workspace',fetch_drive=None,source_options={})
                         assert r.get('menu04_release_commit','').startswith('93433e9')
@@ -2859,14 +2868,31 @@ jobs:
                 g=generation(ns.stage)
                 results=[]
                 macro=None
+                history={}
                 if ns.target=='04':
                     url='https://raw.githubusercontent.com/a23882005/LivingWaterAI/main/%E7%B3%BB%E7%B5%B1%E5%B7%A5%E7%A8%8B/%E7%B8%BD%E7%B6%93V70/V70_macro_latest.json'
                     macro=fetch(url,limit=4*1024*1024)
                     if hashlib.sha256(macro).hexdigest()!='3d7f9d5909d3e1ff65ecad0dd758000c4d28a593f212b049d8c5df65421d7b31':raise PermissionError('PUBLISHED_MACRO_DOES_NOT_MATCH_PINNED_VERSION')
                     print('CURRENT_OFFICIAL_MACRO_SIDECAR_VERIFIED')
+                    base='https://raw.githubusercontent.com/a23882005/LivingWaterAI/main/data/market_history/global/'
+                    raw=fetch(base+'manifest.json',limit=128*1024)
+                    if hashlib.sha256(raw).hexdigest()!='0cc3f66e78a6cc671cc5686288b9ad042a71324b6de07e00b4bfa7f485d0e50c':
+                        raise PermissionError('OFFICIAL_MARKET_CACHE_MANIFEST_CHANGED')
+                    history['manifest.json']=raw
+                    found=json.loads(raw)['items']
+                    def public_file(symbol):
+                        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,31}',symbol) or found[symbol].get('status')!='OK':
+                            return None
+                        name=symbol+'.csv'
+                        try: return (name,fetch(base+name,limit=4*1024*1024))
+                        except OSError:return None
+                    with ThreadPoolExecutor(max_workers=4) as pool:
+                        for data in pool.map(public_file,sorted(found)):
+                            if data is not None:history[data[0]]=data[1]
+                    print('OFFICIAL_MARKET_CACHE_SIDECARS_LOADED',len(history)-1)
                 for member in (('Arthur',) if ns.target=='14' else ('Arthur','Joseph','MOU','Lilian')):
                     try:
-                        verify_member(ns.old,ns.stage,g,member,pins,ns.target,macro)
+                        verify_member(ns.old,ns.stage,g,member,pins,ns.target,macro,history)
                         results.append(True)
                     except Exception as e:
                         code=str(e)
@@ -2880,10 +2906,13 @@ jobs:
                             if missing.endswith(('.py','.json')) and len(missing)<90 and all(ch.isascii() for ch in missing):details=missing
                         # Never log values, API responses, traces or private paths.
                         print('HOST_PRIVATE_QA_NOT_COMPLETE',ns.target,member,type(e).__name__,code if code in permitted or code.startswith(('W6_','AR14_','FAMILY14_')) and len(code)<=110 and all(ch.isalnum() or ch in '_ :-、，' for ch in code) else details)
+                        if isinstance(e,TypeError):
+                            print('PM_RUNTIME_FAILURE_FRAME',[(Path(f.filename).name,f.lineno,f.name) for f in traceback.extract_tb(e.__traceback__)[-4:]])
                         results.append(False)
                 print('HOST_PRIVATE_QA_RESULT',ns.target,sum(results),'OF',len(results))
                 sys.exit(0 if all(results) else 1)
             LW_TPM_1
+            if [ "$LW_TARGET" = 14 ]; then
             deps="$(mktemp -d "$private/report-deps.XXXXXXXX")"
             echo PRIVATE_14_DEPENDENCY_INSTALL
             if ! python3 -m pip --isolated --disable-pip-version-check install --no-input --target "$deps/pkg" 'XlsxWriter==3.2.5' 'openpyxl==3.1.5' 'playwright==1.55.0' >"$deps/install.log" 2>&1; then
@@ -2906,6 +2935,7 @@ jobs:
               exit 1
             fi
             echo PRIVATE_W6_DEPENDENCIES_READY
+            fi
             cat <<'PINS' | python3 "$tmp/verify_pm_work.py" "$parent/.family-b07-service" "$dest" "$LW_TARGET"
             {"Joseph":{"folder_name":"Joseph_正式配置報告","manifest_name":"Joseph_配置報告_20261206_023242_TW.manifest.json","manifest_sha":"d6c137357e80a03d2d368e3db2471d5f8c5937f5c7cc4c820f19073c3aba5cf6","observations_name":"Joseph_14_同輪行情來源_20261206.json","observations_sha":"7071f16ab6415f447af197d2da72baead560bf39c8242d9b6cbda43bf3ceae9c","folder_pin":"c0c018d5fd06162df48a1ac564dfaca6003ff14c15dad56510b28c20642faaf3"},"Lilian":{"folder_name":"Lilian_正式配置報告","manifest_name":"Lilian_配置報告_20261206_023224_TW.manifest.json","manifest_sha":"029cb00ae5e9111cc81a404b9accb67ac65ebd3bd06818773bdfe0ee2ef3e2d6","observations_name":"Lilian_14_同輪行情來源_20261206.json","observations_sha":"1acccaf357ecbbec458e9f153f2bd0c2aaa8b43f4b0a63dcc7781d767c125258","folder_pin":"5b4225fa56e4155d7da9c6732168ebee5a55e883a5cd91548831773eba594afd"},"Arthur":{"folder_name":"Arthur_正式配置報告","manifest_name":"Arthur_配置報告_20261206_015710_TW.manifest.json","manifest_sha":"321a95be8d4e49d73bd13d54acf3d04511270b72e2308cddfd73950d31f7e809","observations_name":"Arthur_Menu14_已核行情分析來源_20261206.json","observations_sha":"6404ea11caa2b3d4268059d89b673b01568725bc01fe1a31f24a75ff5aa0d18d","folder_pin":"ef26eb98d32ff930378f7a1f6a4d8846b53bae32d9a307dd3052f5735cade9ba"},"MOU":{"folder_name":"mou_正式配置報告","manifest_name":"mou_配置報告_20261206_023323_TW.manifest.json","manifest_sha":"859e5953751162111441b50bc82de78da70f6374554bb471925cb9e27c675439","observations_name":"MOU_14_同輪行情來源_20261206.json","observations_sha":"a7618978d07177d8d52fd8b7e8aa1b271a1fa3553dc808ee32ac0f4e8394cf23","folder_pin":"e7c5c456ce5b0ce68ec26437cdce5615ddc523f436dabb89bf1686d2f50efabe"}}
             PINS

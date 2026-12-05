@@ -136,11 +136,24 @@ jobs:
             LW_DRIVE_ONLY_0
             cat > "$tmp/direct_drive_save.py" <<'LW_DRIVE_ONLY_1'
             """Android-only Drive transport for W8. Uses the original preparation/verification."""
-            import hashlib,json,secrets
+            import hashlib,json,secrets,re
             from pathlib import Path
             from urllib.parse import urlencode
-            from drive_live02 import DRIVE,MAX_DB
-            from docs_drive_writeback import ident,request,UPLOAD
+            from drive_live02 import DRIVE,MAX_DB,NoRedirect
+            from urllib.request import Request,build_opener
+            UPLOAD='https://www.googleapis.com/upload/drive/v3/files/'
+            def ident(value):
+                if not isinstance(value,str) or not re.fullmatch(r'[A-Za-z0-9_-]{15,140}',value):
+                    raise ValueError('DRIVE_BOUND_ID_REQUIRED')
+                return value
+            def request(url,*,token,method='GET',body=None,mime=None,limit=MAX_DB):
+                headers={'Authorization':'Bearer '+token}
+                if mime:headers['Content-Type']=mime
+                with build_opener(NoRedirect()).open(Request(url,data=body,method=method,headers=headers),timeout=24) as response:
+                    value=response.read(limit+1)
+                    if len(value)>limit:raise ValueError('DRIVE_RESPONSE_TOO_LARGE')
+                    return value
+            
             
             class DriveOnly:
                 def __init__(self,owner,token,*,call=request):

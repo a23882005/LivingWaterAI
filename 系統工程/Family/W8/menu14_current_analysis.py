@@ -8,10 +8,25 @@ import json
 from pathlib import Path
 import re
 import sys
+from zoneinfo import ZoneInfo
 
 
 CONTRACT = 'Family.W8.ArthurCurrentReportAnalysis.v1'
 SCOPE = 'PRICED_RECORDED_SECURITIES_ONLY'
+OWNER_PLANNING_SOURCE = 'https://drive.google.com/file/d/1gRt5zFHvWzGLNeDFwf04Ara211iuOr6Z/view'
+OWNER_PLANNING_APPROVAL = {
+    'recorded_at': '2026-11-17T00:18:36.334Z',
+    'currency': 'TWD',
+    'additional_cash': '50000',
+    'allocation_base_method': 'Existing security market values translated to TWD plus the single confirmed additional cash amount',
+    'trade_authorization': 'NONE',
+    'source_sha256': '02a5a399ef6914ccc8be4a6ae8827192f72d9bc18426e1cbf5bb2df67dc6c509',
+}
+TWSE_MARKET_VALUATION = {
+    'ticker': '2454', 'market': 'TWSE', 'price_date': '2026-12-04',
+    'pe_ratio': '61.93', 'pb_ratio': '13.21', 'dividend_yield_percent': '1.39',
+    'source_reference': 'https://www.twse.com.tw/exchangeReport/BWIBBU_d?date=&response=html',
+}
 W8 = Path(__file__).resolve().parent
 W5 = W8.parent / 'W5'
 
@@ -228,6 +243,31 @@ def _macro_sections(observations, evaluated):
     return cards, findings
 
 
+def _owner_planning_reference(approval, source, valuations, subtotal, weights, evaluated):
+    # This specific owner authorization covers a planning baseline, never
+    # settled cash, an account-wide valuation or Menu 04 deployment.
+    if (approval != OWNER_PLANNING_APPROVAL or _moment(approval['recorded_at']) > evaluated
+            or subtotal <= 0 or len(valuations) != len(source['actual_position_records'])
+            or sum(weights.values()) != 1 or any(weight < 0 for weight in weights.values())):
+        return None
+    approved_cash = Decimal(approval['additional_cash'])
+    matching_cash = [row for row in source['current_cash_by_account_currency']
+                     if row['currency'] == approval['currency']
+                     and row.get('reported_cash_minor') is not None
+                     and _number(row['reported_cash_minor']) == approved_cash * 100
+                     and _reference(row.get('source_reference'))
+                     and _moment(row['as_of_utc']) <= evaluated]
+    if len(matching_cash) != 1:
+        return None
+    baseline = subtotal + approved_cash
+    return {
+        'priced_holdings_twd': _s(subtotal),
+        'single_approved_cash_twd': _s(approved_cash),
+        'planning_reference_twd': _s(baseline),
+        'target_reference_twd': {ticker: _s(baseline * weight) for ticker, weight in sorted(weights.items())},
+    }
+
+
 def build_arthur_current_report_inputs(snapshot, observations, *, expected_client_id):
     """Compute current, non-executable analysis without manufacturing a W2 record.
 
@@ -308,6 +348,16 @@ def build_arthur_current_report_inputs(snapshot, observations, *, expected_clien
         f'帳列成本新臺幣 {_money(_number(row["cost_twd"]))}；同筆持股未實現損益新臺幣 '
         f'{_money(_number(row["pnl_twd"]))}（{_percent(_number(row["pnl_fraction"]))}，未扣交易費）。',
         f'{row["source_reference"]}；{row["quote_reference"]}') for row in profit)
+    twse_valuation = observations.get('twse_market_valuation')
+    twse_quote = quotes.get(('2454', 'TWSE', 'TWD'))
+    if (twse_valuation == TWSE_MARKET_VALUATION and twse_quote
+            and _moment(twse_quote['observed_at']).astimezone(ZoneInfo('Asia/Taipei')).date().isoformat()
+                == twse_valuation['price_date']
+            and any(row['ticker'] == '2454' for row in valuations)):
+        holdings_cards.append(_card('2454 證交所估值',
+            f"{twse_valuation['price_date']} 本益比 {twse_valuation['pe_ratio']} 倍、"
+            f"股價淨值比 {twse_valuation['pb_ratio']} 倍、殖利率 {twse_valuation['dividend_yield_percent']}%。",
+            twse_valuation['source_reference'], state='OBSERVED'))
     bond_targets = {ticker: weights[ticker] for ticker in weights if ticker in supported_classes
                     and str(supported_classes[ticker].get('class_id', '')).startswith('B')}
     bond = [_card(f'{ticker} 已核准債券目標', f'目標比例 {_percent(weight)}。現行帳本與目標配置分開列示。',
@@ -319,6 +369,20 @@ def build_arthur_current_report_inputs(snapshot, observations, *, expected_clien
                  '依正式帳本分開列示，當期可動用券商餘額仍待核對。', row['source_reference'], state='OBSERVED')
             for row in source['current_cash_by_account_currency'] if row.get('reported_cash_minor') is not None
             and _reference(row.get('source_reference')) and _moment(row['as_of_utc']) <= evaluated]
+    planning = _owner_planning_reference(observations.get('owner_planning_approval'), source,
+                                         valuations, subtotal, weights, evaluated)
+    if planning:
+        target_amounts = '、'.join(f'{ticker} {_money(_number(amount))} 元'
+                                  for ticker, amount in planning['target_reference_twd'].items())
+        cash.extend([
+            _card('已核准配置規劃參考',
+                  f'新臺幣 {_money(_number(planning["planning_reference_twd"]))} 元，'
+                  f'由已估帳本持股 {_money(subtotal)} 元加 11/17 核准的同一筆現金 '
+                  f'{_money(_number(planning["single_approved_cash_twd"]))} 元，計入一次。'
+                  '金額僅供規劃，整戶資產及券商可用餘額另行核對。', OWNER_PLANNING_SOURCE),
+            _card('依核准比例的規劃參考金額', target_amounts + '。原 04 正式投入金額另列。',
+                  f'{OWNER_PLANNING_SOURCE}；{target_reference}'),
+        ])
     unavailable = {
         'market': _unavailable('本輪可驗市場觀測', '缺附同輪原件的市場觀測，未評定市場情境。', '本輪來源紀錄'),
         'valuation': _unavailable('持有標的估值', '缺正式同輪價格或換匯來源。', '本輪行情核對紀錄'),
@@ -354,6 +418,8 @@ def build_arthur_current_report_inputs(snapshot, observations, *, expected_clien
                                    'priced_position_count': len(valuations), 'recorded_position_count': len(source['actual_position_records']),
                                    'position_cost_reconciliation': profit, 'recorded_holdings_weight_comparison': gap,
                                    'existing_approved_target_key': target['target_key'], 'existing_approved_target_version': target['version_no']}}
+    if planning:
+        engine['analysis_results']['owner_planning_reference'] = planning
     if radar:
         engine['approved_report_radar'] = radar
     return {'market': market, 'engine': engine}

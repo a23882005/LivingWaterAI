@@ -159,7 +159,7 @@ jobs:
                     return fail(400,"HISTORY_INVALID")
                 if not stamp(conf,name,ip,int(time.time())):
                     return fail(429,"ASK_LIMIT")
-                data={"model":"gpt-5-mini","store":False,"max_output_tokens":500,
+                data={"model":"gpt-5-mini","store":False,"max_output_tokens":2048,"reasoning":{"effort":"minimal"},
                       "instructions":"你是活水 AI 的一般問答助手，使用繁體中文。不可查詢帳本、執行投資選單或代替使用者交易。不知道使用者的投資持倉。",
                       "input":history+[{"role":"user","content":question.strip()}]}
                 req=urllib.request.Request("https://api.openai.com/v1/responses",data=json.dumps(data).encode(),
@@ -168,7 +168,15 @@ jobs:
                     opener=fopen or urllib.request.build_opener(NoRedirect()).open
                     with opener(req,timeout=30) as stream: result=json.load(stream)
                 except urllib.error.HTTPError as exc:
-                    return fail(429 if exc.code==429 else 502,"OPENAI_REQUEST_FAILED")
+                    if exc.code in (401,403):
+                        return fail(502,"OPENAI_CREDENTIAL")
+                    if exc.code==429:
+                        try:
+                            code=json.loads(exc.read(8192)).get("error",{}).get("code")
+                        except (OSError,ValueError,AttributeError):
+                            code=None
+                        return fail(429,"OPENAI_QUOTA" if code=="insufficient_quota" else "OPENAI_BUSY")
+                    return fail(502,"OPENAI_REQUEST_FAILED")
                 except (OSError,ValueError):
                     return fail(502,"OPENAI_REQUEST_FAILED")
                 parts=[p["text"] for m in result.get("output",[]) if m.get("type")=="message" for p in m.get("content",[]) if p.get("type")=="output_text" and isinstance(p.get("text"),str)]
@@ -199,29 +207,41 @@ jobs:
             :root{color-scheme:light;--bg:#fff9f3;--fg:#3f293a;--sub:#76576a;--paper:#fffdfa;--line:#ecdce1;--pink:#f6e6ed;--plum:#513046;--gold:#ad7761}
             *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% 0,#f5e1ec 0,transparent 40%),var(--bg);color:var(--fg);font:16px/1.52 system-ui,sans-serif}main{max-width:43rem;margin:0 auto;padding:18px 14px max(18px,env(safe-area-inset-bottom))}
             header{display:flex;gap:13px;align-items:center;padding:7px 4px 15px}.flower{width:45px;height:45px;display:grid;place-items:center;border-radius:16px;background:var(--pink);color:var(--plum);font-size:26px}h1{font-size:24px;margin:0;letter-spacing:.05em}.tagline,small{color:var(--sub);font-size:13px}.panel{background:var(--paper);border:1px solid var(--line);border-radius:23px;box-shadow:0 8px 25px #66485e11;padding:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 15px}button,input,textarea,select{font:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:13px;background:#fff9f8;color:var(--plum);padding:8px 13px;min-height:41px}button[aria-pressed=true]{border-color:#a5758e;background:var(--pink);font-weight:650}.primary{background:var(--plum);color:#fff;border-color:var(--plum)}button:disabled{opacity:.56;cursor:default}label{display:block;font-weight:600;font-size:14px}input,textarea,select{width:100%;border:1px solid var(--line);border-radius:13px;padding:9px 12px;color:var(--fg);background:white}#pin{max-width:13em;letter-spacing:.3em;margin-top:5px}.loginrow{display:flex;gap:9px;align-items:end}.loginrow label{flex:1}.status{min-height:1.5em;color:var(--sub);font-size:14px;margin:8px 0 0}.toolbar{display:flex;justify-content:space-between;gap:7px;align-items:center}.toolbar>div{display:flex;gap:6px}#threads{margin:9px 0}#log{display:flex;flex-direction:column;gap:10px;min-height:170px;max-height:55dvh;overflow:auto;padding:8px 2px;margin:8px 0}.bubble{margin:0;max-width:92%;border-radius:17px;background:#f7efea;padding:9px 12px;white-space:pre-wrap;overflow-wrap:anywhere}.mine{align-self:end;background:#f6e5ed}.who{display:block;color:var(--sub);font-size:12px;font-weight:650;margin-bottom:3px}.composer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end}textarea{resize:vertical;min-height:53px;max-height:160px}.tip{padding:11px 6px 0;color:var(--sub);font-size:13px}[hidden]{display:none!important}
+            
+            #menu h2,#detail h2{margin:0;font-size:21px}.menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}.menu-grid button{display:flex;align-items:center;text-align:left;gap:8px;padding:9px;min-height:48px}.num{flex:none;font-size:12px;font-weight:750;background:var(--pink);border-radius:8px;padding:4px 5px}.menu-grid .label{font-size:14px;line-height:1.32}.menu-grid button:last-child{grid-column:1/-1}.menu-foot{display:flex;justify-content:space-between;gap:10px;align-items:center}.menu-note{color:var(--sub);font-size:13px}.go{color:var(--plum);font-weight:650}
             </style>
             </head>
             <body><main>
-            <header><span class="flower" aria-hidden="true">✿</span><div><h1>活水 AI 家人花園</h1><div class="tagline">OpenAI 對話</div></div></header>
+            <header><span class="flower" aria-hidden="true">✿</span><div><h1>活水 AI 家人花園</h1><div class="tagline">家人版操作選單</div></div></header>
             <section class="panel" id="login"><form id="signin">
             <label>選擇戶別</label><div class="grid" id="households" role="group" aria-label="選擇戶別"><button type="button" aria-pressed="false">Arthur</button><button type="button" aria-pressed="false">Joseph</button><button type="button" aria-pressed="false">MOU</button><button type="button" aria-pressed="false">Lilian</button></div>
             <div class="loginrow"><label>四位數密碼<input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" required></label><button class="primary" id="enter">進入</button></div>
             <p class="status" id="loginStatus" role="status"></p>
             </form></section>
+            <section class="panel" id="menu" hidden>
+            <div class="toolbar"><h2>操作選單</h2><strong id="menuMember"></strong></div>
+            <div class="menu-grid" id="menuGrid"></div>
+            <div class="menu-foot"><small>直接點選項目</small><button type="button" id="openChat">OpenAI 對話</button></div>
+            </section>
+            <section class="panel" id="detail" hidden>
+            <div class="toolbar"><h2 id="detailTitle"></h2><button type="button" id="detailBack">回選單</button></div>
+            <p id="detailText" role="status"></p>
+            <a id="macro" class="go" href="https://www.happihelp.com/v70-engineering/index.html" hidden>開啟總經工程版</a>
+            </section>
             <section class="panel" id="chat" hidden>
-            <div class="toolbar"><strong id="signedMember"></strong><div><button id="new" type="button">＋ 新對話</button><button id="out" type="button">切換戶別</button></div></div>
+            <div class="toolbar"><strong id="signedMember"></strong><div><button id="new" type="button">＋ 新對話</button><button id="back" type="button">回選單</button></div></div>
             <label for="threads" hidden>目前對話</label><select id="threads" aria-label="切換對話"></select>
             <div id="log" role="log" aria-live="polite"></div>
             <form class="composer" id="compose"><textarea id="question" aria-label="輸入問題" maxlength="1000" required placeholder="想聊什麼？" rows="2"></textarea><button id="send" class="primary">送出</button></form>
             <p class="status" id="chatStatus" role="status"></p>
             </section>
-            <div class="tip">一般 AI 問答。對話只留在這次開啟的頁面，不讀取家人帳本。</div>
+            <div class="tip" id="chatTip" hidden>一般 AI 問答。對話只留在這次開啟的頁面，不讀取家人帳本。</div>
             </main>
             <script>
             'use strict';
             const get=id=>document.getElementById(id), tabs=[...get('households').querySelectorAll('button')];
             let selected='',session=null,convos=[],active=0,id=0;
-            const errors={PIN_INVALID:'四位數密碼不符。',PIN_REQUIRED:'請輸入四位數密碼。',ASK_LIMIT:'目前使用較頻繁，稍後再試。',OPENAI_INCOMPLETE:'這次回覆未完成，請再試。'};
+            const errors={PIN_INVALID:'四位數密碼不符。',PIN_REQUIRED:'請輸入四位數密碼。',ASK_LIMIT:'目前使用較頻繁，稍後再試。',OPENAI_INCOMPLETE:'OpenAI 沒有回傳完整文字，請把問題縮短後再試。',OPENAI_REQUEST_FAILED:'OpenAI 暫時無法回覆。你仍可返回選單。',OPENAI_QUOTA:'OpenAI API 額度不足。你仍可返回選單。',OPENAI_BUSY:'OpenAI 目前忙碌，請稍後再試。',OPENAI_CREDENTIAL:'OpenAI 連線設定失效。你仍可返回選單。'};
             async function api(body){
              const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),46000);
              try{
@@ -240,13 +260,37 @@ jobs:
              get('enter').disabled=true;get('loginStatus').textContent='正在登入…';
              try{
               const r=await api({member,pin,op:'signin'});if(r.signed_in!==true)throw new Error('登入未完成。');
-              session={member,pin};get('pin').value='';convos=[];get('signedMember').textContent=member;get('login').hidden=true;get('chat').hidden=false;newThread();
+              session={member,pin};get('pin').value='';convos=[];get('signedMember').textContent=member;get('menuMember').textContent=member;show('menu');
              }catch(e){get('loginStatus').textContent=e.message}
              finally{get('enter').disabled=false}
             };
-            get('out').onclick=()=>{
-             session=null;convos=[];active=0;get('log').replaceChildren();get('threads').replaceChildren();get('question').value='';get('chatStatus').textContent='';get('loginStatus').textContent='';get('chat').hidden=true;get('login').hidden=false;
-            };
+            const menuItems=['已有持倉登記','查看我的資料與持倉','檢視與調整目標配置','評估各標的投入速度','尋找新標的物','安排新增投資資金','查看目前總體經濟情況','查看重大財經新聞','查看持倉相關新聞','更新生活狀況與投資需求','更新持倉或記錄已成交','持倉健檢','查閱舊配置報告','產生最新配置報告','登出／切換戶別'];
+            const privateItems=new Set([1,2,3,4,6,9,10,11,12,13,14]);
+            function show(view){
+             ['login','menu','detail','chat'].forEach(x=>{get(x).hidden=x!==view});
+             get('chatTip').hidden=view!=='chat';
+             window.scrollTo(0,0);
+            }
+            function signout(){
+             session=null;convos=[];active=0;id=0;get('log').replaceChildren();get('threads').replaceChildren();get('question').value='';get('chatStatus').textContent='';get('loginStatus').textContent='';show('login');
+            }
+            function selectMenu(n){
+             if(!session)return;
+             if(n===15){signout();return}
+             get('detailTitle').textContent=String(n).padStart(2,'0')+' '+menuItems[n-1];
+             get('macro').hidden=n!==7;
+             get('detailText').textContent=n===7?'直接開啟總經工程版，不讀取本戶帳本。':privateItems.has(n)?'此功能尚未接上正式程式和本戶資料。不會用 OpenAI 猜測或代替正式結果。':'此功能尚未接上正式資料來源。一般 OpenAI 對話不會代替正式結果。';
+             show('detail');
+            }
+            menuItems.forEach((label,i)=>{
+             const button=document.createElement('button');button.type='button';
+             const num=document.createElement('span');num.className='num';num.textContent=String(i+1).padStart(2,'0');
+             const name=document.createElement('span');name.className='label';name.textContent=label;
+             button.append(num,name);button.onclick=()=>selectMenu(i+1);get('menuGrid').append(button);
+            });
+            get('detailBack').onclick=()=>show('menu');
+            get('back').onclick=()=>show('menu');
+            get('openChat').onclick=()=>{if(!session)return;show('chat');if(!active)newThread();else draw()};
             function newThread(){const thread={id:++id,title:'對話 '+id,turns:[],pending:false};convos.push(thread);active=thread.id;get('question').value='';draw();}
             get('new').onclick=newThread;
             get('threads').onchange=()=>{active=Number(get('threads').value);get('question').value='';draw()};
@@ -261,6 +305,7 @@ jobs:
             get('compose').onsubmit=async e=>{
              e.preventDefault();const s=session,thread=convos.find(x=>x.id===active),question=get('question').value.trim();
              if(!s||!thread||thread.pending||!question)return;
+             if(/^(?:請)?(?:menu(?:\s*給我)?|(?:給我|顯示|打開)?(?:操作)?選單)[。！!?？]?$/i.test(question)){get('question').value='';show('menu');return}
              const history=thread.turns.slice(-6).map(m=>({role:m.role,content:[...m.content].slice(0,245).join('')}));
              thread.pending=true;thread.error='';draw();
              try{

@@ -108,6 +108,13 @@ jobs:
             ROOT = Path(__file__).resolve().parent
             NAMES = {"Arthur", "Joseph", "MOU", "Lilian"}
             os.umask(0o077)
+            MENU_TASK = {
+              1:"已有持倉登記",2:"查看我的資料與持倉",3:"檢視與調整目標配置",
+              4:"評估各標的投入速度",5:"尋找新標的物",6:"安排新增投資資金",
+              7:"查看目前總體經濟情況",8:"查看重大財經新聞",9:"查看持倉相關新聞",
+              10:"更新生活狀況與投資需求",11:"更新持倉或記錄已成交",12:"持倉健檢",
+              13:"查閱舊配置報告",14:"產生最新配置報告"
+            }
             
             def stamp(conf, member, ip, now):
                 with closing(sqlite3.connect(ROOT/"pin-ask-usage.sqlite3",timeout=3)) as db:
@@ -131,7 +138,7 @@ jobs:
                 def fail(code, label): return code, {"error": label}
                 fields=set(req) if isinstance(req,dict) else set()
                 basic={"member","pin"}
-                valid=fields in (basic|{"question"},basic|{"question","history"}) or (fields==basic|{"op"} and req.get("op")=="signin")
+                valid=fields in (basic|{"question"},basic|{"question","history"},basic|{"question","history","menu"}) or (fields==basic|{"op"} and req.get("op")=="signin")
                 if not valid:
                     return fail(400,"REQUEST_INVALID")
                 name,pin=req["member"],req["pin"]
@@ -149,6 +156,9 @@ jobs:
                 question=req.get("question")
                 if not isinstance(question,str) or not question.strip() or len(question)>1500:
                     return fail(400,"QUESTION_INVALID")
+                menu=req.get("menu")
+                if "menu" in req and (type(menu) is not int or menu not in MENU_TASK):
+                    return fail(400,"MENU_CONTEXT_INVALID")
                 history=req.get("history",[])
                 if not isinstance(history,list) or len(history)>6:
                     return fail(400,"HISTORY_INVALID")
@@ -159,8 +169,12 @@ jobs:
                     return fail(400,"HISTORY_INVALID")
                 if not stamp(conf,name,ip,int(time.time())):
                     return fail(429,"ASK_LIMIT")
+                guidance="你是活水 AI 家人花園內的操作助理，使用繁體中文，先給可用的答案。不可聲稱已查閱帳本、已執行選單或已代交易。可解釋功能、欄位和下一步，不捏造個人持倉、計算結果或最新市場數字。"
+                if menu:
+                    state=("頁面顯示正式 V70 工程版的連結；尚不知道是否點開，也未擷取頁面數值。" if menu==7 else "使用者已選取此功能，但本次對話沒有收到任何正式程式回件。")
+                    guidance+=f" 目前操作：選單 {menu:02d}「{MENU_TASK[menu]}」。畫面狀態：{state} 回答須接這個上下文；如果使用者換題，正常回答新題。"
                 data={"model":"gpt-5-mini","store":False,"max_output_tokens":2048,"reasoning":{"effort":"minimal"},
-                      "instructions":"你是活水 AI 的一般問答助手，使用繁體中文。不可查詢帳本、執行投資選單或代替使用者交易。不知道使用者的投資持倉。",
+                      "instructions":guidance,
                       "input":history+[{"role":"user","content":question.strip()}]}
                 req=urllib.request.Request("https://api.openai.com/v1/responses",data=json.dumps(data).encode(),
                        headers={"Authorization":"Bearer "+conf["openai_api_key"],"Content-Type":"application/json"})
@@ -209,6 +223,7 @@ jobs:
             header{display:flex;gap:13px;align-items:center;padding:7px 4px 15px}.flower{width:45px;height:45px;display:grid;place-items:center;border-radius:16px;background:var(--pink);color:var(--plum);font-size:26px}h1{font-size:24px;margin:0;letter-spacing:.05em}.tagline,small{color:var(--sub);font-size:13px}.panel{background:var(--paper);border:1px solid var(--line);border-radius:23px;box-shadow:0 8px 25px #66485e11;padding:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 15px}button,input,textarea,select{font:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:13px;background:#fff9f8;color:var(--plum);padding:8px 13px;min-height:41px}button[aria-pressed=true]{border-color:#a5758e;background:var(--pink);font-weight:650}.primary{background:var(--plum);color:#fff;border-color:var(--plum)}button:disabled{opacity:.56;cursor:default}label{display:block;font-weight:600;font-size:14px}input,textarea,select{width:100%;border:1px solid var(--line);border-radius:13px;padding:9px 12px;color:var(--fg);background:white}#pin{max-width:13em;letter-spacing:.3em;margin-top:5px}.loginrow{display:flex;gap:9px;align-items:end}.loginrow label{flex:1}.status{min-height:1.5em;color:var(--sub);font-size:14px;margin:8px 0 0}.toolbar{display:flex;justify-content:space-between;gap:7px;align-items:center}.toolbar>div{display:flex;gap:6px}#threads{margin:9px 0}#log{display:flex;flex-direction:column;gap:10px;min-height:170px;max-height:55dvh;overflow:auto;padding:8px 2px;margin:8px 0}.bubble{margin:0;max-width:92%;border-radius:17px;background:#f7efea;padding:9px 12px;white-space:pre-wrap;overflow-wrap:anywhere}.mine{align-self:end;background:#f6e5ed}.who{display:block;color:var(--sub);font-size:12px;font-weight:650;margin-bottom:3px}.composer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end}textarea{resize:vertical;min-height:53px;max-height:160px}.tip{padding:11px 6px 0;color:var(--sub);font-size:13px}[hidden]{display:none!important}
             
             #menu h2,#detail h2{margin:0;font-size:21px}.menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}.menu-grid button{display:flex;align-items:center;text-align:left;gap:8px;padding:9px;min-height:48px}.num{flex:none;font-size:12px;font-weight:750;background:var(--pink);border-radius:8px;padding:4px 5px}.menu-grid .label{font-size:14px;line-height:1.32}.menu-grid button:last-child{grid-column:1/-1}.menu-foot{display:flex;justify-content:space-between;gap:10px;align-items:center}.menu-note{color:var(--sub);font-size:13px}.go{color:var(--plum);font-weight:650}
+            .detail-head{display:flex;align-items:start;justify-content:space-between;gap:10px}.detail-head button{white-space:nowrap;flex:none}.detail-head h2{min-width:0}.chat-card{margin-top:15px}.chat-card h3{margin:0;font-size:16px}.chat-caption{margin:4px 0;color:var(--sub);font-size:13px}#detailChat #log:empty{min-height:0;margin:2px 0;padding:0}#detailChat #log{min-height:0}.toolbar #new{white-space:nowrap}
             </style>
             </head>
             <body><main>
@@ -223,24 +238,30 @@ jobs:
             <div class="menu-grid" id="menuGrid"></div>
             <div class="menu-foot"><small>直接點選項目</small><button type="button" id="openChat">OpenAI 對話</button></div>
             </section>
-            <section class="panel" id="detail" hidden>
-            <div class="toolbar"><h2 id="detailTitle"></h2><button type="button" id="detailBack">回選單</button></div>
+            <section id="detail" hidden>
+            <div class="panel">
+            <div class="detail-head"><h2 id="detailTitle"></h2><button type="button" id="detailBack">回選單</button></div>
             <p id="detailText" role="status"></p>
             <a id="macro" class="go" href="https://www.happihelp.com/v70-engineering/index.html" hidden>開啟總經工程版</a>
+            </div><div id="detailChat"></div>
             </section>
-            <section class="panel" id="chat" hidden>
-            <div class="toolbar"><strong id="signedMember"></strong><div><button id="new" type="button">＋ 新對話</button><button id="back" type="button">回選單</button></div></div>
-            <label for="threads" hidden>目前對話</label><select id="threads" aria-label="切換對話"></select>
+            <section id="general" hidden>
+            <button type="button" id="back">回選單</button>
+            <div id="generalChat"></div>
+            </section>
+            <section class="panel chat-card" id="chat" hidden>
+            <div class="toolbar"><h3 id="chatTitle">OpenAI 對話</h3><div><button id="new" type="button">＋ 新對話</button></div></div>
+            <p class="chat-caption" id="chatCaption"></p>
+            <select id="threads" aria-label="切換對話" hidden></select>
             <div id="log" role="log" aria-live="polite"></div>
-            <form class="composer" id="compose"><textarea id="question" aria-label="輸入問題" maxlength="1000" required placeholder="想聊什麼？" rows="2"></textarea><button id="send" class="primary">送出</button></form>
+            <form class="composer" id="compose"><textarea id="question" aria-label="輸入問題" maxlength="1000" required placeholder="想問什麼？" rows="2"></textarea><button id="send" class="primary">送出</button></form>
             <p class="status" id="chatStatus" role="status"></p>
             </section>
-            <div class="tip" id="chatTip" hidden>一般 AI 問答。對話只留在這次開啟的頁面，不讀取家人帳本。</div>
             </main>
             <script>
             'use strict';
             const get=id=>document.getElementById(id), tabs=[...get('households').querySelectorAll('button')];
-            let selected='',session=null,convos=[],active=0,id=0;
+            let selected='',session=null,convos=[],active=0,id=0,currentMenu=0;
             const errors={PIN_INVALID:'四位數密碼不符。',PIN_REQUIRED:'請輸入四位數密碼。',ASK_LIMIT:'目前使用較頻繁，稍後再試。',OPENAI_INCOMPLETE:'OpenAI 沒有回傳完整文字，請把問題縮短後再試。',OPENAI_REQUEST_FAILED:'OpenAI 暫時無法回覆。你仍可返回選單。',OPENAI_QUOTA:'OpenAI API 額度不足。你仍可返回選單。',OPENAI_BUSY:'OpenAI 目前忙碌，請稍後再試。',OPENAI_CREDENTIAL:'OpenAI 連線設定失效。你仍可返回選單。'};
             async function api(body){
              const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),46000);
@@ -260,19 +281,21 @@ jobs:
              get('enter').disabled=true;get('loginStatus').textContent='正在登入…';
              try{
               const r=await api({member,pin,op:'signin'});if(r.signed_in!==true)throw new Error('登入未完成。');
-              session={member,pin};get('pin').value='';convos=[];get('signedMember').textContent=member;get('menuMember').textContent=member;show('menu');
+              session={member,pin};get('pin').value='';convos=[];get('menuMember').textContent=member;show('menu');
              }catch(e){get('loginStatus').textContent=e.message}
              finally{get('enter').disabled=false}
             };
             const menuItems=['已有持倉登記','查看我的資料與持倉','檢視與調整目標配置','評估各標的投入速度','尋找新標的物','安排新增投資資金','查看目前總體經濟情況','查看重大財經新聞','查看持倉相關新聞','更新生活狀況與投資需求','更新持倉或記錄已成交','持倉健檢','查閱舊配置報告','產生最新配置報告','登出／切換戶別'];
             const privateItems=new Set([1,2,3,4,6,9,10,11,12,13,14]);
             function show(view){
-             ['login','menu','detail','chat'].forEach(x=>{get(x).hidden=x!==view});
-             get('chatTip').hidden=view!=='chat';
+             const chatShown=view==='detail'||view==='general';
+             if(chatShown)get(view==='detail'?'detailChat':'generalChat').append(get('chat'));
+             get('chat').hidden=!chatShown;
+             ['login','menu','detail','general'].forEach(x=>{get(x).hidden=x!==view});
              window.scrollTo(0,0);
             }
             function signout(){
-             session=null;convos=[];active=0;id=0;get('log').replaceChildren();get('threads').replaceChildren();get('question').value='';get('chatStatus').textContent='';get('loginStatus').textContent='';show('login');
+             session=null;convos=[];active=0;id=0;currentMenu=0;get('log').replaceChildren();get('threads').replaceChildren();get('question').value='';get('chatStatus').textContent='';get('loginStatus').textContent='';show('login');
             }
             function selectMenu(n){
              if(!session)return;
@@ -280,7 +303,7 @@ jobs:
              get('detailTitle').textContent=String(n).padStart(2,'0')+' '+menuItems[n-1];
              get('macro').hidden=n!==7;
              get('detailText').textContent=n===7?'直接開啟總經工程版，不讀取本戶帳本。':privateItems.has(n)?'此功能尚未接上正式程式和本戶資料。不會用 OpenAI 猜測或代替正式結果。':'此功能尚未接上正式資料來源。一般 OpenAI 對話不會代替正式結果。';
-             show('detail');
+             openScope(n);
             }
             menuItems.forEach((label,i)=>{
              const button=document.createElement('button');button.type='button';
@@ -290,31 +313,42 @@ jobs:
             });
             get('detailBack').onclick=()=>show('menu');
             get('back').onclick=()=>show('menu');
-            get('openChat').onclick=()=>{if(!session)return;show('chat');if(!active)newThread();else draw()};
-            function newThread(){const thread={id:++id,title:'對話 '+id,turns:[],pending:false};convos.push(thread);active=thread.id;get('question').value='';draw();}
+            function openScope(menu){
+             currentMenu=menu;
+             get('chatTitle').textContent=menu?'問這一項｜OpenAI':'OpenAI 對話';
+             get('chatCaption').textContent=menu?'可以接著問目前這項功能。私人帳本不會送給 OpenAI。':'一般問答。對話暫留在目前頁面。';
+             show(menu?'detail':'general');
+             const list=convos.filter(c=>c.menu===menu);
+             if(!list.length){newThread();return}
+             active=list.at(-1).id;draw();
+            }
+            get('openChat').onclick=()=>{if(session)openScope(0)};
+            function newThread(){const menu=currentMenu;const thread={id:++id,menu,title:'對話 '+(1+convos.filter(c=>c.menu===menu).length),turns:[],pending:false,draft:''};convos.push(thread);active=thread.id;draw();}
             get('new').onclick=newThread;
-            get('threads').onchange=()=>{active=Number(get('threads').value);get('question').value='';draw()};
+            get('threads').onchange=()=>{active=Number(get('threads').value);draw()};
+            get('question').oninput=()=>{const t=convos.find(x=>x.id===active);if(t)t.draft=get('question').value};
             function draw(){
-             get('threads').replaceChildren(...convos.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.title;return o}));get('threads').value=active;
-             const chat=convos.find(x=>x.id===active);const log=get('log');log.replaceChildren();
+             const threads=convos.filter(c=>c.menu===currentMenu);
+             get('threads').replaceChildren(...threads.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.title;return o}));get('threads').value=active;get('threads').hidden=threads.length<2;
+             const chat=threads.find(x=>x.id===active);const log=get('log');log.replaceChildren();
              if(!chat)return;
-             if(!chat.turns.length){const p=document.createElement('small');p.textContent='從一句話開始。';log.append(p)}
+             if(get('question').value!==chat.draft)get('question').value=chat.draft;
              chat.turns.forEach(m=>{const bubble=document.createElement('p');bubble.className='bubble'+(m.role==='user'?' mine':'');const who=document.createElement('span');who.className='who';who.textContent=m.role==='user'?'你':'活水 AI';bubble.append(who,document.createTextNode(m.content));log.append(bubble)});
              log.scrollTop=log.scrollHeight;get('send').disabled=chat.pending;get('chatStatus').textContent=chat.pending?'OpenAI 回覆中…':(chat.error||'');
             }
             get('compose').onsubmit=async e=>{
              e.preventDefault();const s=session,thread=convos.find(x=>x.id===active),question=get('question').value.trim();
              if(!s||!thread||thread.pending||!question)return;
-             if(/^(?:請)?(?:menu(?:\s*給我)?|(?:給我|顯示|打開)?(?:操作)?選單)[。！!?？]?$/i.test(question)){get('question').value='';show('menu');return}
+             if(/^(?:請)?(?:menu(?:\s*給我)?|(?:給我|顯示|打開)?(?:操作)?選單)[。！!?？]?$/i.test(question)){thread.draft='';get('question').value='';show('menu');return}
              const history=thread.turns.slice(-6).map(m=>({role:m.role,content:[...m.content].slice(0,245).join('')}));
              thread.pending=true;thread.error='';draw();
              try{
-              const r=await api({member:s.member,pin:s.pin,question,history});
+              const r=await api({member:s.member,pin:s.pin,question,history,...(thread.menu?{menu:thread.menu}:{})});
               if(!r.reply)throw new Error('沒有收到回覆。');
               if(session!==s)return;
               if(!thread.turns.length)thread.title=[...question].slice(0,22).join('');
               thread.turns.push({role:'user',content:question},{role:'assistant',content:r.reply});
-              if(thread.id===active&&get('question').value.trim()===question)get('question').value='';
+              if(thread.draft.trim()===question)thread.draft='';
              }catch(e){if(session===s)thread.error=e.message}
              finally{thread.pending=false;if(session===s)draw()}
             };

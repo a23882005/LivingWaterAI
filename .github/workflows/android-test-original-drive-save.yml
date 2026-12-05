@@ -1,0 +1,155 @@
+name: Verify original W8 backup and save on Google Drive only
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-test-original-drive-save.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run the original W8 write contract on disposable SQLite
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            cat > "$tmp/verify_original_drive_save.py" <<'LW_TEST_ORIGINAL_DRIVE'
+            """Run the original W8 write/backup/readback contract on a disposable Drive SQLite file."""
+            import hashlib,importlib,re,json,os,secrets,sqlite3,tempfile,sys
+            from pathlib import Path
+            from urllib.request import Request,build_opener
+            from urllib.parse import urlencode
+            from drive_live02 import DRIVE,NoRedirect
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            UPLOAD='https://www.googleapis.com/upload/drive/v3/files'
+            
+            def verify(config):
+                owner=identity(config,'Arthur')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                marker=secrets.token_hex(12)
+                fake='fam_'+secrets.token_hex(16)
+                title='Android Drive W8 disposable '+marker
+                opener=build_opener(NoRedirect())
+                def request(url,method='GET',body=None,mime='application/json'):
+                    with opener.open(Request(url,data=body,method=method,headers={
+                                 'Authorization':'Bearer '+token,'Content-Type':mime}),timeout=24) as r:
+                        x=r.read(256*1024+1)
+                        if len(x)>256*1024:raise ValueError('DISPOSABLE_RESPONSE_TOO_LARGE')
+                        return x
+                def js(url,method='GET',obj=None):
+                    return json.loads(request(url,method,None if obj is None else json.dumps(obj).encode()))
+                def valid_id(fid):
+                    if not isinstance(fid,str) or not re.fullmatch(r'[A-Za-z0-9_-]{15,140}',fid):
+                        raise ValueError('DISPOSABLE_DRIVE_ID_INVALID')
+                    return fid
+                folder=valid_id(js(DRIVE.rstrip('/')+'?fields=id','POST',{'name':title,
+                  'mimeType':'application/vnd.google-apps.folder','appProperties':{'lwadisposable':marker}}).get('id'))
+                def meta(fid):
+                    return js(DRIVE+valid_id(fid)+'?fields=id,name,mimeType,parents,shared,trashed,sha256Checksum,appProperties')
+                def folder_verified():
+                    v=meta(folder)
+                    if (v.get('id')!=folder or v.get('name')!=title or v.get('shared') is not False
+                        or v.get('mimeType')!='application/vnd.google-apps.folder'
+                        or v.get('appProperties',{}).get('lwadisposable')!=marker):
+                        raise PermissionError('DISPOSABLE_FOLDER_NOT_VERIFIED')
+                def file_verified(fid,expected):
+                    v=meta(fid)
+                    if (v.get('id')!=fid or v.get('parents')!=[folder] or v.get('shared') is not False
+                        or v.get('trashed') is not False or v.get('sha256Checksum')!=expected):
+                        raise PermissionError('DISPOSABLE_FILE_NOT_VERIFIED')
+                def download(fid,expected,path):
+                    file_verified(fid,expected)
+                    blob=request(DRIVE+fid+'?alt=media')
+                    if hashlib.sha256(blob).hexdigest()!=expected:raise ValueError('DISPOSABLE_DOWNLOAD_CHANGED')
+                    path.write_bytes(blob)
+                try:
+                    folder_verified()
+                    with tempfile.TemporaryDirectory(dir=config,prefix='drive-only-proof-') as tmp:
+                        scratch=Path(tmp)
+                        source=scratch/'old.db';proposal=scratch/'new.db'
+                        with sqlite3.connect(source) as db:
+                            db.execute('CREATE TABLE family_member_identity(client_id TEXT,family_alias TEXT)')
+                            db.execute('INSERT INTO family_member_identity VALUES (?,?)',(fake,'Arthur'))
+                            db.execute('CREATE TABLE qa_only(value TEXT)')
+                            db.execute('INSERT INTO qa_only VALUES (?)',('before',))
+                        boundary='lwprobe'+marker
+                        obj={'name':'disposable-original.db','mimeType':'application/vnd.sqlite3','parents':[folder],
+                             'appProperties':{'lwadisposable':marker}}
+                        multipart=(f'--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'.encode()
+                          +json.dumps(obj).encode()+f'\r\n--{boundary}\r\nContent-Type: application/vnd.sqlite3\r\n\r\n'.encode()
+                          +source.read_bytes()+f'\r\n--{boundary}--\r\n'.encode())
+                        fid=valid_id(json.loads(request(UPLOAD+'?uploadType=multipart&fields=id','POST',multipart,
+                                                       'multipart/related; boundary='+boundary)).get('id'))
+                        runtime=config/'mutation-r161'/'系統工程/Family/W8'
+                        sys.path.insert(0,str(runtime))
+                        original=importlib.import_module('on_demand_drive_io')
+                        assert Path(original.__file__).parent.resolve()==runtime.resolve()
+                        original.seal_working_copy(source,proposal)
+                        with sqlite3.connect(proposal) as db:db.execute('UPDATE qa_only SET value=?',('after',))
+                        writer=original.OnDemandWriteback(original.Binding('AR',fake,fid,'Arthur'),lambda:'AR')
+                        plan=writer.prepare(source,proposal)
+                        before=plan['source']['sha256']
+                        file_verified(fid,before)
+                        backup=valid_id(js(DRIVE+fid+'/copy?fields=id','POST',{'name':'disposable-backup.db','parents':[folder]}).get('id'))
+                        fresh=scratch/'from-drive-before.db';back=scratch/'backup-readback.db'
+                        download(fid,before,fresh);download(backup,before,back)
+                        pending=writer.authorize_update(plan,fresh,back,backup,candidate_file_uri=str(proposal),local_upload_supported=True)
+                        if pending['status']!='READY_NOT_PERSISTED' or pending['update_file_args']['fileId']!=fid:
+                            raise ValueError('ORIGINAL_READY_RESULT_MISMATCH')
+                        # This fixture has only one writer. Do not use it to waive concurrent production write protection.
+                        file_verified(fid,before)
+                        reply=json.loads(request(UPLOAD+'/'+fid+'?uploadType=media&fields=id','PATCH',proposal.read_bytes(),'application/vnd.sqlite3'))
+                        assert reply=={'id':fid}
+                        fresh_after=scratch/'from-drive-after.db'
+                        download(fid,plan['candidate']['sha256'],fresh_after)
+                        receipt=writer.verify_readback(plan,fresh_after,fid,[('SELECT value FROM qa_only',[],[('after',)])])
+                        assert receipt['status']=='PERSISTED_REMOTE_VERIFIED'
+                        print('ANDROID_ORIGINAL_W8_DRIVE_ONLY_SAME_ID_BACKUP_AND_READBACK_PASSED',flush=True)
+                finally:
+                    folder_verified()
+                    result=js(DRIVE+folder+'?fields=id,trashed','PATCH',{'trashed':True})
+                    assert result.get('trashed') is True
+                    print('ANDROID_SINGLE_WRITER_DISPOSABLE_DRIVE_FOLDER_TRASHED',flush=True)
+            LW_TEST_ORIGINAL_DRIVE
+            "$report_python" - <<'LW_RUN_ORIGINAL_DRIVE'
+            import os
+            from pathlib import Path
+            from urllib.error import HTTPError
+            from verify_original_drive_save import verify
+            try:
+                verify(Path(os.environ['LW_DEST']))
+            except HTTPError as error:
+                print('ANDROID_ORIGINAL_W8_DRIVE_TEST_HTTP',error.code,flush=True)
+                raise SystemExit(1)
+            except Exception as error:
+                msg=str(error)
+                print('ANDROID_ORIGINAL_W8_DRIVE_TEST_ERROR',type(error).__name__,msg if msg.isupper() and len(msg)<100 and msg.replace('_','').isalnum() else '',flush=True)
+                raise SystemExit(1)
+            LW_RUN_ORIGINAL_DRIVE

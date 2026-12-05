@@ -13,8 +13,8 @@ jobs:
     steps:
       - name: Verify response handling without family data
         env:
-          RUN_LIVE: ${{ (github.event.head_commit.message == 'Run isolated Android OpenAI probe' || github.event.head_commit.message == 'Enable Android API on Hostinger') }}
-          APP_OPENAI_KEY: ${{ ((github.event.head_commit.message == 'Run isolated Android OpenAI probe' || github.event.head_commit.message == 'Enable Android API on Hostinger') && secrets.LW_ANDROID_OPENAI_API_KEY) || '' }}
+          RUN_LIVE: ${{ (github.event.head_commit.message == 'Run isolated Android OpenAI probe') }}
+          APP_OPENAI_KEY: ${{ ((github.event.head_commit.message == 'Run isolated Android OpenAI probe') && secrets.LW_ANDROID_OPENAI_API_KEY) || '' }}
         run: |
           python3 - <<'PY'
           import io, json, os, re, sys, urllib.error, urllib.request
@@ -69,44 +69,3 @@ jobs:
                   sys.exit(str(e))
               print('PASS: OpenAI returned a complete visible reply. No family data sent; nothing deployed.')
           PY
-      - name: Enable only the dedicated private Hostinger backend
-        if: github.event.head_commit.message == 'Enable Android API on Hostinger'
-        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
-        env:
-          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
-          APP_OPENAI_KEY: ${{ secrets.LW_ANDROID_OPENAI_API_KEY }}
-        with:
-          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
-          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
-          port: 65002
-          envs: LW_DIR,APP_OPENAI_KEY
-          command_timeout: 45s
-          script: |
-            set -eu
-            root="${LW_DIR%/}"
-            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
-            private="$(dirname "$root")/.livingwater-android-pilot"
-            test -d "$private" && test ! -L "$private"
-            umask 077
-            python3 - "$private/host-settings.json" <<'PY'
-            import json, os, pathlib, re, sys, tempfile
-            f=pathlib.Path(sys.argv[1])
-            if not f.is_file() or f.is_symlink() or f.stat().st_mode & 0o077:
-                sys.exit("Invalid private backend configuration.")
-            key=os.environ.get("APP_OPENAI_KEY","")
-            if not re.fullmatch(r"sk-proj-[A-Za-z0-9_-]{40,500}",key):
-                sys.exit("Dedicated project secret is missing or has invalid format.")
-            config=json.loads(f.read_text())
-            if set(config.get("members",{}))!={"Arthur","Joseph","MOU","Lilian"}:
-                sys.exit("Account bindings do not match.")
-            config.update(openai_api_key=key,openai_model="gpt-5-mini")
-            fd, name=tempfile.mkstemp(prefix=".host-settings-",dir=f.parent)
-            try:
-                with os.fdopen(fd,"w") as stream:
-                    json.dump(config,stream); stream.flush(); os.fsync(stream.fileno())
-                os.replace(name,f)
-            finally:
-                if os.path.exists(name): os.unlink(name)
-            print("Private Android settings saved. Account data and site routes unchanged.")
-            PY

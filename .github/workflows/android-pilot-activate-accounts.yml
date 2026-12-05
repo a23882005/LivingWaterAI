@@ -1,8 +1,179 @@
-name: Android cloud codes retired
-on: workflow_dispatch
-permissions: {}
+name: Deploy four-digit Android Q&A
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-pilot-activate-accounts.yml]
+permissions:
+  contents: read
+concurrency: android-pilot-openai-probe
 jobs:
-  retired:
+  deploy:
+    if: github.event.head_commit.message == 'Deploy Android four-digit access without cloud codes'
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
-      - run: echo 'Android cloud login is retired. This workflow does not create accounts or credentials.'
+      - name: Install only the private four-digit Q&A service
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+          APP_OPENAI_KEY: ${{ secrets.LW_ANDROID_OPENAI_API_KEY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,APP_OPENAI_KEY
+          command_timeout: 90s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            private="$(dirname "$root")/.livingwater-android-pilot"
+            public="$root/livingwater-android-pilot"
+            test -d "$private" && test ! -L "$private"
+            test -d "$public" && test ! -L "$public"
+            umask 077
+            stage="$(mktemp -d "$private/pin-v2.XXXXXXXX")"
+            cat > "$stage/pin-ask.py" <<'PYTHON_SRC'
+            """Stateless, rate-limited Android Q&A. No access to any household data."""
+            import hashlib, hmac, json, os, re, sqlite3, sys, time, urllib.request, urllib.error
+            from contextlib import closing
+            from pathlib import Path
+            
+            ROOT = Path(__file__).resolve().parent
+            NAMES = {"Arthur", "Joseph", "MOU", "Lilian"}
+            os.umask(0o077)
+            
+            def stamp(conf, member, ip, now):
+                with closing(sqlite3.connect(ROOT/"pin-ask-usage.sqlite3",timeout=3)) as db:
+                    db.execute("CREATE TABLE IF NOT EXISTS calls (member TEXT, ip TEXT, ts INTEGER)")
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("DELETE FROM calls WHERE ts <= ?", (now-86400,))
+                    ip_hash = hashlib.sha256(str(ip).encode()).hexdigest()
+                    counts = db.execute("SELECT count(*),sum(ts>? AND ip=?),sum(ts>? AND member=?) FROM calls", (now-60,ip_hash,now-60,member)).fetchone()
+                    if counts[0]>=80 or (counts[1] or 0)>=5 or (counts[2] or 0)>=5:
+                        db.rollback()
+                        return False
+                    db.execute("INSERT INTO calls VALUES (?,?,?)", (member,ip_hash,now))
+                    db.commit()
+                    return True
+            
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *args, **kwargs):
+                    return None
+            
+            def ask(req, ip, fopen=None):
+                def fail(code, label): return code, {"error": label}
+                if not isinstance(req,dict) or set(req)!={"member","pin","question"}:
+                    return fail(400,"REQUEST_INVALID")
+                name,pin,question=(req[k] for k in ("member","pin","question"))
+                if not isinstance(name,str) or name not in NAMES or not isinstance(pin,str) or not re.fullmatch(r"[0-9]{4}",pin):
+                    return fail(401,"PIN_REQUIRED")
+                if not isinstance(question,str) or not question.strip() or len(question)>1500:
+                    return fail(400,"QUESTION_INVALID")
+                path=ROOT/"pin-ask-settings.json"
+                if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o077:
+                    return fail(503,"API_NOT_CONFIGURED")
+                conf=json.loads(path.read_text())
+                got=hashlib.sha256(("lw-garden-v2:"+name+":"+pin).encode()).hexdigest()
+                if not hmac.compare_digest(got,conf["pin_digests"][name]):
+                    return fail(401,"PIN_INVALID")
+                if not stamp(conf,name,ip,int(time.time())):
+                    return fail(429,"ASK_LIMIT")
+                data={"model":"gpt-5-mini","store":False,"max_output_tokens":500,
+                      "instructions":"你是活水 AI 的一般問答助手，使用繁體中文。不可查詢帳本、執行投資選單或代替使用者交易。不知道使用者的投資持倉。",
+                      "input":question.strip()}
+                req=urllib.request.Request("https://api.openai.com/v1/responses",data=json.dumps(data).encode(),
+                       headers={"Authorization":"Bearer "+conf["openai_api_key"],"Content-Type":"application/json"})
+                try:
+                    opener=fopen or urllib.request.build_opener(NoRedirect()).open
+                    with opener(req,timeout=30) as stream: result=json.load(stream)
+                except urllib.error.HTTPError as exc:
+                    return fail(429 if exc.code==429 else 502,"OPENAI_REQUEST_FAILED")
+                except (OSError,ValueError):
+                    return fail(502,"OPENAI_REQUEST_FAILED")
+                parts=[p["text"] for m in result.get("output",[]) if m.get("type")=="message" for p in m.get("content",[]) if p.get("type")=="output_text" and isinstance(p.get("text"),str)]
+                reply="\n".join(parts).strip()
+                if result.get("status")!="completed" or not reply:
+                    return fail(502,"OPENAI_INCOMPLETE")
+                return 200,{"reply":reply}
+            
+            def main():
+                try:
+                    envelope=json.loads(sys.stdin.buffer.read(30001))
+                    status,body=ask(envelope.get("request"),envelope.get("ip",""))
+                except Exception:
+                    status,body=503,{"error":"API_UNAVAILABLE"}
+                print(json.dumps({"status":status,"body":body},ensure_ascii=False))
+            if __name__=="__main__":
+                main()
+            PYTHON_SRC
+            cat > "$stage/pin-ask.php" <<'PHP_SRC'
+            <?php
+            declare(strict_types=1);
+            ini_set('display_errors','0');
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Cache-Control: no-store');
+            header('X-Content-Type-Options: nosniff');
+            header('X-Robots-Tag: noindex, nofollow');
+            function fail(int $status,string $msg):void{
+                http_response_code($status);echo json_encode(['error'=>$msg]);exit;
+            }
+            if(($_SERVER['HTTPS']??'')!=='on'||($_SERVER['HTTP_HOST']??'')!=='www.happihelp.com')fail(403,'HTTPS_REQUIRED');
+            if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||($_SERVER['REQUEST_URI']??'')!=='/livingwater-android-pilot/pin-ask.php')fail(404,'NOT_FOUND');
+            if(!str_starts_with(strtolower($_SERVER['CONTENT_TYPE']??''),'application/json'))fail(415,'JSON_REQUIRED');
+            $script=dirname(__DIR__,2).'/.livingwater-android-pilot/pin-ask.py';
+            if(!is_file($script)||is_link($script))fail(503,'API_UNAVAILABLE');
+            $raw=file_get_contents('php://input',false,null,0,10001);
+            if($raw===false||strlen($raw)>10000)fail(413,'TOO_LARGE');
+            $r=json_decode($raw,false,8);
+            if(!is_object($r))fail(400,'REQUEST_INVALID');
+            $payload=json_encode(['ip'=>$_SERVER['REMOTE_ADDR']??'', 'request'=>$r],JSON_INVALID_UTF8_SUBSTITUTE);
+            if($payload===false)fail(400,'REQUEST_INVALID');
+            $p=proc_open(['timeout','40s','python3',$script],[0=>['pipe','r'],1=>['pipe','w'],2=>['file','/dev/null']],$pipes,dirname($script),['PATH'=>'/usr/local/bin:/usr/bin:/bin','PYTHONDONTWRITEBYTECODE'=>'1']);
+            if(!is_resource($p))fail(503,'API_UNAVAILABLE');
+            $n=0;
+            while($n<strlen($payload)){
+                $w=fwrite($pipes[0],substr($payload,$n));
+                if($w===false||$w===0){fclose($pipes[0]);proc_terminate($p);proc_close($p);fail(503,'API_UNAVAILABLE');}
+                $n+=$w;
+            }
+            fclose($pipes[0]);
+            $out=stream_get_contents($pipes[1],32000);
+            fclose($pipes[1]);
+            if(proc_close($p)!==0||!is_string($out))fail(503,'API_UNAVAILABLE');
+            $v=json_decode($out,true);
+            if(!is_array($v)||!in_array($v['status']??0,[200,400,401,429,502,503],true)||!is_array($v['body']??null))fail(503,'API_UNAVAILABLE');
+            http_response_code($v['status']);echo json_encode($v['body'],JSON_UNESCAPED_UNICODE);
+            PHP_SRC
+            python3 -m py_compile "$stage/pin-ask.py"
+            php -l "$stage/pin-ask.php" >/dev/null
+            python3 - "$private" "$stage" <<'PY'
+            import json,os,pathlib,re,secrets,sys
+            private,stage=map(pathlib.Path,sys.argv[1:])
+            legacy=private/'host-settings.json'
+            if not legacy.is_file() or legacy.is_symlink() or legacy.stat().st_mode & 0o077:
+                sys.exit('Invalid private Android settings.')
+            old=json.loads(legacy.read_text())
+            digest={"Arthur":"ace97072ed8e658a771d3a9c84e18ffd751e2ca625652ed2afc851e80cfe3449","Joseph":"69dbff9afba436daaa5b19aaa5fd1a41a0468803b9d4cd43e9b7f9f63471eff8","MOU":"196b0b8d711223f24e69bbe8d468516d187737e018c4734003ddedae521592b8","Lilian":"2ff70525cd2509db46e89dd22c91ee7043dba7d6d4678f085075898ecfcf0360"}
+            if set(old.get('members',{}))!=set(digest):
+                sys.exit('Unexpected household scope.')
+            key=os.environ.get('APP_OPENAI_KEY','')
+            if not re.fullmatch(r'sk-proj-[A-Za-z0-9_-]{40,500}',key):
+                sys.exit('Missing dedicated project credential.')
+            with (stage/'pin-ask-settings.json').open('x') as f:
+                json.dump({'pin_digests':digest,'openai_api_key':key},f)
+            for name in old['members']:
+                old['members'][name]['token_sha256']=secrets.token_hex(32)
+            old.pop('openai_api_key',None)
+            old.pop('openai_model',None)
+            old['cloud_login_retired']=True
+            with (stage/'host-settings-retired.json').open('x') as f:
+                json.dump(old,f)
+            PY
+            install -m 755 "$stage/pin-ask.php" "$stage/pin-ask-public.php"
+            mv "$stage/pin-ask.py" "$private/pin-ask.py"
+            mv "$stage/pin-ask-settings.json" "$private/pin-ask-settings.json"
+            mv "$stage/host-settings-retired.json" "$private/host-settings.json"
+            mv "$stage/pin-ask-public.php" "$public/pin-ask.php"
+            echo 'PIN_ASK_DEPLOYED_LEGACY_CLOUD_CODES_REVOKED'

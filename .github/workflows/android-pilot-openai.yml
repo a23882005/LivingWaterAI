@@ -2604,11 +2604,11 @@ jobs:
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
 
   test-pm-mobile-runtime-private:
-    if: github.event.head_commit.message == 'Verify private Hostinger execution of PM menus 04 13 14'
+    if: github.event.head_commit.message == 'Verify original Menu 04 with its official V70 sidecar'
     strategy:
       fail-fast: false
       matrix:
-        menu: ['04','13','14']
+        menu: ['04']
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -2719,7 +2719,7 @@ jobs:
             LW_TPM_0
             cat > "$tmp/verify_pm_work.py" <<'LW_TPM_1'
             """Host-only 04 and report pipeline smoke test; never publishes or modifies a Drive file."""
-            import argparse,hashlib,json,sys,tempfile,zipfile,os
+            import argparse,hashlib,json,sys,tempfile,zipfile,os,shutil
             from types import SimpleNamespace
             from pathlib import Path
             from urllib.parse import urlencode
@@ -2774,15 +2774,25 @@ jobs:
                 if len(matching)!=1:raise PermissionError('EXACT_REPORT_FOLDER_NOT_FOUND')
                 return matching[0]
             
-            def verify_member(old,stage,g,member,pins, target):
+            def verify_member(old,stage,g,member,pins, target, macro=None):
                 cfg=json.loads((stage/(member+'-02.json')).read_text())
                 if cfg['member']!=member:raise PermissionError('CONFIGURED_WRONG_HOUSEHOLD')
                 token=token_for_formal02(old,cfg)
                 report=pins[member]
                 if target=='04':
                     with tempfile.TemporaryDirectory(dir=stage) as temp:
+                        t=Path(temp)
+                        isolated=t/'source'
+                        isolated.mkdir(mode=0o700)
+                        shutil.copytree(g/'04',isolated/'04')
+                        path=isolated/'04'/'系統工程/總經V70/V70_macro_latest.json'
+                        if path.exists():
+                            if path.read_bytes()!=macro:raise ValueError('OFFICIAL_MACRO_SIDECAR_CONFLICT')
+                        else:
+                            if not isinstance(macro,bytes):raise ValueError('OFFICIAL_MACRO_SIDECAR_REQUIRED')
+                            path.write_bytes(macro)
                         work=LocalOperatorCheck(cfg,token,4)
-                        r=select04_from_pm(g,work,work_dir=Path(temp),fetch_drive=None,source_options={})
+                        r=select04_from_pm(isolated,work,work_dir=t/'workspace',fetch_drive=None,source_options={})
                         assert r.get('menu04_release_commit','').startswith('93433e9')
                         status=(r.get('result') or {}).get('status',r.get('status'))
                         # This is an honest source-boundary smoke test, never a completed investment run.
@@ -2838,9 +2848,15 @@ jobs:
                 pins=json.load(sys.stdin)
                 g=generation(ns.stage)
                 results=[]
+                macro=None
+                if ns.target=='04':
+                    url='https://raw.githubusercontent.com/a23882005/LivingWaterAI/main/%E7%B3%BB%E7%B5%B1%E5%B7%A5%E7%A8%8B/%E7%B8%BD%E7%B6%93V70/V70_macro_latest.json'
+                    macro=fetch(url,limit=4*1024*1024)
+                    if hashlib.sha256(macro).hexdigest()!=pins['_macro_digest']:raise PermissionError('PUBLISHED_MACRO_DOES_NOT_MATCH_PINNED_VERSION')
+                    print('CURRENT_OFFICIAL_MACRO_SIDECAR_VERIFIED')
                 for member in (('Arthur',) if ns.target=='14' else ('Arthur','Joseph','MOU','Lilian')):
                     try:
-                        verify_member(ns.old,ns.stage,g,member,pins,ns.target)
+                        verify_member(ns.old,ns.stage,g,member,pins,ns.target,macro)
                         results.append(True)
                     except Exception as e:
                         code=str(e)
@@ -2848,7 +2864,12 @@ jobs:
                         permitted={'CURRENT_DB_DOES_NOT_MATCH_QUALIFIED_OBSERVATIONS','EXACT_REPORT_FOLDER_NOT_FOUND',
                                    'PM_REPORT_NOT_IN_ORIGINAL_CATALOG','PM_REPORT_READBACK_NOT_VERIFIED',
                                    'PM_14_REPORT_RENDER_INCOMPLETE'}
-                        print('HOST_PRIVATE_QA_NOT_COMPLETE',ns.target,member,type(e).__name__,code if code in permitted else '')
+                        details=''
+                        if getattr(e,'filename',None):
+                            missing=Path(e.filename).name
+                            if missing.endswith(('.py','.json')) and len(missing)<90 and all(ch.isascii() for ch in missing):details=missing
+                        # Never log values, API responses, traces or private paths.
+                        print('HOST_PRIVATE_QA_NOT_COMPLETE',ns.target,member,type(e).__name__,code if code in permitted else details)
                         results.append(False)
                 print('HOST_PRIVATE_QA_RESULT',ns.target,sum(results),'OF',len(results))
                 sys.exit(0 if all(results) else 1)

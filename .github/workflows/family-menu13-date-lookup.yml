@@ -1,0 +1,39 @@
+name: Family Menu 13 DateLookup
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/family-menu13-date-lookup.yml"
+      - "系統工程/Family/W8/releases/menu13_date_lookup/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/family-menu13-date-lookup.yml"
+      - "系統工程/Family/W8/releases/menu13_date_lookup/**"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify fixed runtime files
+        working-directory: 系統工程/Family/W8/releases/menu13_date_lookup
+        run: |
+          python3 -B - <<'PYTHON'
+          import hashlib
+          from pathlib import Path
+          import json
+
+          release = json.loads(Path("RELEASE.json").read_text(encoding="utf-8"))
+          for name, spec in release["files"].items():
+              data = Path(name).read_bytes()
+              if len(data) != spec["bytes"] or hashlib.sha256(data).hexdigest() != spec["sha256"]:
+                  raise SystemExit(f"Runtime integrity mismatch: {name}")
+          print(f"Verified {len(release['files'])} files for {release['version']}")
+          PYTHON
+      - name: Verify dated and historical report lookup
+        working-directory: 系統工程/Family/W8/releases/menu13_date_lookup
+        run: python3 -B test_date_lookup.py

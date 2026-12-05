@@ -1,0 +1,30 @@
+{
+  "files": {
+    "standalone13/系統工程/Family/W6/runtime/report_archive.py": {
+      "bytes": 11132,
+      "sha256": "04fa3a7f4dde43ee3288611215d27f45ad6b11e3506a66565051889461cad97a"
+    },
+    "standalone13/系統工程/Family/W8/menu13_report_lookup.py": {
+      "bytes": 9280,
+      "sha256": "7f419b67e375664cd108c27661b86d5ff5d1a699e5c0ddd9834bfe4dfe7a1aa2"
+    },
+    "standalone13/系統工程/Family/W8/on_demand_report_delivery.py": {
+      "bytes": 17805,
+      "sha256": "1ffbdb312e424968a39057e28a3d49de4c59da98d16b1d2dee93849e489f01bd"
+    }
+  },
+  "menu13_entry": "standalone13/系統工程/Family/W8/menu13_report_lookup.py:report_lookup_stage",
+  "schema_version": "Family.W8.Menu13Runtime.v1",
+  "scope": "Arthur, Joseph, MOU, Lilian menus 13",
+  "source_runtimes": [
+    {
+      "sha256": "7b6de9a9f6769863c622ea1701c4e6a66d689118598feb1403e5cc4984eda5f5",
+      "version": "R5.5.4-Arthur14-v1.3"
+    },
+    {
+      "sha256": "ad7cf4b376141e91ff067f0d6686c8c40bc3b49a24eb326acfd750c9f032dbcd",
+      "version": "R5.5.4-Family14-v1.0"
+    }
+  ],
+  "version": "R5.5.4-Menu13-DateLookup-v1.0"
+}

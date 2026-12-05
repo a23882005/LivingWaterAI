@@ -1,4 +1,4 @@
-name: Verify private Android 04 current source display
+name: Verify Android 04 preserves the original ChatGPT round
 on:
   push:
     branches: [dot/family-android-hostinger-pilot]
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verify four current official ledgers without writing
+      - name: Compare the four published 04 replies and pin replay-only routing
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
         env:
           LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
@@ -39,167 +39,7 @@ jobs:
               if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
             done
             test -n "$report_python"
-            cat > "$tmp/current04.py" <<'LW_CURRENT04_0'
-            """Display official 04 source facts even when the funding engine cannot price a new run."""
-            from datetime import datetime, timezone
-            from decimal import Decimal, InvalidOperation
-            from hashlib import sha256
-            import json
-            import sys
-            import sqlite3
-            from contextlib import closing
-            import tempfile
-            from pathlib import Path
-            from drive_live02 import checked_ledger
-            from existing_oauth import token_for_formal02
-            from menu03_runtime import identity
-            from release_routes import generation, load, PACKS
-            from report14 import SelectedReport
-            
-            def quantity(value):
-                if value is None:
-                    return None
-                try:
-                    return value if isinstance(value,str) and len(value)<=45 and Decimal(value).is_finite() else None
-                except InvalidOperation:
-                    return None
-            
-            def display_label(value):
-                if not isinstance(value,str):
-                    return None
-                result=value.strip()
-                return result if result and len(result)<=100 and all(c.isprintable() for c in result) else None
-            
-            def project(projection, target, member, checked_at, target_note):
-                # Preserve broker/account rows. Do not add two representations of the same holding.
-                records={}
-                for row in projection.get('ledger_only_positions',[]):
-                    key=(row.get('account_key'),row.get('instrument_key'))
-                    previous=records.get(key)
-                    if previous is None or row['observed_at']>previous['observed_at']:
-                        records[key]=row
-                    elif row['observed_at']==previous['observed_at'] and quantity(row.get('quantity'))!=quantity(previous.get('quantity')):
-                        records[key]={**previous,'quantity':None}
-                positions=[]
-                for row in [*projection.get('analysis_security_positions',[]),*records.values()]:
-                    ticker=display_label(row.get('symbol'))
-                    if not ticker:
-                        continue
-                    val=quantity(row.get('quantity'))
-                    if val is not None and Decimal(val)==0:
-                        continue
-                    positions.append({'symbol':ticker,'quantity':val,
-                        'account':display_label(row.get('broker')) or display_label(row.get('account_key')),
-                        'observed_at':display_label(row.get('observed_at')),
-                        'source_overlap':ticker in projection.get('source_layer_conflicts',[])})
-                targets=[]; target_version=None
-                if target:
-                    target_version=target['version']['version_no']
-                    for row,item in zip(target['allocations'],target['instruments'],strict=True):
-                        symbol=display_label(item.get('ticker')) or display_label(item.get('instrument_type'))
-                        if symbol and type(row['weight_units']) is int and 0<=row['weight_units']<=1000000:
-                            targets.append({'symbol':symbol,'weight_percent':str(Decimal(row['weight_units'])/10000)})
-                return {'member':member,'status':'CURRENT_SOURCE_PARTIAL','checked_at':checked_at,
-                    'positions':positions,'targets':targets,'target_version':target_version,
-                    'target_note':target_note,'proposed_amount':None,
-                    'amount_status':'SAME_ROUND_MARKET_AND_FUNDING_NOT_BOUND','database_written':False}
-            
-            def utc(value):
-                parsed=datetime.fromisoformat(value.replace('Z','+00:00'))
-                if parsed.utcoffset() is None:
-                    raise ValueError('CASH_TIMESTAMP_TIMEZONE_MISSING')
-                return parsed.astimezone(timezone.utc)
-            
-            def cash_rows(rows, tables, checked_at):
-                """Show exact official available cash, never sum it or use it as this run's budget."""
-                account_names={r['account_key']:display_label(r.get('account_label')) for r in tables.get('portfolio_account',[])}
-                currencies={r['currency_code']:r['minor_digits'] for r in tables.get('currency_registry',[])}
-                latest={}
-                for row in rows:
-                    try: at=utc(row['as_of_utc'])
-                    except (ValueError,AttributeError,TypeError): continue
-                    if at>utc(checked_at) or type(row['version']) is not int:continue
-                    key=(row['account_key'],row['currency_code'])
-                    order=(at,row['version'])
-                    old=latest.get(key)
-                    pair=(row['available_state'],row['available_minor'])
-                    if old is None or order>old[0]:
-                        latest[key]=(order,{pair})
-                    elif order==old[0]:
-                        old[1].add(pair)
-                result=[]
-                for (account,currency),(order,pairs) in sorted(latest.items()):
-                    state,minor=next(iter(pairs)) if len(pairs)==1 else ('NEEDS_REVIEW',None)
-                    digits=currencies.get(currency)
-                    amount=(format(Decimal(minor).scaleb(-digits),'f') if state=='VERIFIED' and type(minor) is int
-                        and type(digits) is int and 0<=digits<=8 else None)
-                    result.append({'account':account_names.get(account) or display_label(account) or '未具名帳戶',
-                        'currency':display_label(currency),'as_of':order[0].isoformat(),'amount':amount,
-                        'state':'VERIFIED' if amount is not None else 'NOT_VERIFIED'})
-                return result
-            
-            def official_cash(db,snapshot,at):
-                with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)) as conn:
-                    conn.row_factory=sqlite3.Row
-                    conn.execute('PRAGMA query_only=ON')
-                    rows=conn.execute('SELECT v.account_key,v.currency_code,v.as_of_utc,v.version,v.available_state,v.available_minor '
-                                      'FROM cash_available_view v WHERE v.client_id=?',(snapshot['client_id'],)).fetchall()
-                return cash_rows(rows,snapshot['tables'],at)
-            
-            def current04(config,member,*,grant=token_for_formal02,read=checked_ledger,version=generation,loader=load):
-                owner=identity(config,member)
-                token=grant(config.parent.parent/'.family-b07-service',owner)
-                raw,meta=read(owner,token=token)
-                expected=meta['sha256Checksum']
-                if meta['id']!=owner['official_drive_file_id'] or sha256(raw).hexdigest()!=expected:
-                    raise PermissionError('CURRENT04_LEDGER_MISMATCH')
-                repo=version(config)/'04'
-                if json.loads((repo/'RELEASE.json').read_bytes()).get('release_commit')!=PACKS['04'][2]:
-                    raise PermissionError('CURRENT04_ORIGINAL_RELEASE_REQUIRED')
-                w8=repo/'系統工程/Family/W8'
-                # The PM package originally expects sibling W8/W5 modules on the runner path.
-                for dependency_dir in (w8, w8.parent/'W5'):
-                    if str(dependency_dir) not in sys.path:
-                        sys.path.insert(0,str(dependency_dir))
-                with tempfile.TemporaryDirectory(dir=config,prefix='mobile04-current-') as temp:
-                    db=Path(temp)/'official.db'
-                    db.write_bytes(raw)
-                    original=loader(w8/'on_demand_project.py','mobile04_original_source')
-                    work=SelectedReport(owner,raw,expected)
-                    work.number=4
-                    menu=original.build_project_menu(family_login=work,project_name=member,login_account=owner['account'],
-                        client_id=owner['client_id'],family_alias='mou' if member=='MOU' else member,
-                        downloaded_db_path=db,official_drive_file_id=owner['official_drive_file_id'],verified_drive_sha256=expected)
-                    # The original read route also applies the W8 post-trade position overlay.
-                    snapshot=menu.select(2,payload={})['result']['snapshot']
-                    if snapshot['client_id']!=owner['client_id'] or snapshot['source_sha256']!=expected:
-                        raise PermissionError('CURRENT04_SNAPSHOT_MISMATCH')
-                    at=datetime.now(timezone.utc).isoformat(timespec='seconds')
-                    sources=loader(w8/'on_demand_current_sources.py','mobile04_current_sources')
-                    projection=sources.read_official_holdings(snapshot,evaluation_at=at)
-                    if projection['client_id']!=owner['client_id'] or projection['source_db_sha256']!=expected:
-                        raise PermissionError('CURRENT04_HOLDING_SCOPE_MISMATCH')
-                    selector=loader(w8/'official_target_input.py','mobile04_target_selection')
-                    try:
-                        target=selector.read_confirmed_weights(snapshot,evaluation_at=at)
-                    except ValueError:
-                        # An incomplete or ambiguous target never hides already verified holdings.
-                        target=None
-                    note=None if target else '此輪未從正式帳本讀到可直接顯示的完整核准目標。'
-                    if not target and member=='Joseph':
-                        note='此處不以舊目標代替 Joseph 的核准文件；可從 12 查閱本人正式目標。'
-                    answer=project(projection,target,member,at,note)
-                    try:
-                        answer['cash']=official_cash(db,snapshot,at)
-                        answer['cash_status']='SOURCE_ROWS_AVAILABLE' if answer['cash'] else 'NO_OFFICIAL_SOURCE_ROWS'
-                    except sqlite3.Error:
-                        answer['cash']=[]
-                        answer['cash_status']='OFFICIAL_CASH_VIEW_UNAVAILABLE'
-                    if sha256(db.read_bytes()).hexdigest()!=expected:
-                        raise PermissionError('CURRENT04_LEDGER_CHANGED')
-                    return answer
-            LW_CURRENT04_0
-            cat > "$tmp/server.py" <<'LW_CURRENT04_1'
+            cat > "$tmp/server.py" <<'LW_REPLAY_0'
             """Same-origin family portal backend. The app never supplies a household or file ID here."""
             import hashlib, json, os, re, sqlite3, stat, sys, time
             from contextlib import closing
@@ -263,7 +103,7 @@ jobs:
                     out['files']=[{'name':x['name'],'url':'https://drive.google.com/file/d/'+x['id']+'/view'} for x in r['files']]
                 return out
             
-            def response(req, cookie, *, config=DIR, clock=time.time, reader=None, report_reader=None, holding_reader=None, target_reader=None, review_reader=None, closeout_reader=None, current04_reader=None):
+            def response(req, cookie, *, config=DIR, clock=time.time, reader=None, report_reader=None, holding_reader=None, target_reader=None, review_reader=None, closeout_reader=None):
                 if not isinstance(req,dict) or set(req) not in ({'menu'},{'menu','criteria'}):
                     return 400,{'error':'INVALID_REQUEST'}
                 menu=req['menu']
@@ -294,23 +134,17 @@ jobs:
                             return 503,{'error':'TARGET_PROGRESS_UNAVAILABLE'}
                         return 200,{'member':session['member'],'menu':menu,'result':result}
                     if menu=='04':
+                        # Mobile is a reader of the signed-off ChatGPT round, never a fresh scenario.
                         from close04 import load_closeout
-                        from current04 import current04
                         member=session['member']
-                        history=current=None
                         try:
-                            candidate=(closeout_reader or load_closeout)(config,member)
-                            if candidate.get('member')==member:history=candidate
-                        except (OSError,ValueError,TypeError,KeyError,RuntimeError,ImportError):
-                            pass
-                        try:
-                            candidate=(current04_reader or current04)(config,member)
-                            if candidate.get('member')==member:current=candidate
+                            result=(closeout_reader or load_closeout)(config,member)
+                            if (result.get('member')!=member or result.get('status')!='R18_CLOSEOUT_VERIFIED'
+                                or result.get('mode')!='HISTORICAL_NOT_LIVE'):
+                                raise PermissionError('R18_RESULT_OWNER_OR_ROUND_MISMATCH')
                         except (OSError,ValueError,TypeError,KeyError,RuntimeError,ImportError,sqlite3.Error):
-                            pass
-                        if history is None and current is None:
-                            return 503,{'error':'DEPLOYMENT_04_SOURCE_UNAVAILABLE'}
-                        return 200,{'member':member,'menu':menu,'result':history,'current':current}
+                            return 503,{'error':'R18_CLOSEOUT_NOT_VERIFIED'}
+                        return 200,{'member':member,'menu':menu,'result':result}
                     if menu=='12':
                         try:
                             if review_reader is None:
@@ -386,36 +220,378 @@ jobs:
             if __name__=='__main__':
                 os.umask(0o077)
                 main()
-            LW_CURRENT04_1
-            "$report_python" - <<'LW_CURRENT04_QA'
-            import os
+            LW_REPLAY_0
+            cat > "$tmp/index.html" <<'LW_REPLAY_1'
+            <!doctype html>
+            <html lang="zh-Hant">
+            <head>
+            <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+            <meta name="theme-color" content="#432b40"><meta name="robots" content="noindex,nofollow">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+            <title>活水 AI｜家人花園</title>
+            <style>
+            :root{color-scheme:light;--bg:#fff9f3;--fg:#3f293a;--sub:#76576a;--paper:#fffdfa;--line:#ecdce1;--pink:#f6e6ed;--plum:#513046;--gold:#ad7761}
+            *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% 0,#f5e1ec 0,transparent 40%),var(--bg);color:var(--fg);font:16px/1.52 system-ui,sans-serif}main{max-width:43rem;margin:0 auto;padding:18px 14px max(18px,env(safe-area-inset-bottom))}
+            header{display:flex;gap:13px;align-items:center;padding:7px 4px 15px}.family-logo{width:52px;height:52px;display:block;object-fit:contain;border-radius:12px;flex:none;background:#000}h1{font-size:24px;margin:0;letter-spacing:.05em}.tagline,small{color:var(--sub);font-size:13px}.panel{background:var(--paper);border:1px solid var(--line);border-radius:23px;box-shadow:0 8px 25px #66485e11;padding:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 15px}button,input,textarea,select{font:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:13px;background:#fff9f8;color:var(--plum);padding:8px 13px;min-height:41px}button[aria-pressed=true]{border-color:#a5758e;background:var(--pink);font-weight:650}.primary{background:var(--plum);color:#fff;border-color:var(--plum)}button:disabled{opacity:.56;cursor:default}label{display:block;font-weight:600;font-size:14px}input,textarea,select{width:100%;border:1px solid var(--line);border-radius:13px;padding:9px 12px;color:var(--fg);background:white}#pin{max-width:13em;letter-spacing:.3em;margin-top:5px}.loginrow{display:flex;gap:9px;align-items:end}.loginrow label{flex:1}.status{min-height:1.5em;color:var(--sub);font-size:14px;margin:8px 0 0}.toolbar{display:flex;justify-content:space-between;gap:7px;align-items:center}.toolbar>div{display:flex;gap:6px}#threads{margin:9px 0}#log{display:flex;flex-direction:column;gap:10px;min-height:170px;max-height:55dvh;overflow:auto;padding:8px 2px;margin:8px 0}.bubble{margin:0;max-width:92%;border-radius:17px;background:#f7efea;padding:9px 12px;white-space:pre-wrap;overflow-wrap:anywhere}.mine{align-self:end;background:#f6e5ed}.who{display:block;color:var(--sub);font-size:12px;font-weight:650;margin-bottom:3px}.composer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end}textarea{resize:vertical;min-height:53px;max-height:160px}.tip{padding:11px 6px 0;color:var(--sub);font-size:13px}[hidden]{display:none!important}
+            
+            #menu h2,#detail h2{margin:0;font-size:21px}.menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}.menu-grid button{display:flex;align-items:center;text-align:left;gap:8px;padding:9px;min-height:48px}.num{flex:none;font-size:12px;font-weight:750;background:var(--pink);border-radius:8px;padding:4px 5px}.menu-grid .label{font-size:14px;line-height:1.32}.menu-grid button:last-child{grid-column:1/-1}.menu-foot{display:flex;justify-content:space-between;gap:10px;align-items:center}.menu-note{color:var(--sub);font-size:13px}.go{color:var(--plum);font-weight:650}
+            .detail-head{display:flex;align-items:start;justify-content:space-between;gap:10px}.detail-head button{white-space:nowrap;flex:none}.detail-head h2{min-width:0}.chat-card{margin-top:15px}.chat-card h3{margin:0;font-size:16px}.chat-caption{margin:4px 0;color:var(--sub);font-size:13px}#detailChat #log:empty{min-height:0;margin:2px 0;padding:0}#detailChat #log{min-height:0}.toolbar #new{white-space:nowrap}
+            #researchForm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}.newslist{padding-left:1.35em;margin:10px 0}.newslist li{margin-bottom:11px}.newslist a{color:var(--plum);overflow-wrap:anywhere}.newslist small{display:block}
+            </style>
+            </head>
+            <body><main>
+            <header><img class="family-logo" src="./family-garden-logo.png" width="52" height="52" alt="" aria-hidden="true"><div><h1>活水 AI 家人花園</h1><div class="tagline">家人版操作選單</div></div></header>
+            <section class="panel" id="login"><form id="signin">
+            <label>選擇戶別</label><div class="grid" id="households" role="group" aria-label="選擇戶別"><button type="button" aria-pressed="false">Arthur</button><button type="button" aria-pressed="false">Joseph</button><button type="button" aria-pressed="false">MOU</button><button type="button" aria-pressed="false">Lilian</button></div>
+            <div class="loginrow"><label>四位數密碼<input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" required></label><button class="primary" id="enter">進入</button></div>
+            <p class="status" id="loginStatus" role="status"></p>
+            </form></section>
+            <section class="panel" id="menu" hidden>
+            <div class="toolbar"><h2>操作選單</h2><strong id="menuMember"></strong></div>
+            <div class="menu-grid" id="menuGrid"></div>
+            <div class="menu-foot"><small>直接點選項目</small><button type="button" id="openChat">OpenAI 對話</button></div>
+            </section>
+            <p id="logoutStatus" role="status"></p><section id="detail" hidden>
+            <div class="panel">
+            <div class="detail-head"><h2 id="detailTitle"></h2><button type="button" id="detailBack">回選單</button></div>
+            <p id="detailText" role="status"></p>
+            <a id="macro" class="go" href="https://www.happihelp.com/v70-engineering/index.html" hidden>開啟總經工程版</a>
+            <form id="researchForm" hidden><label>標的代碼或研究主題<input id="researchText" maxlength="120" placeholder="例：0050 或半導體" required></label><button id="researchGo" class="primary">查詢</button></form>
+            <button type="button" id="refreshNews" hidden>重新取得新聞</button>
+            <form id="holdingForm" hidden><label>持有代碼（可留空）<input id="holdingTicker" maxlength="16" placeholder="不指定時查本人前三檔"></label><button class="primary">查持倉新聞</button></form><button type="button" id="createReport" hidden>產生並保存新報告</button><div id="formalResults" hidden></div><p id="publicStatus" class="status" role="status" hidden></p>
+            <ol id="publicResults" class="newslist" hidden></ol>
+            </div><div id="detailChat"></div>
+            </section>
+            <section id="general" hidden>
+            <button type="button" id="back">回選單</button>
+            <div id="generalChat"></div>
+            </section>
+            <section class="panel chat-card" id="chat" hidden>
+            <div class="toolbar"><h3 id="chatTitle">OpenAI 對話</h3><div><button id="new" type="button">＋ 新對話</button></div></div>
+            <p class="chat-caption" id="chatCaption"></p>
+            <select id="threads" aria-label="切換對話" hidden></select>
+            <div id="log" role="log" aria-live="polite"></div>
+            <form class="composer" id="compose"><textarea id="question" aria-label="輸入問題" maxlength="1000" required placeholder="想問什麼？" rows="2"></textarea><button id="send" class="primary">送出</button></form>
+            <p class="status" id="chatStatus" role="status"></p>
+            </section>
+            </main>
+            <script>
+            'use strict';
+            const get=id=>document.getElementById(id), tabs=[...get('households').querySelectorAll('button')];
+            let selected='',session=null,convos=[],active=0,id=0,currentMenu=0,publicSeq=0,activePublic=null;
+            const errors={PIN_INVALID:'四位數密碼不符。',PIN_REQUIRED:'請輸入四位數密碼。',ASK_LIMIT:'目前使用較頻繁，稍後再試。',OPENAI_INCOMPLETE:'OpenAI 沒有回傳完整文字，請把問題縮短後再試。',OPENAI_REQUEST_FAILED:'OpenAI 暫時無法回覆。你仍可返回選單。',OPENAI_QUOTA:'OpenAI API 額度不足。你仍可返回選單。',OPENAI_BUSY:'OpenAI 目前忙碌，請稍後再試。',OPENAI_CREDENTIAL:'OpenAI 連線設定失效。你仍可返回選單。',PUBLIC_SOURCE_OR_INPUT_INVALID:'查詢內容或新聞來源格式不合，請換個關鍵字再試。',PUBLIC_SOURCE_UNAVAILABLE:'目前無法取得新聞，請稍後重試。'};
+            async function api(body){
+             const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),46000);
+             try{
+              const res=await fetch('../pin-ask.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'omit',signal:abort.signal});
+              const data=await res.json();
+              if(!res.ok)throw new Error(errors[data.error]||'這次沒連上，請稍後再試。');
+              return data;
+             }catch(e){throw new Error(e.name==='AbortError'?'回覆等太久，請稍後再試。':(Object.values(errors).includes(e.message)?e.message:'這次沒連上，請稍後再試。'))}
+             finally{clearTimeout(timer)}
+            }
+            tabs.forEach(btn=>btn.onclick=()=>{selected=btn.textContent;tabs.forEach(x=>x.setAttribute('aria-pressed',String(x===btn)));get('pin').focus()});
+            get('pin').oninput=()=>{get('pin').value=get('pin').value.replace(/[^0-9]/g,'').slice(0,4)};
+            get('signin').onsubmit=async e=>{
+             e.preventDefault();const member=selected,pin=get('pin').value;
+             if(!member||!/^[0-9]{4}$/.test(pin)){get('loginStatus').textContent='請先選戶別，再輸入四位數密碼。';return}
+             get('enter').disabled=true;get('loginStatus').textContent='正在登入…';
+             try{
+              const r=await authenticatedRequest('auth',{member,pin,op:'signin'});if(r.signed_in!==true||r.member!==member)throw new Error('登入未完成。');
+              session={member,pin};get('pin').value='';convos=[];get('menuMember').textContent=member;show('menu');
+             }catch(e){get('loginStatus').textContent=e.message}
+             finally{get('enter').disabled=false}
+            };
+            const menuItems=['已有持倉登記','查看我的資料與持倉','檢視與調整目標配置','評估各標的投入速度','尋找新標的物','安排新增投資資金','查看目前總體經濟情況','查看重大財經新聞','查看持倉相關新聞','更新生活狀況與投資需求','更新持倉或記錄已成交','持倉健檢','查閱舊配置報告','產生最新配置報告','登出／切換戶別'];
+            const privateItems=new Set([1,2,3,4,6,9,10,11,12,13,14]);
+            function show(view){
+             if(view!=='detail')++publicSeq;
+             const chatShown=view==='detail'||view==='general';
+             if(chatShown)get(view==='detail'?'detailChat':'generalChat').append(get('chat'));
+             get('chat').hidden=!chatShown;
+             ['login','menu','detail','general'].forEach(x=>{get(x).hidden=x!==view});
+             window.scrollTo(0,0);
+            }
+            function signout(){
+             session=null;reportAttempt=null;convos=[];active=0;id=0;currentMenu=0;get('log').replaceChildren();get('threads').replaceChildren();get('question').value='';get('researchText').value='';get('publicResults').replaceChildren();get('chatStatus').textContent='';get('loginStatus').textContent='';show('login');
+            }
+            function selectMenu(n){
+             if(!session)return;
+             if(n===15){
+              const original=session;get('logoutStatus').textContent='正在登出…';
+              authenticatedRequest('menu',{menu:'15'}).then(r=>{
+               if(r.signed_out===true&&session===original){get('logoutStatus').textContent='';signout()}
+              }).catch(e=>{if(session===original)get('logoutStatus').textContent=e.message});return;
+             }
+             get('detailTitle').textContent=String(n).padStart(2,'0')+' '+menuItems[n-1];
+             get('macro').hidden=n!==7;get('createReport').hidden=n!==14;get('createReport').disabled=false;get('holdingForm').hidden=n!==9;get('holdingTicker').value='';get('formalResults').replaceChildren();get('formalResults').hidden=true;
+             get('researchForm').hidden=n!==5;get('researchGo').disabled=false;get('refreshNews').hidden=n!==8;get('refreshNews').disabled=false;
+             activePublic=null;get('publicStatus').hidden=true;get('publicResults').hidden=true;get('publicResults').replaceChildren();++publicSeq;
+             get('detailText').textContent=n===14?'用本戶正式資料套用原報表母版。保存成功後，在 13 可查。':n===5?'輸入代碼或主題，查近期公開消息。不讀本戶帳本。':n===8?'查看最近三天可核對來源和日期的公開財經新聞。':n===7?'直接開啟總經工程版，不讀取本戶帳本。':formalMenus.has(n)?'使用本戶正式資料。':privateItems.has(n)?'此功能尚未接上正式程式和本戶資料。不會用 OpenAI 猜測或代替正式結果。':'此功能尚未接上正式資料來源。一般 OpenAI 對話不會代替正式結果。';
+             openScope(n);if(n===8)loadPublic(8,{});if(formalMenus.has(n))loadFormal(n);
+             if(n===14&&reportAttempt?.session===session&&reportAttempt.job)askReportJob(false);
+            }
+            async function loadPublic(menu,criteria){
+             const s=session,seq=++publicSeq;activePublic=null;
+             const status=get('publicStatus'),result=get('publicResults'),button=get(menu===5?'researchGo':'refreshNews');
+             status.hidden=false;status.textContent='正在取得公開消息…';result.hidden=true;result.replaceChildren();button.disabled=true;
+             try{
+              const r=await api({op:'public_menu',member:s.member,pin:s.pin,menu:String(menu).padStart(2,'0'),criteria});
+              if(session!==s||seq!==publicSeq)return;
+              const data=r.result;
+              if(typeof r.receipt==='string')activePublic={menu,receipt:r.receipt};
+              const items=menu===8?data.headlines:[...(data.theme_news??[]),...(data.candidate_instruments??[]).flatMap(x=>x.recent_news??[])];
+              const df=new Intl.DateTimeFormat('zh-TW',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Taipei'});
+              const seen=new Set();
+              for(const item of items){
+               const url=new URL(item.url);if(url.protocol!=='https:'||seen.has(url.href))continue;
+               const date=new Date(item.published_at_utc);if(!Number.isFinite(date.valueOf()))continue;
+               seen.add(url.href);
+               const li=document.createElement('li'),a=document.createElement('a'),small=document.createElement('small');
+               a.href=url.href;a.textContent=item.title;a.rel='noopener noreferrer';
+               small.textContent=item.source+' · '+df.format(date);
+               li.append(a,small);result.append(li);
+              }
+              result.hidden=seen.size===0;
+              status.textContent=seen.size?'找到 '+seen.size+' 則公開消息。':'最近三天沒有找到符合條件的消息。';
+             }catch(e){if(session===s&&seq===publicSeq)status.textContent=e.message}
+             finally{if(session===s&&seq===publicSeq)button.disabled=false}
+            }
+            get('researchForm').onsubmit=e=>{
+             e.preventDefault();const raw=get('researchText').value.trim();if(!raw||!session)return;
+             const up=raw.toUpperCase();
+             const ticker=/^(?:[A-Z][A-Z0-9.^_-]{0,14}|[0-9]{4,6}[A-Z]?(?:\.TWO?)?)$/.test(up);
+             loadPublic(5,ticker?{tickers:[up]}:{theme:raw});
+            };
+            get('refreshNews').onclick=()=>loadPublic(8,{});
+            menuItems.forEach((label,i)=>{
+             const button=document.createElement('button');button.type='button';
+             const num=document.createElement('span');num.className='num';num.textContent=String(i+1).padStart(2,'0');
+             const name=document.createElement('span');name.className='label';name.textContent=label;
+             button.append(num,name);button.onclick=()=>selectMenu(i+1);get('menuGrid').append(button);
+            });
+            get('detailBack').onclick=()=>{++publicSeq;show('menu')};
+            get('back').onclick=()=>show('menu');
+            function openScope(menu){
+             currentMenu=menu;
+             get('chatTitle').textContent=menu?'問這一項｜OpenAI':'OpenAI 對話';
+             get('chatCaption').textContent=menu?'可以接著問目前這項功能。私人帳本不會送給 OpenAI。':'一般問答。對話暫留在目前頁面。';
+             show(menu?'detail':'general');
+             const list=convos.filter(c=>c.menu===menu);
+             if(!list.length){newThread();return}
+             active=list.at(-1).id;draw();
+            }
+            get('openChat').onclick=()=>{if(session)openScope(0)};
+            function newThread(){const menu=currentMenu;const thread={id:++id,menu,title:'對話 '+(1+convos.filter(c=>c.menu===menu).length),turns:[],pending:false,draft:''};convos.push(thread);active=thread.id;draw();}
+            get('new').onclick=newThread;
+            get('threads').onchange=()=>{active=Number(get('threads').value);draw()};
+            get('question').oninput=()=>{const t=convos.find(x=>x.id===active);if(t)t.draft=get('question').value};
+            function draw(){
+             const threads=convos.filter(c=>c.menu===currentMenu);
+             get('threads').replaceChildren(...threads.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.title;return o}));get('threads').value=active;get('threads').hidden=threads.length<2;
+             const chat=threads.find(x=>x.id===active);const log=get('log');log.replaceChildren();
+             if(!chat)return;
+             if(get('question').value!==chat.draft)get('question').value=chat.draft;
+             chat.turns.forEach(m=>{const bubble=document.createElement('p');bubble.className='bubble'+(m.role==='user'?' mine':'');const who=document.createElement('span');who.className='who';who.textContent=m.role==='user'?'你':'活水 AI';bubble.append(who,document.createTextNode(m.content));log.append(bubble)});
+             log.scrollTop=log.scrollHeight;get('send').disabled=chat.pending;get('chatStatus').textContent=chat.pending?'OpenAI 回覆中…':(chat.error||'');
+            }
+            get('compose').onsubmit=async e=>{
+             e.preventDefault();const s=session,thread=convos.find(x=>x.id===active),question=get('question').value.trim();
+             if(!s||!thread||thread.pending||!question)return;
+             if(/^(?:請)?(?:menu(?:\s*給我)?|(?:給我|顯示|打開)?(?:操作)?選單)[。！!?？]?$/i.test(question)){thread.draft='';get('question').value='';show('menu');return}
+             const history=thread.turns.slice(-6).map(m=>({role:m.role,content:[...m.content].slice(0,245).join('')}));
+             thread.pending=true;thread.error='';draw();
+             try{
+              const r=await api({member:s.member,pin:s.pin,question,history,...(thread.menu?{menu:thread.menu}:{}),...(activePublic?.menu===thread.menu?{public_receipt:activePublic.receipt}:{})});
+              if(!r.reply)throw new Error('沒有收到回覆。');
+              if(session!==s)return;
+              if(!thread.turns.length)thread.title=[...question].slice(0,22).join('');
+              thread.turns.push({role:'user',content:question},{role:'assistant',content:r.reply});
+              if(thread.draft.trim()===question)thread.draft='';
+             }catch(e){if(session===s)thread.error=e.message}
+             finally{thread.pending=false;if(session===s)draw()}
+            };
+            // Private integration build. Do not ship until every menu is ready.
+            const formalMenus=new Set([2,3,4,9,12,13]);
+            const errorLabels={DEVICE_NOT_YET_APPROVED:'此裝置尚未啟用。',PIN_INVALID:'四位數密碼不符。',DEVICE_BINDING_REQUIRED:'本戶尚未登入。',TICKER_NOT_IN_CURRENT_HOLDINGS:'這個代碼不在本戶目前持倉。',REPORT_NOT_VERIFIED:'這次查不到已驗證的報告，請重試。'};
+            async function authenticatedRequest(endpoint,body){
+             const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),36000);
+             try{
+              const response=await fetch('../formal-'+endpoint+'.php',{method:'POST',credentials:'same-origin',cache:'no-store',
+               headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:abort.signal});
+              const result=await response.json();
+              if(!response.ok)throw new Error(errorLabels[result.error]||'這次沒連上正式後端，請重試。');
+              return result;
+             }finally{clearTimeout(timer)}
+            }
+            function attachment(list, title, url, host, path){
+             try{
+              const link=new URL(url);
+              if(link.protocol!=='https:'||!host.includes(link.hostname)||!path.test(link.pathname)||typeof title!=='string')return;
+              const li=document.createElement('li'),a=document.createElement('a');
+              a.href=link.href;a.textContent=title;a.rel='noopener noreferrer';li.append(a);list.append(li);
+              return li;
+             }catch{}
+            }
+            async function loadFormal(n, criteria={}){
+             const original=session,seq=++publicSeq,status=get('publicStatus'),panel=get('formalResults');
+             const menu=String(n).padStart(2,'0');
+             status.hidden=false;status.textContent='正在讀取本戶正式資料…';panel.hidden=true;panel.replaceChildren();
+             try{
+              const r=await authenticatedRequest('menu',{menu,...(Object.keys(criteria).length?{criteria}:{})});
+              if(session!==original||publicSeq!==seq)return;
+              if(r.member!==original.member||r.menu!==menu)throw new Error('正式回件與本戶選項不符。');
+              if(n===2){
+               if(typeof r.text!=='string')throw new Error('沒有收到正式持倉。');
+               const line=document.createElement('p');line.style.whiteSpace='pre-wrap';line.textContent=r.text;panel.append(line);
+               status.textContent='已核對本戶正式帳本。';
+              }else if(n===4){
+               const result=r.result,progress=result?.delivery;
+               if(result?.status!=='R18_CLOSEOUT_VERIFIED'||result.member!==original.member||result.mode!=='HISTORICAL_NOT_LIVE'||
+                  progress?.completed!==18||progress?.total!==18||typeof result.overview!=='string')throw new Error('這次沒讀到本戶的原 04 定稿。');
+               const leaf=(tag,value)=>{const el=document.createElement(tag);el.textContent=value;return el};
+               panel.append(leaf('h3','04｜沿用 ChatGPT 原輪定稿'));
+               if(result.finalized_date)panel.append(leaf('small','定稿日期 '+result.finalized_date+'｜程式 '+result.release));
+               if(result.original_round)panel.append(leaf('p','原輪：'+result.original_round));
+               panel.append(leaf('p',result.overview));
+               for(const row of result.details??[]){
+                const section=document.createElement('section');
+                section.append(leaf('h4',row.subject+'｜'+row.round),leaf('p',row.detail));panel.append(section);
+               }
+               panel.append(leaf('p',result.unresolved_policy));
+               status.textContent='沿用原輪結果，不重新計算。';
+              }else if(n===3||n===12){
+               const result=r.result;
+               const line=document.createElement('p');line.style.whiteSpace='pre-wrap';
+               if(n===3){
+                if(result?.status!=='FAMILY03_QUESTION'||typeof result['問題']!=='string'||!Array.isArray(result['選項']))throw new Error('這次沒讀到目前題目。');
+                line.textContent=result['問題'];panel.append(line);
+                const choices=document.createElement('ol');choices.className='newslist';
+                for(const name of result['選項']){
+                 const item=document.createElement('li');item.textContent=name;choices.append(item);
+                }
+                panel.append(choices);status.textContent='已讀回正式進度。此測試路徑不保存作答。';
+               }else{
+                if(!['REVIEW_TARGET_READY','INITIAL_03_REQUIRED'].includes(result?.status)||typeof result.text!=='string')throw new Error('這次沒能核對正式健檢資料。');
+                line.textContent=result.text;panel.append(line);
+                status.textContent='已讀本戶正式健檢概況，未改動帳本。';
+               }
+              }else{
+               const list=document.createElement('ol');list.className='newslist';
+               const result=r.result||{};
+               if(n===9){
+                const fmt=new Intl.DateTimeFormat('zh-TW',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Taipei'});
+                for(const item of result.headlines??[]){
+                 const date=new Date(item.published_at_utc);
+                 if(!Number.isFinite(date.valueOf()))continue;
+                 const li=attachment(list,item.title,item.url,['news.google.com'],/^\/rss\/articles\//);
+                 if(li){
+                  const note=document.createElement('small');
+                  note.textContent=item.ticker+' · '+item.source+' · '+fmt.format(date);li.append(note);
+                 }
+                }
+                status.textContent=list.childElementCount?'已找到本戶標的的近期新聞。':'最近三天沒有符合條件的新聞。';
+               }else if(Array.isArray(result.files)){
+                for(const file of result.files)attachment(list,file.name,file.url,['drive.google.com'],/^\/file\/d\/[A-Za-z0-9_-]+\/view$/);
+                status.textContent=list.childElementCount?'已逐件核對 Drive 附件。':'沒有通過驗證的附件。';
+               }else{
+                const digest=result.catalog_sha256;
+                for(const item of result.choices??[]){
+                 if(typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest)||!Number.isSafeInteger(item.selection)||item.selection<1)continue;
+                 const li=document.createElement('li'),button=document.createElement('button');
+                 button.type='button';button.textContent=item.title;
+                 button.onclick=()=>loadFormal(13,{selection:item.selection,catalog_sha256:digest});
+                 li.append(button);list.append(li);
+                }
+                status.textContent=list.childElementCount?'選一份報告開啟附件。':'沒有已完成且可核對的報告。';
+               }
+               panel.append(list);
+              }
+              panel.hidden=false;
+             }catch(e){
+              if(session===original&&publicSeq===seq)status.textContent=e.name==='AbortError'?'讀取等太久，請重試。':e.message;
+             }
+            }
+            get('holdingForm').onsubmit=e=>{
+             e.preventDefault();if(!session||currentMenu!==9)return;
+             const ticker=get('holdingTicker').value.trim().toUpperCase();
+             loadFormal(9,ticker?{ticker}:{});
+            };
+            
+            const reportStates={QUEUED:'報告排入製作。',RUNNING:'正在產報並核對附件…',
+             DELIVERED:'六件附件都已保存並讀回。請到 13 開啟。',
+             REPORT_NOT_RENDERED:'這次未產出報表，沒有寫入 Drive。',
+             EXPIRED:'這次請求尚未開始就已逾時，可重新送出。',
+             READBACK_NEEDED:'這次尚未確認保存。請先到 13 查看，不要重複產報。'};
+            let reportAttempt=null;
+            async function askReportJob(explicit){
+             if(currentMenu!==14||!session)return;
+             const original=session;
+             let attempt=reportAttempt?.session===original?reportAttempt:null;
+             if(!attempt&&!explicit)return;
+             // A failed connection may mean the server received the click. Reuse its
+             // request or job identifier; an uncertain response never starts a second report.
+             if(!attempt||(explicit&&['DELIVERED','EXPIRED','REPORT_NOT_RENDERED'].includes(attempt.status))){
+              if(!explicit)return;
+              attempt={session:original,request:crypto.randomUUID().replaceAll('-',''),job:null,status:null};
+              reportAttempt=attempt;
+             }
+             const seq=++publicSeq;
+             const button=get('createReport'),out=get('publicStatus');
+             const current=()=>session===original&&seq===publicSeq&&currentMenu===14;
+             button.disabled=true;out.hidden=false;out.textContent=attempt.status?reportStates[attempt.status]:'正在送出產報…';
+             try{
+              for(let i=0;i<40;i++){
+               const body=attempt.job?{job:attempt.job}:{create:attempt.request};
+               const response=await authenticatedRequest('menu',{menu:'14',criteria:body});
+               if(session!==original||reportAttempt!==attempt)return;
+               if(response.member!==original.member||response.menu!=='14')throw new Error('回件與本戶不符。');
+               const result=response.result;
+               if(!result||!Object.hasOwn(reportStates,result.status)||!(/^[0-9a-f]{32}$/.test(result.job))||
+                  (attempt.job&&attempt.job!==result.job))throw new Error('這次沒有收到可核對的產報狀態。');
+               if(result.status==='DELIVERED'&&result.report?.attachments!==6)throw new Error('這次尚未核對六件正式附件。');
+               if(!current()&&attempt.job)return;
+               attempt.job=result.job;attempt.status=result.status;
+               if(!current())return;
+               out.textContent=reportStates[result.status];
+               if(!['QUEUED','RUNNING'].includes(result.status))return;
+               await new Promise(res=>setTimeout(res,3000));
+               if(!current())return;
+              }
+              if(current())out.textContent='報告仍在處理。回到 14 可看進度，也可到 13 看已保存的報告。';
+             }catch(e){if(current())out.textContent=e.name==='AbortError'?'連線逾時。再次按下會查看原請求，不會另開一份。':e.message}
+             finally{if(current())button.disabled=false}
+            }
+            get('createReport').onclick=()=>askReportJob(true);
+            </script>
+            </body></html>
+            LW_REPLAY_1
+            "$report_python" - <<'LW_REPLAY_CHECK'
+            import json,os,secrets
             from pathlib import Path
-            from current04 import current04
-            from close04 import load_closeout
+            from close04 import load_closeout,prepare
+            from device_binding import database,digest
+            from server import response
             root=Path(os.environ['LW_DEST'])
-            failed=False
+            tmp=Path(os.environ['PYTHONPATH'].split(':',1)[0])
+            (tmp/'enabled').touch()
+            prepare(root,tmp)
             for member in ('Arthur','Joseph','MOU','Lilian'):
-                try:
-                    report=current04(root,member)
-                    assert report['member']==member and report['status']=='CURRENT_SOURCE_PARTIAL'
-                    assert report['positions'] and report['database_written'] is False and report['proposed_amount'] is None
-                    assert report['cash_status'] in {'SOURCE_ROWS_AVAILABLE','NO_OFFICIAL_SOURCE_ROWS'}
-                    assert all(r['state']=='VERIFIED' or r['amount'] is None for r in report['cash'])
-                    print('ANDROID_CURRENT04_CASH_SOURCE',member,report['cash_status'],flush=True)
-                    assert load_closeout(root,member)['mode']=='HISTORICAL_NOT_LIVE'
-                    print('ANDROID_CURRENT04_READONLY',member,'PASS',flush=True)
-                except Exception as e:
-                    failed=True
-                    msg=str(e)
-                    tag=msg if len(msg)<90 and msg.isupper() and msg.replace('_','').isalnum() else ''
-                    if isinstance(e,ModuleNotFoundError) and (e.name or '').replace('_','').replace('.','').isalnum():tag=e.name
-                    print('ANDROID_CURRENT04_READONLY',member,'FAIL',type(e).__name__,tag,flush=True)
-            if failed:raise SystemExit(1)
-            LW_CURRENT04_QA
+                expected=json.loads((tmp/(member+'-04-r18.json')).read_text())
+                token=secrets.token_hex(32)
+                with database(tmp/'sessions.sqlite',create=True) as db:
+                    db.execute('INSERT INTO enrolled_sessions VALUES (?,?,?,?,NULL)',(digest(token),member,'isolated-proof',120))
+                status,received=response({'menu':'04'},token,config=tmp,clock=lambda:100,closeout_reader=lambda _,who:load_closeout(root,who))
+                if status!=200 or received!={'member':member,'menu':'04','result':expected}:
+                    raise SystemExit('ANDROID_ORIGINAL04_REPLY_MISMATCH')
+                print('ANDROID_ORIGINAL04_EXACT_R18_PROJECTION',member,'PASS',flush=True)
+            LW_REPLAY_CHECK
             test ! -e "$dest/enabled"
-            for file in current04.py server.py; do
-              test ! -d "$dest/$file" && test ! -L "$dest/$file"
-            done
-            mv "$tmp/current04.py" "$dest/current04.py"
+            test ! -d "$dest/server.py" && test ! -L "$dest/server.py"
+            assets="$dest/formal-assets"
+            test ! -L "$assets"
+            mkdir -p "$assets"
+            test ! -d "$assets/index.html" && test ! -L "$assets/index.html"
             mv "$tmp/server.py" "$dest/server.py"
-            echo PRIVATE_ANDROID_CURRENT04_STAGED_4_OF_4_NO_WRITES
+            mv "$tmp/index.html" "$assets/index.html"
+            echo ANDROID_ORIGINAL_R18_REPLAY_ONLY_STAGED_4_OF_4

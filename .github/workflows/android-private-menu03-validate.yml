@@ -38,8 +38,9 @@ jobs:
             from pathlib import Path,PurePosixPath
             from types import SimpleNamespace
             from urllib.parse import urlencode
+            from urllib.request import Request,build_opener
             from zipfile import ZipFile
-            from drive_live02 import DRIVE,FIELDS,checked_ledger,fetch,private
+            from drive_live02 import DRIVE,FIELDS,NoRedirect,checked_ledger,fetch,private
             from existing_oauth import token_for_formal02
             from family_menu02 import HOUSEHOLD_NAMES
             from release_routes import load
@@ -96,12 +97,25 @@ jobs:
                     raise ValueError('FORMAL03_SOURCE_CHANGED_DURING_READ')
                 return blob
             
+            def read_package(url,*,token,limit=65536):
+                # The 2 MiB release blob can take longer than a metadata request.
+                req=Request(url,headers={'Authorization':'Bearer '+token})
+                for trial in range(2):
+                    try:
+                        with build_opener(NoRedirect()).open(req,timeout=22) as response:
+                            data=response.read(limit+1)
+                            if len(data)>limit:raise ValueError('R161_DOWNLOAD_TOO_LARGE')
+                            return data
+                    except TimeoutError:
+                        if trial:raise
+                raise RuntimeError('R161_DOWNLOAD_FAILED')
+            
             def provision(config,dest):
                 owner=identity(config,'Arthur')
                 tok=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
                 name,checksum=RELEASE
                 item=approved_drive_file(name,checksum,tok)
-                z=read_drive(item['id'],name,tok)
+                z=read_drive(item['id'],name,tok,request=read_package)
                 if sha(z)!=checksum:raise ValueError('R161_PACK_HASH_INVALID')
                 import io
                 entries=0

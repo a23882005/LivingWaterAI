@@ -1,0 +1,126 @@
+name: Verify Android conditional Drive write transport
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-private-drive-transport.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test stale revision protection on a synthetic isolated file only
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            cat > "$tmp/verify_drive_conditional.py" <<'PRIVATE_DRIVE_TEST'
+            """Check Google Drive media preconditions on one synthetic disposable file only."""
+            import hashlib,json,os,re,secrets
+            from pathlib import Path
+            from urllib.error import HTTPError
+            from urllib.parse import urlencode
+            from urllib.request import Request,build_opener
+            from drive_live02 import DRIVE,NoRedirect
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            
+            UPLOAD='https://www.googleapis.com/upload/drive/v3/files'
+            def run(config):
+                owner=identity(config,'Arthur')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                def request(url,method='GET',data=None,mime=None,etag=None):
+                    header={'Authorization':'Bearer '+token}
+                    if mime:header['Content-Type']=mime
+                    if etag:header['If-Match']=etag
+                    req=Request(url,data=data,headers=header,method=method)
+                    with build_opener(NoRedirect()).open(req,timeout=15) as response:
+                        return response.read(32*1024+1),response.headers.get('ETag')
+                marker=secrets.token_hex(12)
+                name='Disposable LWA Android transport '+marker
+                obj={'name':name,'mimeType':'application/octet-stream','appProperties':{'lwaDisposableProbe':marker}}
+                boundary='lwa_'+secrets.token_hex(16)
+                one,two,stale=b'isolated test rev 1',b'isolated test rev 2',b'isolated test stale revision'
+                payload=(f'--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'.encode()+json.dumps(obj).encode()
+                   +f'\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n'.encode()+one+f'\r\n--{boundary}--\r\n'.encode())
+                ident=None
+                try:
+                    answer,_=request(UPLOAD+'?uploadType=multipart&fields=id','POST',payload,'multipart/related; boundary='+boundary)
+                    proposed=json.loads(answer).get('id','')
+                    if not isinstance(proposed,str) or not re.fullmatch(r'[A-Za-z0-9_-]{15,140}',proposed):
+                        raise ValueError('TEST_CREATE_ID_UNAVAILABLE')
+                    ident=proposed
+                    meta=DRIVE+ident+'?'+urlencode({'fields':'id,name,shared,trashed,appProperties,sha256Checksum'})
+                    upload=UPLOAD+'/'+ident+'?uploadType=media&fields=id'
+                    raw,etag=request(meta)
+                    file=json.loads(raw)
+                    if (file.get('id')!=ident or file.get('name')!=name or file.get('shared') is not False
+                       or file.get('appProperties',{}).get('lwaDisposableProbe')!=marker
+                       or file.get('sha256Checksum')!=hashlib.sha256(one).hexdigest()):
+                        raise PermissionError('TEST_RESOURCE_IDENTITY_INVALID')
+                    # Some media GET responses have an ETag even when metadata does not.
+                    file_data,media_etag=request(DRIVE+ident+'?alt=media')
+                    assert file_data==one
+                    etag=etag or media_etag
+                    if not etag or etag.startswith('W/'):
+                        print('DRIVE_CONDITIONAL_MEDIA_NO_STRONG_ETAG',flush=True)
+                        return
+                    request(upload,'PATCH',two,'application/octet-stream',etag)
+                    assert request(DRIVE+ident+'?alt=media')[0]==two
+                    try:
+                        request(upload,'PATCH',stale,'application/octet-stream',etag)
+                    except HTTPError as error:
+                        if error.code==412 and request(DRIVE+ident+'?alt=media')[0]==two:
+                            print('DRIVE_CONDITIONAL_MEDIA_SUPPORTED_412',flush=True)
+                        else:print('DRIVE_CONDITIONAL_MEDIA_UNVERIFIED_HTTP',error.code,flush=True)
+                    else:
+                        print('DRIVE_CONDITIONAL_MEDIA_PRECONDITION_IGNORED',flush=True)
+                finally:
+                    if ident:
+                        raw,_=request(DRIVE+ident+'?fields=id,name,shared,appProperties')
+                        file=json.loads(raw)
+                        if (file.get('id')==ident and file.get('name')==name and file.get('shared') is False
+                            and file.get('appProperties',{}).get('lwaDisposableProbe')==marker):
+                            check,_=request(DRIVE+ident+'?fields=id,trashed','PATCH',b'{"trashed":true}','application/json')
+                            assert json.loads(check).get('trashed') is True
+                            print('SYNTHETIC_DRIVE_FIXTURE_TRASH_VERIFIED',flush=True)
+            PRIVATE_DRIVE_TEST
+            "$report_python" - <<'LW_TRANSPORT_CHECK'
+            import os
+            from pathlib import Path
+            from urllib.error import HTTPError
+            from verify_drive_conditional import run
+            try:
+                run(Path(os.environ['LW_DEST']))
+            except HTTPError as e:
+                print('DISPOSABLE_DRIVE_TEST_HTTP',e.code,flush=True)
+                raise SystemExit(1)
+            except Exception as e:
+                print('DISPOSABLE_DRIVE_TEST_FAILED',type(e).__name__,flush=True)
+                raise SystemExit(1)
+            LW_TRANSPORT_CHECK

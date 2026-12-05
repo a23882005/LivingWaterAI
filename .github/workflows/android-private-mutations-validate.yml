@@ -118,6 +118,9 @@ jobs:
                         if re.fullmatch(r'[0-9]{1,38}(?:\.[0-9]{1,18})?',text_qty):
                             x=(key,ticker,venue,cur,text_qty)
                             break
+                    fill=db.execute("""SELECT instrument_key,ticker,quote_currency FROM portfolio_instrument
+                                     WHERE client_id=? AND ticker IS NOT NULL AND quote_currency IS NOT NULL
+                                     ORDER BY instrument_key LIMIT 1""",(c,)).fetchone()
                 at=datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
                 rows={
                  '01':{'interview_confirmed':True,'confirmation_reference':QA,'as_of_utc':at,
@@ -135,6 +138,11 @@ jobs:
                     if cur:item['currency']=cur
                     rows['11']={'event_kind':'CURRENT_HOLDINGS','source_reference':QA,
                                  'as_of_utc':at,'account_key':key,'positions':[item]}
+                elif fill:
+                    key,ticker,cur=fill
+                    rows['11']={'event_kind':'FILLED_TRADE','event_id':'QA-11-'+secrets.token_hex(8),
+                       'source_reference':QA,'event_occurred_at_utc':at,'account_key':account,
+                       'ticker':ticker,'side':'BUY','quantity':'1','price':'1','currency':cur,'instrument_key':key}
                 return rows
             LW_MUT_CODE
             "$report_python" - <<'LW_MUT_PROOF'

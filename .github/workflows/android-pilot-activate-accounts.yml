@@ -1,56 +1,8 @@
-name: Enable isolated Android pilot account sessions
-on:
-  push:
-    branches: [dot/family-android-hostinger-pilot]
-    paths: [.github/workflows/android-pilot-activate-accounts.yml]
-permissions:
-  contents: read
-concurrency: android-pilot-hostinger-deploy
+name: Android cloud codes retired
+on: workflow_dispatch
+permissions: {}
 jobs:
-  activate:
+  retired:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
     steps:
-      - name: Configure four isolated app accounts with no finance or API access
-        uses: appleboy/ssh-action@v1
-        env:
-          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
-        with:
-          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
-          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
-          port: 65002
-          envs: LW_DIR
-          command_timeout: 90s
-          script: |
-            set -eu
-            root="${LW_DIR%/}"
-            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
-            private="$(dirname "$root")/.livingwater-android-pilot"
-            test -d "$private" && test ! -L "$private"
-            test -f "$private/runtime/backend/dispatch.py"
-            test ! -e "$private/host-settings.json" && test ! -L "$private/host-settings.json"
-            umask 077
-            python3 - "$private" <<'PY'
-            import os,json,re,sys
-            from pathlib import Path
-            root=Path(sys.argv[1]).resolve()
-            members={"Arthur":"ec0ccc0d12038d93a3d8c52fffee8bdfecf900739db84f81bbbc15197715f9e5","Joseph":"aad2f6895a294736ef7af91dd8df045a2f261ba3951f61e6b776724d74936da1","MOU":"6642ea1aa7b3bcf648e111f0dcc23d01b191658acd6f28b5d8b86e8c01509328","Lilian":"7507dfc073f665e8eb088fad09c0979e712aee079555c72464344aee5283f229"}
-            assert len(set(members.values()))==4 and all(re.fullmatch('[0-9a-f]{64}',h) for h in members.values())
-            settings={'state_db':str(root/'sessions.sqlite3'),'members':{name:{'token_sha256':h} for name,h in members.items()}}
-            with (root/'host-settings.json.next').open('x') as f:
-                json.dump(settings,f)
-            os.replace(root/'host-settings.json.next',root/'host-settings.json')
-            print('ANDROID_PILOT_ACCOUNT_HASHES_CONFIGURED_NO_REAL_DATA')
-            PY
-      - name: Check missing and invalid authorization still fail closed
-        run: |
-          python3 - <<'PY'
-          import json, urllib.request, urllib.error
-          url='https://www.happihelp.com/livingwater-android-pilot/v1/app'
-          for auth in ('','Bearer '+'z'*53):
-              request=urllib.request.Request(url,data=b'{"op":"login","member":"Arthur"}',headers={'Content-Type':'application/json',**({'Authorization':auth} if auth else {})},method='POST')
-              try: urllib.request.urlopen(request,timeout=14); raise RuntimeError('unexpected authentication acceptance')
-              except urllib.error.HTTPError as e: 
-                  assert e.code==401 and 'error' in json.load(e)
-          PY
+      - run: echo 'Android cloud login is retired. This workflow does not create accounts or credentials.'

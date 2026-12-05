@@ -1,8 +1,11 @@
 """Menu 14: chapter workbook, saved-cell CSV export, and verified render input."""
 import csv
+from contextlib import closing
+from decimal import Decimal, DecimalException
 from hashlib import sha256
 from io import BytesIO
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import shutil
@@ -143,10 +146,109 @@ def _read_chapters(directory, expected_digest):
     return result
 
 
+def _python_formula_controls(rows):
+    """The same Excel formulas and tolerances as the Node workbook writer."""
+    total_ref = f"'{SHEETS[3]}'!B2"
+    controls = {
+        SHEETS[4]: (5, "實際試算權重", 2, Decimal("0.00000001"),
+                    f"=VALUE(D{{row}})/VALUE({total_ref})"),
+        SHEETS[6]: (5, "目標試算金額TWD", 3, Decimal("0.005"),
+                    f"=VALUE(C{{row}})*VALUE({total_ref})"),
+        SHEETS[7]: (8, "漂移試算TWD", 6, Decimal("0.005"),
+                    "=VALUE(B{row})-VALUE(C{row})"),
+    }
+    result = {}
+    for name, (column, label, source_col, tolerance, expression) in controls.items():
+        cells = {}
+        for r, values in enumerate(rows[name][1:], 1):
+            source = values[source_col]
+            if source in (None, ""):
+                continue
+            try:
+                if name == SHEETS[4]:
+                    computed = Decimal(values[3]) / Decimal(rows[SHEETS[3]][1][1])
+                elif name == SHEETS[6]:
+                    computed = Decimal(values[2]) * Decimal(rows[SHEETS[3]][1][1])
+                else:
+                    computed = Decimal(values[1]) - Decimal(values[2])
+                if not computed.is_finite() or abs(computed - Decimal(source)) > tolerance:
+                    raise ValueError("W6_XLSX_FORMULA_READBACK")
+            except (DecimalException, TypeError, ValueError):
+                raise ValueError(f"W6_XLSX_FORMULA_READBACK {name}") from None
+            cells[r] = (expression.format(row=r + 1), float(computed))
+        result[name] = (column, label, source_col, tolerance, cells)
+    return result
+
+
+def _write_and_reopen_python(rows, folder):
+    """Use installed Python XLSX libraries when the Node dependency is absent."""
+    try:
+        from openpyxl import load_workbook
+        from xlsxwriter import Workbook
+    except ImportError:
+        raise RuntimeError("W6_WORKBOOK_PYTHON_DEPENDENCIES_UNAVAILABLE") from None
+
+    controls = _python_formula_controls(rows)
+    path = folder / "report_data.xlsx"
+    with Workbook(path, {"strings_to_formulas": False, "strings_to_urls": False}) as written:
+        body = written.add_format({"font_name": "Noto Sans CJK TC", "font_size": 10})
+        header = written.add_format({"font_name": "Noto Sans CJK TC", "font_size": 10,
+                                     "bg_color": "#245C50", "font_color": "#FFFFFF"})
+        for name in SHEETS:
+            sheet = written.add_worksheet(name)
+            values = rows[name]
+            sheet.set_row(0, 26)
+            for c in range(len(values[0])):
+                longest = max(len(str(row[c] or "")) for row in values)
+                sheet.set_column_pixels(c, c, min(420, max(100, longest * 9)))
+            for r, row in enumerate(values):
+                sheet.write_row(r, 0, row, header if r == 0 else body)
+            if name in controls:
+                column, label, _, _, cells = controls[name]
+                sheet.write_string(0, column, label, header)
+                for r, (formula, computed) in cells.items():
+                    sheet.write_formula(r, column, formula, body, value=computed)
+
+    with (closing(load_workbook(path, read_only=True, data_only=True)) as reopened,
+          closing(load_workbook(path, read_only=True, data_only=False)) as formulas):
+        if tuple(reopened.sheetnames) != SHEETS or tuple(formulas.sheetnames) != SHEETS:
+            raise ValueError("W6_XLSX_SHEETS_READBACK")
+        for i, name in enumerate(SHEETS):
+            source = rows[name]
+            width = len(source[0])
+            control = controls.get(name)
+            extent = control[0] + 1 if control else width
+            restored = list(reopened[name].iter_rows(max_row=len(source), max_col=extent, values_only=True))
+            contents = [tuple("" if v is None else v for v in row[:width]) for row in restored]
+            expected = [tuple("" if v is None else v for v in row) for row in source]
+            if contents != expected:
+                raise ValueError(f"W6_XLSX_CELL_READBACK {name}")
+            if control:
+                column, label, source_col, tolerance, cells = control
+                saved = [row[0] for row in formulas[name].iter_rows(
+                    min_col=column + 1, max_col=column + 1, max_row=len(source), values_only=True)]
+                if saved[0] != label or restored[0][column] != label:
+                    raise ValueError(f"W6_XLSX_FORMULA_READBACK {name}")
+                cache = [row[column] for row in restored]
+                for r in range(1, len(source)):
+                    if r not in cells:
+                        valid = saved[r] is None and cache[r] is None
+                    else:
+                        formula, _ = cells[r]
+                        valid = (saved[r] == formula and type(cache[r]) in (int, float)
+                                 and isfinite(cache[r])
+                                 and abs(Decimal(str(cache[r])) - Decimal(contents[r][source_col])) <= tolerance)
+                    if not valid:
+                        raise ValueError(f"W6_XLSX_FORMULA_READBACK {name}")
+                contents = [(*row, value) for row, value in zip(contents, cache, strict=True)]
+            with (folder / f"{i:02d}.csv").open("w", encoding="utf-8-sig", newline="") as output:
+                csv.writer(output, quoting=csv.QUOTE_ALL).writerows(contents)
+
+
 def _write_and_reopen(rows, folder):
     node = os.environ.get("CODEX_PRIMARY_RUNTIME_NODE") or shutil.which("node")
     if not node:
-        raise RuntimeError("W6_WORKBOOK_NODE_UNAVAILABLE")
+        return _write_and_reopen_python(rows, folder)
     destination = folder / "write_workbook.mjs"
     shutil.copyfile(Path(__file__).with_name("w6_report_workbook.mjs"), destination)
     for modules in (os.environ.get("CODEX_PRIMARY_RUNTIME_NODE_MODULES"), os.environ.get("NODE_PATH"),
@@ -156,15 +258,18 @@ def _write_and_reopen(rows, folder):
             break
     input_file = folder / "chapters.json"
     input_file.write_text(canonical([[name, rows[name]] for name in SHEETS]), encoding="utf-8")
-    process = subprocess.run([node, str(destination), str(input_file)], cwd=folder,
-                             capture_output=True, text=True, timeout=120)
+    try:
+        process = subprocess.run([node, str(destination), str(input_file)], cwd=folder,
+                                 capture_output=True, text=True, timeout=120)
+    except FileNotFoundError:
+        return _write_and_reopen_python(rows, folder)
     if process.returncode:
         detail = process.stderr
         # Do not include workbook values from a dependency traceback.
         code = next((x for x in ("W6_XLSX_FORMULA_READBACK", "W6_XLSX_CELL_READBACK",
                                 "W6_XLSX_SHEETS_READBACK") if x in detail), None)
-        if code is None and "ERR_MODULE_NOT_FOUND" in detail:
-            code = "W6_WORKBOOK_ARTIFACT_TOOL_UNAVAILABLE"
+        if code is None and "ERR_MODULE_NOT_FOUND" in detail and "@oai/artifact-tool" in detail:
+            return _write_and_reopen_python(rows, folder)
         raise RuntimeError(code or "W6_WORKBOOK_WRITE_OR_REOPEN_FAILED")
 
 

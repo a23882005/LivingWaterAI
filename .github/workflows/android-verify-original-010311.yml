@@ -740,7 +740,20 @@ jobs:
             $json=json_encode(['request'=>$body,'device'=>$cookie]);
             if(!is_string($json))stop(400,'INVALID_REQUEST');
             $opts=[0=>['pipe','r'],1=>['pipe','w'],2=>['file','/dev/null','w']];
-            $p=proc_open(['timeout','35s','python3',$worker],$opts,$pipes,dirname($worker),['PATH'=>'/usr/local/bin:/usr/bin:/bin','PYTHONDONTWRITEBYTECODE'=>'1']);
+            $python='python3';
+            $local=dirname($worker);
+            $env=['PATH'=>'/usr/local/bin:/usr/bin:/bin','PYTHONDONTWRITEBYTECODE'=>'1'];
+            if(($body->menu??'')==='03'&&isset($body->criteria)){
+                $marker=$local.'/report-deps/python-path';
+                $writer=$local.'/approved-03-writer';
+                if(!is_file($marker)||is_link($marker)||!is_executable($writer)||is_link($writer))stop(503,'TARGET_PROGRESS_UNAVAILABLE');
+                $python=trim((string)file_get_contents($marker));
+                if(!str_starts_with($python,'/')||!is_executable($python))stop(503,'TARGET_PROGRESS_UNAVAILABLE');
+                $env['PYTHONPATH']=$local.':'.$local.'/report-deps/pkg';
+                $env['CODEX_PRIMARY_RUNTIME_PYTHON']=$python;
+                $env['CODEX_PRIMARY_RUNTIME_NODE']=$writer;
+            }
+            $p=proc_open(['timeout','35s',$python,$worker],$opts,$pipes,$local,$env);
             if(!is_resource($p))stop(503,'FORMAL_RUNTIME_UNAVAILABLE');
             $sent=fwrite($pipes[0],$json);
             fclose($pipes[0]);
@@ -756,6 +769,24 @@ jobs:
             }
             http_response_code($http);echo json_encode($value,JSON_UNESCAPED_UNICODE);
             LW_ORIGINAL_4
+            cat > "$tmp/approved-03-writer" <<'LW03_FALLBACK'
+            #!/bin/sh
+            # Only the original R16.1 workbook writer is substituted by its bundled fallback.
+            set -eu
+            test "$#" -eq 2
+            book="$1"
+            request="$2"
+            test "${book##*/}" = family03_book.mjs
+            saver="${book%/*}/family03_save.py"
+            test "$(sha256sum "$book" | cut -d' ' -f1)" = 5df16cebef3653bccd345b3b93b83ed3f6cdf3bc77d300a42a51b6dfec515bca
+            test "$(sha256sum "$saver" | cut -d' ' -f1)" = 2afc4d0053626489c022ad98f2176bcb2ca8956d788c813e6882e891f9047d99
+            exec "$CODEX_PRIMARY_RUNTIME_PYTHON" "$saver" "$request"
+            LW03_FALLBACK
+            chmod 700 "$tmp/approved-03-writer"
+            test -f "$dest/report-deps/python-path" && test ! -L "$dest/report-deps/python-path"
+            IFS= read -r report_python < "$dest/report-deps/python-path"
+            test -x "$report_python"
+            export PYTHONPATH="$tmp:$dest:$dest/report-deps/pkg" CODEX_PRIMARY_RUNTIME_PYTHON="$report_python" CODEX_PRIMARY_RUNTIME_NODE="$tmp/approved-03-writer"
             "$report_python" - <<'LW_TEST'
             import hashlib,os,secrets
             from pathlib import Path
@@ -811,10 +842,10 @@ jobs:
               test ! -e "$dest/menu03-r161" && test ! -L "$dest/menu03-r161"
               mv "$tmp/menu03-r161" "$dest/menu03-r161"
             fi
-            for n in server.py record_route.py menu03_runtime.py direct_drive_save.py formal-menu.php; do
+            for n in server.py record_route.py menu03_runtime.py direct_drive_save.py formal-menu.php approved-03-writer; do
               test ! -L "$dest/$n" && test ! -d "$dest/$n"
             done
-            for n in server.py record_route.py menu03_runtime.py direct_drive_save.py formal-menu.php; do
+            for n in server.py record_route.py menu03_runtime.py direct_drive_save.py formal-menu.php approved-03-writer; do
               mv "$tmp/$n" "$dest/$n"
             done
             echo ANDROID_ORIGINAL_010311_STAGED_NO_DRIVE_MODIFICATIONS

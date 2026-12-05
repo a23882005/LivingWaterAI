@@ -1,0 +1,133 @@
+name: Verify Android report upload and independent readback
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-report-transport-acceptance.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run original 14-to-13 transport in a disposable Drive folder
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            cat > "$tmp/verify_report_roundtrip.py" <<'LW14_WIRE_SOURCE'
+            """Live Drive 14-to-13 transport acceptance on synthetic files in a disposable folder."""
+            import io,json,os,secrets,tempfile,zipfile
+            from datetime import datetime,timezone
+            from pathlib import Path
+            from urllib.request import Request,build_opener
+            from drive_live02 import NoRedirect,DRIVE
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            from report13 import FILE,run13
+            from publish14 import deliver
+            from release_routes import generation,_report_root,load,menu13_from_pm
+            
+            def verify(config):
+                owner=identity(config,'Arthur')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                marker=secrets.token_hex(10)
+                title='Disposable Android report wire QA '+marker
+            
+                def json_req(url,method='GET',payload=None):
+                    req=Request(url,method=method,data=json.dumps(payload).encode() if payload is not None else None,
+                        headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+                    with build_opener(NoRedirect()).open(req,timeout=20) as stream:
+                        return json.loads(stream.read(65536))
+                def zip_fixture(name,content):
+                    out=io.BytesIO()
+                    with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as archive:
+                        archive.writestr(name,content)
+                    return out.getvalue()
+                result=json_req(DRIVE.rstrip('/')+'?fields=id','POST',{'name':title,
+                    'mimeType':'application/vnd.google-apps.folder','appProperties':{'lwQaDisposable':marker}})
+                folder=result.get('id','')
+                if not FILE.fullmatch(folder):raise ValueError('TEST_FOLDER_ID_UNAVAILABLE')
+                try:
+                    meta=json_req(DRIVE+folder+'?fields=id,name,shared,mimeType,appProperties')
+                    if (meta.get('id')!=folder or meta.get('name')!=title or meta.get('shared') is not False
+                        or meta.get('mimeType')!='application/vnd.google-apps.folder' or meta.get('appProperties',{}).get('lwQaDisposable')!=marker):
+                        raise PermissionError('TEST_FOLDER_NOT_PRIVATE')
+                    approved=generation(config)
+                    fw,_=_report_root(approved,'AR','standalone14')
+                    official=load(fw/'W8/on_demand_report_delivery.py','android_wire_probe')
+                    account='AR'
+                    fake='fam_'+'a'*32
+                    check_at=datetime.now(timezone.utc)
+                    # Contents never represent a financial report or any actual family data.
+                    artifacts={'report.pdf':b'%PDF-1.7\n% disposition test only\n',
+                             'index.html':b'<!doctype html><title>Wire QA only</title>',
+                             'report.html':b'<!doctype html><p>Wire QA only</p>',
+                             'report.zip':zip_fixture('QA.txt','Synthetic'),
+                             'report_data.xlsx':zip_fixture('QA.txt','Synthetic mock upload'),
+                             'report_chapters.zip':zip_fixture('QA.csv','qa\nfixture\n')}
+                    wire={'qa_passed':True,'renderer_contract':'Family.W6.v16.parameterized','client_id':fake,'run_id':'transport-qa-'+marker,
+                          'data_as_of':check_at.isoformat(),'analysis_version':'synthetic transport fixture only',
+                          'source_db_sha256':'1'*64,'source_digest':'2'*64,'w6_current_digest':'3'*64,'artifacts':artifacts}
+                    with tempfile.TemporaryDirectory(dir=config,prefix='verify-report-wire-') as local:
+                        work=Path(local)
+                        stage=work/'out';stage.mkdir(mode=0o700)
+                        locks=work/'lock';locks.mkdir(mode=0o700)
+                        p=official.prepare_report_delivery(wire,account=account,client_id=fake,folder_id=folder,output_dir=stage,created_at=check_at)
+                        receipt=deliver(p,account=account,client_id=fake,folder=folder,staging=stage,locks=locks,token=token,
+                            generation=approved,confirmed_action=True)
+                        if receipt['status']!='PERSISTED_REMOTE_VERIFIED':raise ValueError('REPORT_TRANSPORT_NOT_VERIFIED')
+                        entry,_=menu13_from_pm(approved,account)
+                        catalog=run13(account,fake,folder,token,{},entry=entry)
+                        if len(catalog.get('choices',[]))!=1:raise ValueError('REPORT_CATALOG_PROOF_FAILED')
+                        ref=run13(account,fake,folder,token,{'selection':catalog['choices'][0]['selection'],'catalog_sha256':catalog['catalog_sha256']},entry=entry)
+                        if ref.get('status')!='REPORT_LOOKUP_REMOTE_VERIFIED' or len(ref.get('files',[]))!=6 or ref.get('manifest_sha256')!=receipt['manifest_sha256']:
+                            raise ValueError('REPORT_FULL_ROUNDTRIP_NOT_VERIFIED')
+                        print('ANDROID_REPORT_14_TO_13_PRIVATE_FIXTURE_6_OF_6_VERIFIED',flush=True)
+                finally:
+                    meta=json_req(DRIVE+folder+'?fields=id,name,shared,appProperties')
+                    if (meta.get('id')==folder and meta.get('name')==title and meta.get('shared') is False
+                       and meta.get('appProperties',{}).get('lwQaDisposable')==marker):
+                        result=json_req(DRIVE+folder+'?fields=id,trashed','PATCH',{'trashed':True})
+                        if result.get('trashed') is not True:raise ValueError('DISPOSABLE_FOLDER_CLEANUP_NOT_VERIFIED')
+                        print('ANDROID_REPORT_TRANSPORT_FIXTURE_TRASH_VERIFIED',flush=True)
+            LW14_WIRE_SOURCE
+            "$report_python" - <<'LW14_WIRE'
+            import os
+            from pathlib import Path
+            from urllib.error import HTTPError
+            from verify_report_roundtrip import verify
+            try:
+                verify(Path(os.environ['LW_DEST']))
+            except HTTPError as e:
+                print('ANDROID_REPORT_WIRE_HTTP',e.code,flush=True)
+                raise SystemExit(1)
+            except Exception as e:
+                text=str(e)
+                print('ANDROID_REPORT_WIRE_FAILED',type(e).__name__,text if len(text)<100 and text.isupper() and text.replace('_','').isalnum() else '',flush=True)
+                raise SystemExit(1)
+            LW14_WIRE

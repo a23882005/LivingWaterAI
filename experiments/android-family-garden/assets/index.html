@@ -1,0 +1,113 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
+<title>活水 AI｜家人版</title><style>
+:root{color-scheme:light;--bg:#fff8f3;--ink:#432638;--dim:#695361;--line:#ecd9dd;--rose:#843b5b}*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(#fff8f3,#fffdf8);color:var(--ink);font:15px/1.6 system-ui,"Noto Sans TC",sans-serif}
+header{isolation:isolate;position:relative;overflow:hidden;background:linear-gradient(110deg,#43263b,#61384f 60%,#754b62);color:#fff9f3;border-bottom:1px solid #d8b392}
+.wrap,main{max-width:620px;margin:auto;padding:16px 18px}.wrap{padding-top:19px;padding-bottom:23px;position:relative}.brand{display:flex;align-items:center;gap:6px;font-size:12px;letter-spacing:.14em;font-weight:650;position:relative;z-index:1}.brand svg{height:20px;width:20px}.badge{margin-left:auto;border:1px solid #e6bdab88;border-radius:999px;padding:2px 9px;letter-spacing:.04em;color:#fff0df}
+h1{font-size:clamp(27px,7.5vw,38px);margin:9px 0 1px;letter-spacing:.04em;position:relative}header p{margin:0;color:#f6e2e6;font-size:14px;position:relative}
+.bouquet{position:absolute;right:3px;bottom:-33px;width:min(43%,220px);height:auto;pointer-events:none;opacity:.65}
+.eyebrow{font-size:12px;color:var(--rose);letter-spacing:.12em;font-weight:750;margin-bottom:5px}.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+a{color:inherit;text-decoration:none}a:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+.choice{display:flex;align-items:center;min-height:68px;min-width:0;gap:8px;border-radius:13px;border:1px solid var(--line);background:#fffdfb;padding:9px 11px;box-shadow:0 3px 9px #4821370c}
+.choice:hover,.choice:active{background:#fceef1}.bloom{width:27px;height:27px;flex:none;color:#9b5070}.choice:nth-child(2n) .bloom{color:#927244}
+.name{font-size:17px;font-weight:750;line-height:1.15}.sub{display:block;font-size:11px;color:var(--dim);margin-top:3px;font-weight:550}.arrow{margin-left:auto;font-size:16px;color:var(--rose)}
+.guide{margin-top:15px;padding:12px 14px;background:#fffdfb;border:1px solid var(--line);border-radius:14px}.guide h2{font-size:17px;margin:0 0 8px;color:var(--rose)}
+.guide pre{font:inherit;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;margin:0}
+@media(max-width:345px){.wrap,main{padding-left:12px;padding-right:12px}.choice{padding:9px 7px;gap:5px}.bloom{width:21px;height:21px}}
+.continue{margin-top:13px;background:#faedf0;border:1px solid #e8cbd6;border-left:4px solid #99617b;border-radius:12px;padding:9px 12px}.continue h2{margin:0 0 3px;color:#74314f;font-size:15px}.continue p{margin:0;color:var(--ink);font-size:14px}.continue p+p{margin-top:4px}.continue strong{color:#74314f}
+</style></head><body>
+<header><div class="wrap"><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M12 2.5c3 4.6 7.3 8.2 7.3 12.4a7.3 7.3 0 1 1-14.6 0c0-4.2 4.3-7.8 7.3-12.4Z" stroke="currentColor" stroke-width="1.4"/><path d="M8.1 16.1a4 4 0 0 0 3.7 2.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><span>活水 AI・家人版</span><span class="badge">測試版</span></div><svg aria-hidden="true" class="bouquet" viewBox="0 0 180 150" fill="none">
+<g stroke="#ecccaf" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M94 146c12-33 14-62 4-110m-3 111c-8-33-19-56-38-80m39 80c18-25 38-46 54-63"/>
+<path d="M98 95c-18-8-14-21-13-23 8 3 15 11 13 23zm7-28c13-2 20-17 17-23-10 0-16 10-17 23zM80 113c-14 0-20-8-25-16 10-2 22 5 25 16zm34 3c11-16 24-13 31-9-10 9-19 12-31 9zM61 77c-4-12 1-22 7-27 4 8 1 18-7 27z"/>
+</g><g fill="#dfa6b6" fill-opacity=".18" stroke="#f3bfcc" stroke-width="1.2"><path d="M98 40c-11 2-16-4-13-9-11-5-8-15 1-16 0-11 14-14 20-5 8-6 17 2 13 11 10 5 5 16-4 15-3 8-13 10-17 4z"/><path d="M54 68c-12 2-14-5-10-11-6-6-2-13 6-11 4-9 13-6 15 2 9-1 11 8 3 13-2 6-9 10-14 7zm96 18c-10-1-14-8-6-13-3-8 6-13 12-7 7-4 14 3 10 9 5 8-6 14-11 11z"/></g>
+<g fill="#f3d8b2"><circle cx="100" cy="23" r="3"/><circle cx="55" cy="55" r="2.5"/><circle cx="155" cy="75" r="2.6"/><circle cx="136" cy="27" r="2"/><circle cx="68" cy="20" r="1.5"/><circle cx="164" cy="52" r="1.5"/></g></svg><h1>家人花園</h1><p>先選家戶，再開啟原專案。</p></div></header>
+<main><div class="eyebrow">選擇家戶</div><nav class="choices" aria-label="四戶正式入口">
+<a class="choice" href="__PROJECT_ARTHUR__"><svg class="bloom" aria-hidden="true" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M15 20c-6 4-11-2-8-7-5-4-1-10 5-8 3-5 9-3 9 3 6 0 8 6 3 10-2 5-7 6-9 2zm0 .5C14 24 12 26 9 28m6-5c4-2 5 0 6 1-3 1-5 1-6-1z"/><circle cx="15" cy="13" r="2.7"/></svg><span class="name">Arthur<small class="sub">開啟原專案</small></span><svg class="arrow" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 13 13 3M6 3h7v7"/></svg></a>
+<a class="choice" href="__PROJECT_JOSEPH__"><svg class="bloom" aria-hidden="true" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M15 20c-6 4-11-2-8-7-5-4-1-10 5-8 3-5 9-3 9 3 6 0 8 6 3 10-2 5-7 6-9 2zm0 .5C14 24 12 26 9 28m6-5c4-2 5 0 6 1-3 1-5 1-6-1z"/><circle cx="15" cy="13" r="2.7"/></svg><span class="name">Joseph<small class="sub">開啟原專案</small></span><svg class="arrow" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 13 13 3M6 3h7v7"/></svg></a>
+<a class="choice" href="__PROJECT_MOU__"><svg class="bloom" aria-hidden="true" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M15 20c-6 4-11-2-8-7-5-4-1-10 5-8 3-5 9-3 9 3 6 0 8 6 3 10-2 5-7 6-9 2zm0 .5C14 24 12 26 9 28m6-5c4-2 5 0 6 1-3 1-5 1-6-1z"/><circle cx="15" cy="13" r="2.7"/></svg><span class="name">MOU<small class="sub">開啟原專案</small></span><svg class="arrow" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 13 13 3M6 3h7v7"/></svg></a>
+<a class="choice" href="__PROJECT_LILIAN__"><svg class="bloom" aria-hidden="true" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M15 20c-6 4-11-2-8-7-5-4-1-10 5-8 3-5 9-3 9 3 6 0 8 6 3 10-2 5-7 6-9 2zm0 .5C14 24 12 26 9 28m6-5c4-2 5 0 6 1-3 1-5 1-6-1z"/><circle cx="15" cy="13" r="2.7"/></svg><span class="name">Lilian<small class="sub">開啟原專案</small></span><svg class="arrow" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 13 13 3M6 3h7v7"/></svg></a>
+</nav>
+<section class="continue" aria-labelledby="continue-title">
+<h2 id="continue-title">進入專案後，怎麼繼續？</h2>
+<p>請先進入<strong>「上次登入之對話」</strong>繼續。若對話太長，也可以開新對話。</p>
+<p>若進入的不是上次登入的對話，系統會問是否切換。回覆 <strong>「切換至此」</strong> 即可。</p>
+</section>
+<section class="guide" aria-labelledby="help-title"><h2 id="help-title">操作小幫手</h2><pre>📖 活水 AI｜新手使用指南
+
+歡迎使用 🌿 活水 AI！❤️
+
+無論您剛開始投資，或已經持有股票、債券或 ETF，都能依照自己的需要使用這份指南。
+
+🌱 第一步｜建立您的投資組合
+
+01｜已有持倉登記
+這裡的「建倉」是把您目前持有的資產記下來。第一次使用時，請提供持倉、現金、投資需求和投資風格。已有持倉紀錄，直接選 02 核對，只補有變動的資料。
+
+02｜查看我的資料與持倉
+查看最近一次保存的股票、債券、ETF、現金和資料日期。若有變動，直接說明哪一項要更新。
+
+03｜檢視與調整目標配置
+首次建立全帳戶目標，確認後存檔。
+
+📈 第二步｜掌握各標的物的投入速度
+
+04｜評估現在各標的物投入速度
+想知道自己持有的各個標的，目前適合怎麼安排投入，就選 04。系統會綜合您的持倉、目標配置、總體經濟、重大新聞、市場價格和技術指標，評估各標的的投入節奏。市場或持倉有變化時，可再用 04 檢視。系統提供建議，由您決定是否採用。
+
+💰 第三步｜尋找投資機會與安排新增資金
+
+05｜尋找新標的物
+研究、比較您有興趣的股票、債券或 ETF。想檢查已確認的目標可用 12，直接調整長期目標可用 03。
+
+06｜安排新增投資資金
+有薪資、存款或其他新增資金想投入時，告訴系統這次可用的金額，查看如何安排。
+
+🌍 第四步｜隨時掌握市場變化
+
+07｜查看目前總體經濟情況
+點開 V70 工程版，查看目前的總體經濟情況，包括全球經濟、利率和通膨。想進一步了解自己的標的怎麼安排投入，再選 04。
+
+08｜查看今日重大財經新聞
+查看當日臺灣與國際重大財經新聞，每則附上日期和來源。
+
+09｜查看我的投資標的相關新聞
+查看與自己持有的股票、債券或 ETF 有關的重要消息。
+
+🌿 第五步｜更新個人生活與交易資料
+
+10｜更新生活狀況與投資需求
+開始工作、收入改變、準備退休，或有新的用錢需求時，更新資料，重新檢視投資安排。
+
+11｜更新持倉或記錄已成交交易
+文字和截圖都能用。ChatGPT 先辨識是目前持倉或已成交明細，再交給 11 更新持倉或記錄交易。
+
+📸 小提醒｜提供截圖也很方便！
+可提供目前持倉或已成交明細的文字或截圖。選單 11 依內容分流。入金與出金資料依原核准用途處理。若截圖只顯示部分標的，其餘既有持倉會保留。
+
+12｜🍎 持倉健檢（預設唯讀）
+一般進入 12 會唯讀顯示本人有效的正式目標及可取得的現況。完整健檢、保存或採用依本戶核准開放範圍執行。本人明確選擇保存時才記錄健檢。採用完整建議時由本人在 12 確認，沿正式目標表新增一版，並核對讀回。
+
+📚 第六步｜查閱與產生配置報告
+
+14｜產生我的最新配置報告
+選 14 時先依 本戶原核准開放狀態處理。尚未開放時，直接告知目前狀態。正式開放後，核對本人持倉、現金、投資需求和目標配置，再產製報告，保存並讀回後交付。
+
+13｜查看上次我的配置報告
+想重看已保存的報告，選 13。系統核對原檔與附件，並說明這份是來源審閱或完成清單所列的其他報告範圍。
+
+👋 登出
+
+15｜登出
+選 15 即登出。
+
+❤️ 活水 AI 陪伴您做好每一步投資規劃
+
+第一次使用，依序用 01 登記已有持倉、02 核對資料、03 首次設定目標、04 評估投入速度。檢查已有目標與目前持倉可用 12，直接調整長期目標用 03。已有持倉紀錄，日常可直接用 04 看投入節奏，用 07、08、09 看市場與新聞。
+
+有新增資金用 06，完成交易用 11，生活需求改變用 10。想查看已保存的報告用 13。新報告依 14 的核准開放狀態辦理。
+
+🌿 讓每一筆資金的運用更有方向！❤️</pre></section>
+</main></body></html>

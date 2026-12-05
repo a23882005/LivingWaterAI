@@ -1,0 +1,3 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/lw_launcher_art"
+    android:insetTop="2.6%" android:insetBottom="2.6%" />

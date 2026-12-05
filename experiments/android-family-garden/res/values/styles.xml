@@ -1,0 +1,4 @@
+<resources><style name="FamilyTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+<item name="android:colorAccent">#843B5B</item><item name="android:windowBackground">#FFF8F3</item>
+<item name="android:statusBarColor">#44273C</item><item name="android:navigationBarColor">#44273C</item>
+</style></resources>

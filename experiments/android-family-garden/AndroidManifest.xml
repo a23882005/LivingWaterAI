@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tw.livingwater.preview" android:versionCode="8" android:versionName="0.8.1">
+ <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
+ <application android:label="活水 AI 家人版" android:icon="@mipmap/lw_launcher" android:roundIcon="@mipmap/lw_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/FamilyTheme">
+  <activity android:name="tw.livingwater.pilot.MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+ </application>
+</manifest>

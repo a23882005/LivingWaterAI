@@ -415,7 +415,9 @@ jobs:
                 began_publish=False
                 try:
                     with prepare(config,item['member']) as r:
-                        locks=stable_private_dir(config/'report-locks')
+                        lock_dir=stable_private_dir(config)/'report-locks'
+                        lock_dir.mkdir(mode=0o700,exist_ok=True)
+                        locks=stable_private_dir(lock_dir)
                         began_publish=True
                         verified=publish(r['plan'],account=r['owner']['account'],client_id=r['owner']['client_id'],
                            folder=r['folder'],staging=r['staging'],locks=locks,token=r['token'],

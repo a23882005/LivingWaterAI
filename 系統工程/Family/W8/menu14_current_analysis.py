@@ -1,6 +1,6 @@
 """Read-only analysis for Arthur's current Menu 14 report from approved W1 facts."""
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import importlib.util
@@ -27,6 +27,10 @@ TWSE_MARKET_VALUATION = {
     'pe_ratio': '61.93', 'pb_ratio': '13.21', 'dividend_yield_percent': '1.39',
     'source_reference': 'https://www.twse.com.tw/exchangeReport/BWIBBU_d?date=&response=html',
 }
+MEDIATEK_HISTORY_SOURCES = ['https://stockanalysis.com/quote/tpe/2454/history/',
+                           'https://www.investing.com/equities/mediatek-historical-data']
+SGOV_ISSUER_SOURCE = 'https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf'
+VT_PRICE_SOURCES = ['https://stockanalysis.com/etf/vt/history/', 'https://finance.yahoo.com/quote/VT/history/?p=VT']
 W8 = Path(__file__).resolve().parent
 W5 = W8.parent / 'W5'
 
@@ -268,6 +272,76 @@ def _owner_planning_reference(approval, source, valuations, subtotal, weights, e
     }
 
 
+def _observation_day(value):
+    if isinstance(value, str):
+        try:
+            day = date.fromisoformat(value)
+        except ValueError:
+            return None
+        if day.isoformat() == value:
+            return day
+    return None
+
+
+def _public_decimal(value):
+    if isinstance(value, str) and re.fullmatch(r'[0-9]+(?:\.[0-9]+)?', value):
+        return Decimal(value)
+    return None
+
+
+def _us_close_day(value, evaluated):
+    day = _observation_day(value)
+    if day and datetime.combine(day, time(16), ZoneInfo('America/New_York')) <= evaluated:
+        return day
+    return None
+
+
+def _mediatek_history_card(history, quote, valuations):
+    if (not isinstance(history, dict) or not quote or not any(row['ticker'] == '2454' for row in valuations)
+            or history.get('price_sources') != MEDIATEK_HISTORY_SOURCES):
+        return None
+    price_day = _moment(quote['observed_at']).astimezone(ZoneInfo('Asia/Taipei')).date()
+    raw_closes = history.get('close_twd')
+    if price_day != _observation_day(history.get('price_date')) or not isinstance(raw_closes, list) or len(raw_closes) != 20:
+        return None
+    closes = [_public_decimal(value) for value in raw_closes]
+    if any(value is None or value <= 0 for value in closes) or closes[-1] != _number(quote['price']):
+        return None
+    mean = sum(closes) / len(closes)
+    deviation = (closes[-1] / mean - 1) * 100
+    return _card('2454 近 20 個交易日收盤觀測',
+                 f'{price_day} 收盤新臺幣 {_money(closes[-1])} 元。近 20 個交易日未還原收盤均價 '
+                 f'{_money(mean)} 元，收盤相對均價 {deviation:+.2f}%。', '；'.join(MEDIATEK_HISTORY_SOURCES))
+
+
+def _sgov_issuer_card(observation, evaluated):
+    if not isinstance(observation, dict) or observation.get('source_reference') != SGOV_ISSUER_SOURCE:
+        return None
+    price_day = _us_close_day(observation.get('price_date'), evaluated)
+    yield_day = _observation_day(observation.get('sec_yield_date'))
+    close = _public_decimal(observation.get('close_usd'))
+    nav = _public_decimal(observation.get('nav_usd'))
+    sec_yield = _public_decimal(observation.get('sec_yield_percent'))
+    if (not price_day or not yield_day or yield_day > price_day or close is None or close <= 0
+            or nav is None or nav <= 0 or sec_yield is None or sec_yield > 100):
+        return None
+    return _card('SGOV 發行商行情與收益率',
+                 f'{price_day} 美股收盤 {_money(close)} 美元，每股淨值 {_money(nav)} 美元。'
+                 f'{yield_day} 的 30 日 SEC 收益率為 {sec_yield:.2f}%，反映近期收益的年化口徑。',
+                 SGOV_ISSUER_SOURCE, state='OBSERVED')
+
+
+def _vt_close_card(observation, evaluated):
+    if not isinstance(observation, dict) or observation.get('price_sources') != VT_PRICE_SOURCES:
+        return None
+    price_day = _us_close_day(observation.get('price_date'), evaluated)
+    close = _public_decimal(observation.get('close_usd'))
+    if not price_day or close is None or close <= 0:
+        return None
+    return _card('VT 目標標的行情', f'{price_day} 美股收盤 {_money(close)} 美元。',
+                 '；'.join(VT_PRICE_SOURCES), state='OBSERVED')
+
+
 def build_arthur_current_report_inputs(snapshot, observations, *, expected_client_id):
     """Compute current, non-executable analysis without manufacturing a W2 record.
 
@@ -363,6 +437,19 @@ def build_arthur_current_report_inputs(snapshot, observations, *, expected_clien
     bond = [_card(f'{ticker} 已核准債券目標', f'目標比例 {_percent(weight)}。現行帳本與目標配置分開列示。',
                   f'{target_reference}；{supported_classes[ticker]["source_reference"]}')
             for ticker, weight in bond_targets.items()]
+    detail = observations.get('arthur_market_detail')
+    if isinstance(detail, dict):
+        mediatek = _mediatek_history_card(detail.get('mediatek_closes'), twse_quote, valuations)
+        if mediatek:
+            holdings_cards.append(mediatek)
+        if 'SGOV' in bond_targets:
+            sgov = _sgov_issuer_card(detail.get('sgov'), evaluated)
+            if sgov:
+                bond.append(sgov)
+        if 'VT' in weights:
+            vt = _vt_close_card(detail.get('vt'), evaluated)
+            if vt:
+                holdings_cards.append(vt)
     if not bond:
         bond.append(_unavailable('債券分類', '缺可核對的債券分類，保留已核准目標比例。', target_reference))
     cash = [_card('帳列申報現金', f"{row['currency']} {_money(_number(row['reported_cash_minor']) / 100)}，"

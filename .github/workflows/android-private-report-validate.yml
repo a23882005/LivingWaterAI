@@ -40,11 +40,12 @@ jobs:
             import hashlib,json,tempfile
             from pathlib import Path
             from types import SimpleNamespace
-            from drive_live02 import checked_ledger,private
+            from drive_live02 import DRIVE, checked_ledger, fetch, private
             from existing_oauth import token_for_formal02
             from family_menu02 import HOUSEHOLD_NAMES
             from release_routes import generation,menu14_from_pm
             from report13 import FILE
+            from stage_pm_releases import approved_drive_file
             
             def owner_and_folder(config,member):
                 if member not in HOUSEHOLD_NAMES.values():raise PermissionError('INVALID_REPORT_OWNER')
@@ -82,9 +83,29 @@ jobs:
                         'evaluation_at':datetime.now(timezone.utc).isoformat(),'trade_authorization':'NONE',
                         'quotes':[],'classifications':{},'fx_to_twd':{}}
             
+            # Current Joseph Sources identifies the two independently verified private
+            # documents. Match owner-authorized filename plus approved bytes; no browser IDs.
+            JO_DOCUMENTS=(
+                ('Joseph專案_歷史核准權重原件.md','63f9e24470d43811fa4fa2bc34d1121544c0f176eef609e71117d300774d105c','document'),
+                ('Joseph_03_核准配置角色對照_v2.1.json','065e9ae8421d2512535260df575d1bdb8d358bd9945797ab0b20867307803b7a','mapping'),
+            )
+            def joseph_target(scratch, token):
+                args={}
+                for name,digest,key in JO_DOCUMENTS:
+                    item=approved_drive_file(name,digest,token)
+                    data=fetch(DRIVE+item['id']+'?alt=media&supportsAllDrives=true',token=token,limit=256*1024)
+                    if hashlib.sha256(data).hexdigest()!=digest or len(data)!=int(item['size']):
+                        raise PermissionError('JOSEPH_APPROVED_SOURCE_CHANGED')
+                    p=scratch/name
+                    p.write_bytes(data)
+                    args[key+'_path']=p
+                    if key=='mapping':args['mapping_sha256']=digest
+                return args
+            
             @contextmanager
             def prepare14(config,member,*,grant=token_for_formal02,download=checked_ledger,
-                          renderer=menu14_from_pm,release=generation,observations=observations_for):
+                          renderer=menu14_from_pm,release=generation,observations=observations_for,
+                          approved_joseph_target=joseph_target):
                 owner,folder=owner_and_folder(config,member)
                 token=grant(config.parent.parent/'.family-b07-service',owner)
                 blob,meta=download(owner,token=token)
@@ -106,10 +127,12 @@ jobs:
                     stage.mkdir(mode=0o700)
                     route='trusted_arthur_current_observations' if owner['account']=='AR' else 'trusted_member_current_observations'
                     options={'family_login':SelectedReport(owner,blob,digest),
-                             'project_name':member,'family_alias':member,'login_account':owner['account'],
+                             'project_name':member,'family_alias':'mou' if member=='MOU' else member,'login_account':owner['account'],
                              'client_id':owner['client_id'],'downloaded_db_path':db,
                              'official_drive_file_id':owner['official_drive_file_id'],'verified_drive_sha256':digest,
                              'official_report_folder_id':folder,'report_staging_dir':stage,route:observation}
+                    if owner['account']=='JO':
+                        options['family12_approved_target_source']=approved_joseph_target(scratch,token)
                     pinned=release(config)
                     r=renderer(pinned,owner['account'],trusted_options=options,payload={})
                     reply=r['work_reply']

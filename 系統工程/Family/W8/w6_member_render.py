@@ -33,11 +33,15 @@ def _safe(text):
 
 def _format_money(value):
     from decimal import Decimal
+    if value in (None, ""):
+        return "未計算"
     return f"{Decimal(str(value)):,.2f}"
 
 
 def _format_pct(value):
     from decimal import Decimal
+    if value in (None, ""):
+        return "未計算"
     return f"{Decimal(str(value))*100:.2f}%"
 
 
@@ -77,7 +81,7 @@ def _pie(rows):
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 530 540">'+''.join(chunks)+'</svg>'
 
 
-def _radar_panels(radar):
+def _radar_panels(radar, *, paginate=False):
     """Existing W6 ordinal 1-6 scores, never impute missing C output."""
     if (not isinstance(radar,dict) or not radar.get("source_reference")
             or radar.get("data_provenance")!="SOURCE_BACKED"):
@@ -105,7 +109,9 @@ def _radar_panels(radar):
             pieces.append(f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="middle" font-size="14">{axis}</text>')
         result.append('<article><h3>'+_safe(label)+'</h3><svg viewBox="0 0 450 380">'+''.join(pieces)+'</svg>'+
                       '<small>六級評等，非報酬預測；來源：'+_safe(radar["source_reference"])+"</small></article>")
-    return '<div class="grid radar">'+''.join(result)+'</div>'
+    def grid(cards):
+        return '<div class="grid radar">'+''.join(cards)+'</div>'
+    return [grid(result[:2]), grid(result[2:])] if paginate else grid(result)
 
 
 def _section_items(items):
@@ -133,24 +139,39 @@ def _verified_sections(current):
 def _build_blocks(data):
     sections=_verified_sections(data)
     actual=data["actual"];target=data["target"];drift=data["drift"]
+    partial=data.get("report_content_state")=="CURRENT_ANALYSIS_PARTIAL"
     if len(CHAPTERS)!=14 or len(actual)>100 or len(target)>100:
         raise ValueError("W6_UNSUPPORTED_REPORT_SIZE")
     parts={i:[] for i in range(1,15)}
     parts[1]=['<div id="toc"></div>']
-    parts[2]=[_card("投資池目前已確認市值（新台幣）", "NT$"+_format_money(data["current_total_twd"])),
+    value=_format_money(data["current_total_twd"])
+    parts[2]=[_card("已估值帳本證券小計（新台幣）" if partial else "投資池目前已確認市值（新台幣）",
+                    "NT$"+value if data["current_total_twd"] else value),
               _card("長期目標配置", "依本人正式確認的 Final Target v"+_safe(data.get("target_version","待核對"))),
-              _card("本次投資分析", "同輪 W5／V70／V82／債券V75／Mentor 結果；僅供投資教育，交易由本人決定。"),
-              _card("行情資料日期",data["market_as_of"]),
+              _card("本次投資分析", "已完成本戶可核資料的計算，整戶投資池及未具備來源的欄位保留未計算。"
+                    if partial else "同輪 W5／V70／V82／債券V75／Mentor 結果；僅供投資教育，交易由本人決定。"),
+              _card("行情資料日期", "未取得同輪可核行情" if data.get("market_as_of_kind")=="NO_VERIFIED_QUOTE"
+                    else data["market_as_of"]),
               _card("本人正式來源", "客戶別"+data["member_alias"]+"；DB摘要已綁定，完整來源存本輪檔案紀錄。")]
-    parts[3]=['<div class="piegrid"><div>'+_pie(actual)+'</div><div>'+_table(
+    charted=[row for row in actual if row["權重"] != ""]
+    parts[3]=['<div class="piegrid"><div>'+_pie(charted)+'</div><div>'+_table(
         ["編號","代碼／標的","目前比例","新台幣市值"],[[i+1,row["代碼"],_format_pct(row["權重"]),_format_money(row["市值TWD"])] for i,row in enumerate(actual)])+'</div></div>']
     parts[4]=['<div class="bars">'+''.join(
         '<div class="barrow"><span>'+_safe(row["代碼"])+
         '</span><div><i style="width:'+str(min(100.,float(row["權重"])*100))+
-        '%"></i></div><b>'+_format_pct(row["權重"])+"</b></div>" for row in actual)+'</div>']
+        '%"></i></div><b>'+_format_pct(row["權重"])+"</b></div>" for row in charted)+'</div>']
+    if partial and not charted:
+        parts[3]=parts[4]=[_card("帳本證券配置", "本輪無可用的市值權重。")]
     parts[5]=['<div class="piegrid"><div>'+_pie(target)+'</div><div>'+_table(
         ["編號","代碼／標的","目標比例","目標金額（新台幣）"],[[i+1,row["代碼"],_format_pct(row["權重"]),_format_money(row["市值TWD"])] for i,row in enumerate(target)])+'</div></div>']
-    for i in range(0,len(drift),9):
+    if partial:
+        parts[6].append(_card("配置比較範圍", "已估值帳本證券比例和本人核准目標比例並列。"
+                              "百分點僅為該已估值證券範圍的參考差，完整投資池金額差保留未計算。"))
+        parts[6].extend(_table(["標的","已估值證券比例","正式目標比例","參考差（百分點）"],
+                    [[row["標的"],_format_pct(row["實際權重"]),_format_pct(row["目標權重"]),
+                      _format_money(row["差異百分點"])] for row in drift[i:i+9]])
+                    for i in range(0,len(drift),9))
+    for i in range(0,0 if partial else len(drift),9):
         dual=[]
         for row in drift[i:i+9]:
             cp=_format_pct(row["實際權重"]);tp=_format_pct(row["目標權重"])
@@ -161,10 +182,13 @@ def _build_blocks(data):
                 '%"></i><small>目標 '+tp+'</small><i style="height:11px;background:#D99042;width:'+str(target_width)+
                 '%"></i></div><b>NT$'+_format_money(row["差異TWD"])+"</b></div>")
         parts[6].append('<div class="bars">'+''.join(dual)+'</div>')
-    parts[6].append('<div class="note">藍＝目前、金＝目標；差額＝目前－目標。逐檔呈現，無「其他」合併。</div>')
+    if not partial:
+        parts[6].append('<div class="note">藍＝目前、金＝目標；差額＝目前－目標。逐檔呈現，無「其他」合併。</div>')
     for number,name in CONTENTS.items():
         parts[number]=_section_items(sections[name])
-    parts[9].insert(0,_radar_panels(data.get("approved_radar")))
+    if data.get("approved_radar") is not None or not partial:
+        panels=_radar_panels(data.get("approved_radar"),paginate=partial)
+        parts[9][:0]=panels if partial else [panels]
     return [{"chapter":i,"title":CHAPTERS[i-1],"parts":parts[i]} for i in range(1,15)]
 
 
@@ -190,13 +214,17 @@ def _source_html(data,css,images,blocks):
     css=css.replace("font:21px Report,", "font:21px ")
     person=_safe(data["member_alias"])
     identity=_safe(data["run_id"])
+    partial=data.get("report_content_state")=="CURRENT_ANALYSIS_PARTIAL"
+    report_title="客戶資產配置分析報告（已計算項目）" if partial else "客戶資產配置訪談交付報告"
+    market_date=("未取得同輪可核行情" if data.get("market_as_of_kind")=="NO_VERIFIED_QUOTE"
+                 else data["market_as_of"])
     embedded=json.dumps(blocks,ensure_ascii=False).replace("<","\\u003c")
     cover=('<section class="page cover" id="cover"><div class="hero"></div><div class="body">'
-           '<div class="name">'+person+'</div><h1>客戶資產配置訪談交付報告</h1>'
+           '<div class="name">'+person+'</div><h1>'+report_title+'</h1>'
            '<p style="text-align:center">Portfolio Review & Allocation Report</p>'
            '<div class="note">一脈活水，流過歲月；讓資產在歲月裡生長。</div>'
            '<dl>報告版本　Family W6 v16　四戶動態資料版<br>分析時間　'+_safe(data["evaluation_at"])+
-           '<br>資料日期　'+_safe(data["market_as_of"])+
+           '<br>資料日期　'+_safe(market_date)+
            '<br>目的　　教育、風險與資產配置分析；由客戶自己決定是否交易</dl></div>'
            '<div class="foot"><span>活水AI理財教練・Confidential</span><span>交易授權 NONE</span></div></section>')
     return ('<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">'
@@ -271,9 +299,13 @@ def render_current_w6(data, w6_zip, *, executable=None):
             if result["physical_pages"]>45 or len(result["chapters"])!=14:
                 raise ValueError("W6_PAGE_MAP_INVALID")
             qa=page.evaluate("""() => ({broken:[...document.images].filter(x=>!x.complete||!x.naturalWidth).length,
-               overflow:[...document.querySelectorAll('.page')].filter(p=>[...p.querySelectorAll('.part')].some(x=>x.getBoundingClientRect().bottom>p.getBoundingClientRect().top+1400)).length})""")
+               overflow:[...document.querySelectorAll('.page')].flatMap(p=>[...p.querySelectorAll('.part')]
+                 .map((x,index)=>({chapter:p.dataset.chapter,index,
+                      bottom:Math.round(x.getBoundingClientRect().bottom-p.getBoundingClientRect().top)}))
+                 .filter(x=>x.bottom>1400))})""")
             if qa["broken"] or qa["overflow"]:
-                raise ValueError("W6_VISUAL_CONTENT_QA_FAILED")
+                raise ValueError(f"W6_VISUAL_CONTENT_QA_FAILED: {qa}")
+            (out/"report.html").write_text(page.content(),encoding="utf-8")
             page.pdf(path=str(out/"report.pdf"),print_background=True,prefer_css_page_size=True)
             pngs={}
             for i in range(result["physical_pages"]):

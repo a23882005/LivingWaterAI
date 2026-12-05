@@ -166,11 +166,6 @@ jobs:
           V703_AUDIT_PATH: build/macro24/24_macro_verification.json
           V703_FEED_PATH: build/macro24/V70_macro_latest.json
         run: python -m unittest discover -s tests -p "test_v703_audit_integrity.py" -v
-      - name: Write diagnostic summary on failure
-        if: failure()
-        run: |
-          echo "Macro pipeline failed; download macro24-audit artifact or inspect preceding step logs." >> "$GITHUB_STEP_SUMMARY"
-          echo "No missing item may be represented as a verified market observation." >> "$GITHUB_STEP_SUMMARY"
       - name: Publish audit artifact (even when data incomplete)
         if: always()
         uses: actions/upload-artifact@v4
@@ -194,9 +189,24 @@ jobs:
             echo "Macro audit unchanged" >> "$GITHUB_STEP_SUMMARY"
           else
             git commit -m "data(macro): dated 24-item audit and V70.3 feed"
-            git pull --rebase origin main
-            git push
+            for attempt in 1 2 3; do
+              # Rebase preserves concurrent writes. Stop if the audited files conflict.
+              git pull --rebase origin main
+              if git push origin HEAD:main; then
+                break
+              fi
+              if [[ "$attempt" -eq 3 ]]; then
+                echo "::error::Could not publish the macro audit after three push attempts" >&2
+                exit 1
+              fi
+              sleep "$((attempt * 2))"
+            done
           fi
           echo "Legacy research audit only. Current website source: 系統工程/總經V70/V70-3-27.html; canonical publishing is owned by v703-site-deploy-1100.yml." >> "$GITHUB_STEP_SUMMARY"
+      - name: Write diagnostic summary on failure
+        if: failure()
+        run: |
+          echo "Macro pipeline failed; download macro24-audit artifact or inspect preceding step logs." >> "$GITHUB_STEP_SUMMARY"
+          echo "No missing item may be represented as a verified market observation." >> "$GITHUB_STEP_SUMMARY"
 
 # Manual 16-item GitHub Runner diagnostic trigger: 2026-10-14

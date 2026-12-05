@@ -144,7 +144,7 @@ jobs:
                     self.files=SimpleNamespace(ledger_id=owner['official_drive_file_id'])
                 def require_login(self):return self.user_id
             
-            def run03(config,runtime,member,*,proof_answer=False):
+            def run03(config,runtime,member,*,proof_answer=False,ui=False):
                 owner=identity(config,member)
                 alias='mou' if member=='MOU' else member
                 tok=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
@@ -187,6 +187,11 @@ jobs:
                     first=select({})
                     if first.get('status')!='FAMILY03_QUESTION' or not first.get('選項'):
                         raise ValueError('ORIGINAL_03_HOME_UNAVAILABLE')
+                    if ui:
+                        out={k:first[k] for k in ('status','key','question_id','revision','問題','選項') if k in first}
+                        if not isinstance(out.get('選項'),list) or not all(isinstance(x,str) for x in out['選項']):
+                            raise ValueError('ORIGINAL_03_CHOICES_INVALID')
+                        return out
                     if not proof_answer:return 'HOME_VERIFIED'
                     answer={k:first[k] for k in ('key','question_id','revision')}
                     answer['reply']=first['選項'][0]
@@ -224,10 +229,20 @@ jobs:
             "$report_python" -c 'import sys; print("FORMAL_03_PYTHON_READY", ".".join(map(str,sys.version_info[:3])))'
             export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$temp:$dest:$pkgs" LW_STAGE="$dest" LW_TEMP="$temp"
             export CODEX_PRIMARY_RUNTIME_PYTHON="$report_python"
-            if ! command -v node >/dev/null 2>&1; then
-              NODE_DIR="$(find "$HOME" -path '*/bin/node' -type f -print -quit 2>/dev/null || :)"
-              if [ -n "$NODE_DIR" ]; then export CODEX_PRIMARY_RUNTIME_NODE="$NODE_DIR"; fi
-            fi
+            cat > "$temp/approved-03-writer" <<'LW03_FALLBACK'
+            #!/bin/sh
+            set -eu
+            test "$#" -eq 2
+            book="$1"
+            request="$2"
+            test "${book##*/}" = family03_book.mjs
+            saver="${book%/*}/family03_save.py"
+            test "$(sha256sum "$book" | cut -d' ' -f1)" = 5df16cebef3653bccd345b3b93b83ed3f6cdf3bc77d300a42a51b6dfec515bca
+            test "$(sha256sum "$saver" | cut -d' ' -f1)" = 2afc4d0053626489c022ad98f2176bcb2ca8956d788c813e6882e891f9047d99
+            exec "$CODEX_PRIMARY_RUNTIME_PYTHON" "$saver" "$request"
+            LW03_FALLBACK
+            chmod 700 "$temp/approved-03-writer"
+            export CODEX_PRIMARY_RUNTIME_NODE="$temp/approved-03-writer"
             "$report_python" - <<'LW03_STAGE'
             import os
             from pathlib import Path
@@ -252,6 +267,11 @@ jobs:
                     print('FORMAL_03_REAL_PROGRESS_LOCAL_ANSWER',member,'FAILED',type(e).__name__,v if v.isupper() and v.replace('_','').isalnum() and len(v)<80 else '',flush=True)
             if any(not result.startswith('HOME') for _,result in results):raise SystemExit(1)
             LW03_STAGE
-            test ! -e "$dest/menu03-r161" && mv "$temp/runtime" "$dest/menu03-r161"
+            if [ -e "$dest/menu03-r161" ]; then
+              test ! -L "$dest/menu03-r161"
+              test "$(cat "$dest/menu03-r161/R161.sha256")" = fd39da5dd0c4cc8f33a0fd5c15e0ab828d7565ed3c88808f5e75ead56792968b
+            else
+              mv "$temp/runtime" "$dest/menu03-r161"
+            fi
             test ! -L "$dest/menu03_runtime.py" && mv "$temp/menu03_runtime.py" "$dest/menu03_runtime.py"
             echo FORMAL_03_PRIVATE_HOME_STAGED_NO_DRIVE_WRITES

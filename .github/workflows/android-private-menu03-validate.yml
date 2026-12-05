@@ -1,0 +1,234 @@
+name: Stage authenticated Android Menu 03
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-private-menu03-validate.yml]
+permissions:
+  contents: read
+jobs:
+  home:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check original 03 with four actual progress workbooks without updating them
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest" && test ! -e "$dest/enabled"
+            umask 077
+            temp="$(mktemp -d "$private/menu03-check.XXXXXXXX")"
+            trap 'rm -rf -- "$temp"' EXIT
+            cat > "$temp/menu03_runtime.py" <<'LW03_FILE'
+            """Owner-scoped adapter for the original R16.1 Menu 03; QA never uploads."""
+            import hashlib,json,re,tempfile,stat
+            from pathlib import Path,PurePosixPath
+            from types import SimpleNamespace
+            from urllib.parse import urlencode
+            from zipfile import ZipFile
+            from drive_live02 import DRIVE,FIELDS,checked_ledger,fetch,private
+            from existing_oauth import token_for_formal02
+            from family_menu02 import HOUSEHOLD_NAMES
+            from release_routes import load
+            from stage_pm_releases import approved_drive_file
+            
+            RELEASE=('Family_R55_Core_Menu03_13_R16.1.zip','fd39da5dd0c4cc8f33a0fd5c15e0ab828d7565ed3c88808f5e75ead56792968b')
+            PROGRESS={
+             'Arthur':'c221d8a3b6f204fd948dff99050638d70c051e4cbc34843d1a95cd9873d865d8',
+             'Joseph':'5fe5c9c799feaa35f3709472de0d49002fa676da8824df199a23c1dffce8b13b',
+             'MOU':'7fcde1209d27d5d0bf75226e1022bf780e152af5ba0ad567a5ed8c774d9a7f79',
+             'Lilian':'1c199c7bd19b179d6b7996ed9f0872be41a3b2c50d7a81dd7d8516a56c4e9dc0'}
+            COMMON={
+             '家人版03_股票配置候選池_主軸衛星繁星_20261122.xlsx':'9d540b9aca65de1dc51f2d10162d7b679c43719c8ccc02196980db30606b760f',
+             '標的績效基準資料.xlsx':'9015e25293228b6601bd4d8ce17a7f987f38ff42f4959c818920f1e8816d4703',
+             '家人03_行情.zip':'44e6a1a68025e47bd608980bd77f183fc89ace26c9603b74512adef18e16e0e6'}
+            DIGEST=re.compile(r'[a-f0-9]{64}\Z')
+            IDENT=re.compile(r'[A-Za-z0-9_-]{15,140}\Z')
+            MAX=10*1024*1024
+            META='id,name,size,version,modifiedTime,sha256Checksum,trashed,shared,capabilities(canDownload)'
+            def sha(raw): return hashlib.sha256(raw).hexdigest()
+            
+            def identity(config,member):
+                if member not in PROGRESS:raise PermissionError('INVALID_MEMBER')
+                c=json.loads(private(config/(member+'-02.json')).read_text())
+                if c['member']!=member or HOUSEHOLD_NAMES.get(c['account'])!=member:
+                    raise PermissionError('INCORRECT_MEMBER_BINDING')
+                return c
+            
+            def locate(name,id_hash,token,request=fetch):
+                q={'q':f"name = '{name}' and trashed = false",'fields':f'nextPageToken,files({META})','pageSize':100}
+                matches=[]
+                for _ in range(4):
+                    data=json.loads(request(DRIVE.rstrip('/')+'?'+urlencode(q),token=token,limit=256*1024))
+                    matches.extend(row for row in data['files'] if row.get('name')==name and row.get('shared') is False
+                        and row.get('trashed') is False and IDENT.fullmatch(row.get('id',''))
+                        and sha(row['id'].encode())==id_hash)
+                    next_token=data.get('nextPageToken')
+                    if not next_token:break
+                    q['pageToken']=next_token
+                else:raise ValueError('FORMAL03_CATALOG_INCOMPLETE')
+                if len(matches)!=1:raise ValueError('FORMAL03_PINNED_SOURCE_NOT_FOUND')
+                return matches[0]['id']
+            
+            def read_drive(ident,name,token,request=fetch):
+                if not IDENT.fullmatch(ident):raise ValueError('FORMAL03_BAD_SOURCE')
+                url=DRIVE+ident+'?'+urlencode({'fields':META,'supportsAllDrives':'true'})
+                old=json.loads(request(url,token=token))
+                if (old.get('name')!=name or old.get('id')!=ident or old.get('shared') is not False
+                   or old.get('trashed') is not False or old.get('capabilities',{}).get('canDownload') is not True
+                   or not DIGEST.fullmatch(old.get('sha256Checksum','')) or not 0<int(old.get('size',0))<=MAX):
+                    raise PermissionError('FORMAL03_SOURCE_NOT_VERIFIABLE')
+                blob=request(DRIVE+ident+'?alt=media&supportsAllDrives=true',token=token,limit=MAX)
+                if len(blob)!=int(old['size']) or sha(blob)!=old['sha256Checksum'] or old!=json.loads(request(url,token=token)):
+                    raise ValueError('FORMAL03_SOURCE_CHANGED_DURING_READ')
+                return blob
+            
+            def provision(config,dest):
+                owner=identity(config,'Arthur')
+                tok=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                name,checksum=RELEASE
+                item=approved_drive_file(name,checksum,tok)
+                z=read_drive(item['id'],name,tok)
+                if sha(z)!=checksum:raise ValueError('R161_PACK_HASH_INVALID')
+                import io
+                entries=0
+                with ZipFile(io.BytesIO(z)) as f:
+                    names=set()
+                    total=0
+                    for info in f.infolist():
+                        if info.is_dir() or not info.filename.startswith('runtime/target/'):continue
+                        path=PurePosixPath(info.filename)
+                        total+=info.file_size
+                        if path in names or '..' in path.parts or '\\' in info.filename or stat.S_ISLNK(info.external_attr>>16) or total>55*1024*1024:
+                            raise ValueError('R161_PACK_INVALID')
+                        names.add(path)
+                        out=dest.joinpath(*path.parts[2:])
+                        out.parent.mkdir(parents=True,exist_ok=True)
+                        out.write_bytes(f.read(info))
+                        entries+=1
+                if not entries:raise ValueError('R161_PACKAGE_EMPTY')
+                (dest/'R161.sha256').write_text(checksum)
+            
+            class Work:
+                number=3
+                def __init__(self,owner):
+                    self.user_id=owner['account']
+                    self.client_id=owner['client_id']
+                    self.files=SimpleNamespace(ledger_id=owner['official_drive_file_id'])
+                def require_login(self):return self.user_id
+            
+            def run03(config,runtime,member,*,proof_answer=False):
+                owner=identity(config,member)
+                alias='mou' if member=='MOU' else member
+                tok=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                if (runtime/'R161.sha256').read_text()!=RELEASE[1]:raise PermissionError('R161_RELEASE_INVALID')
+                module=load(runtime/'系統工程/Family/W8/on_demand_project.py','private_formal_03')
+                sheet=alias+'_03_股票配置選擇進度.xlsx'
+                progress=locate(sheet,PROGRESS[member],tok)
+                source_id=owner['official_drive_file_id']
+                def get_meta():
+                    result=json.loads(fetch(DRIVE+source_id+'?'+urlencode({'fields':FIELDS,'supportsAllDrives':'true'}),token=tok))
+                    if result.get('id')!=source_id or result.get('trashed') is not False or not DIGEST.fullmatch(result.get('sha256Checksum','')):
+                        raise PermissionError('FORMAL03_LEDGER_META_INVALID')
+                    return result
+                meta=get_meta()
+                with tempfile.TemporaryDirectory(prefix='lw03-',dir=config) as d:
+                    work=Path(d)
+                    ledger=work/'本人帳本.sqlite'
+                    (work/sheet).write_bytes(read_drive(progress,sheet,tok))
+                    args={'family_login':Work(owner),'project_name':member,'login_account':owner['account'],
+                          'client_id':owner['client_id'],'family_alias':alias,'downloaded_db_path':ledger,
+                          'official_drive_file_id':source_id,'verified_drive_sha256':meta['sha256Checksum'],
+                          'family03_market_archive_id':'FORMAL_MARKET_ARCHIVE'}
+                    def select(body):
+                        for _ in range(5):
+                            response=module.build_project_menu(**args).select(3,payload=body)
+                            result=response.get('result',{})
+                            if not isinstance(result,dict):raise ValueError('FORMAL03_RESULT_MISSING')
+                            if result.get('status')!='FAMILY03_SOURCE_REQUIRED':return result
+                            name=result.get('檔名')
+                            if name in COMMON:
+                                if (work/name).exists():return result
+                                ident=locate(name,COMMON[name],tok)
+                                (work/name).write_bytes(read_drive(ident,name,tok))
+                            elif name==ledger.name and not ledger.exists():
+                                blob,actual=checked_ledger(owner,token=tok)
+                                if actual!=meta:raise ValueError('FORMAL03_LEDGER_CHANGED')
+                                ledger.write_bytes(blob)
+                            else:return result
+                        raise ValueError('FORMAL03_TOO_MANY_INPUT_STAGES')
+                    first=select({})
+                    if first.get('status')!='FAMILY03_QUESTION' or not first.get('選項'):
+                        raise ValueError('ORIGINAL_03_HOME_UNAVAILABLE')
+                    if not proof_answer:return 'HOME_VERIFIED'
+                    answer={k:first[k] for k in ('key','question_id','revision')}
+                    answer['reply']=first['選項'][0]
+                    candidate=select(answer)
+                    if (candidate.get('status')!='FAMILY03_PROGRESS_WRITEBACK_REQUIRED' or candidate.get('本人')!=alias
+                            or candidate.get('原檔摘要')!=first['revision']):
+                        raise ValueError('ORIGINAL_03_CANDIDATE_NOT_READY')
+                    path=Path(candidate['候選檔'])
+                    if path.resolve().parent!=work.resolve() or sha(path.read_bytes())!=candidate.get('新檔摘要'):
+                        raise ValueError('ORIGINAL_03_CANDIDATE_HASH_CHANGED')
+                    (work/sheet).write_bytes(path.read_bytes())
+                    resumed=select({})
+                    if not resumed.get('status','').startswith('FAMILY03_') or resumed.get('revision')==first['revision']:
+                        raise ValueError('ORIGINAL_03_NEW_PROGRESS_NOT_VERIFIED')
+                    # Prove no cloud change: current bytes are still precisely the original revision.
+                    if sha(read_drive(progress,sheet,tok))!=first['revision']:
+                        raise ValueError('ORIGINAL_03_CHANGED_OUTSIDE_TEST')
+                    return 'HOME_CANDIDATE_RESUME_VERIFIED_NO_DRIVE_WRITE'
+            LW03_FILE
+            report_python=''
+            for cache in "$private"/report-deps.*; do
+              test -d "$cache/pkg/openpyxl" || continue
+              maybe="$(find "$cache/python" -name python3.11 -type f -print -quit 2>/dev/null || :)"
+              if [ -n "$maybe" ] && [ -x "$maybe" ]; then report_python="$maybe"; pkgs="$cache/pkg"; break; fi
+            done
+            test -n "$report_python"
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$temp:$dest:$pkgs" LW_STAGE="$dest" LW_TEMP="$temp"
+            export CODEX_PRIMARY_RUNTIME_PYTHON="$report_python"
+            if ! command -v node >/dev/null 2>&1; then
+              NODE_DIR="$(find "$HOME" -path '*/bin/node' -type f -print -quit 2>/dev/null || :)"
+              if [ -n "$NODE_DIR" ]; then export CODEX_PRIMARY_RUNTIME_NODE="$NODE_DIR"; fi
+            fi
+            "$report_python" - <<'LW03_STAGE'
+            import os
+            from pathlib import Path
+            from menu03_runtime import provision,run03
+            from concurrent.futures import ThreadPoolExecutor
+            config=Path(os.environ['LW_STAGE'])
+            runtime=Path(os.environ['LW_TEMP'])/'runtime'
+            runtime.mkdir(mode=0o700)
+            provision(config,runtime)
+            def run(member):
+                try:return member,run03(config,runtime,member)
+                except Exception as e:
+                    v=str(e)
+                    return member,'FAILED '+type(e).__name__+' '+(v if v.isupper() and v.replace('_','').isalnum() and len(v)<80 else '')
+            with ThreadPoolExecutor(max_workers=4) as pool: results=list(pool.map(run,('Arthur','Joseph','MOU','Lilian')))
+            for member,result in results:print('FORMAL_03_LIVE_PROGRESS',member,result,flush=True)
+            for member,result in results:
+                if result!='HOME_VERIFIED':continue
+                try: print('FORMAL_03_REAL_PROGRESS_LOCAL_ANSWER',member,run03(config,runtime,member,proof_answer=True),flush=True)
+                except Exception as e:
+                    v=str(e)
+                    print('FORMAL_03_REAL_PROGRESS_LOCAL_ANSWER',member,'FAILED',type(e).__name__,v if v.isupper() and v.replace('_','').isalnum() and len(v)<80 else '',flush=True)
+            if any(not result.startswith('HOME') for _,result in results):raise SystemExit(1)
+            LW03_STAGE
+            test ! -e "$dest/menu03-r161" && mv "$temp/runtime" "$dest/menu03-r161"
+            test ! -L "$dest/menu03_runtime.py" && mv "$temp/menu03_runtime.py" "$dest/menu03_runtime.py"
+            echo FORMAL_03_PRIVATE_HOME_STAGED_NO_DRIVE_WRITES

@@ -1,0 +1,333 @@
+name: Stage private Android R18 closeout
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-private-closeout04.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify and stage only the owner-visible R18 closeout
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            cat > "$tmp/server.py" <<'R18_0'
+            """Same-origin family portal backend. The app never supplies a household or file ID here."""
+            import hashlib, json, os, re, sqlite3, stat, sys, time
+            from contextlib import closing
+            from pathlib import Path
+            from dispatch02 import dispatch as official02
+            from family_conversation_lease import V70_URL
+            from drive_live02 import live as drive02, private as private_file
+            from existing_oauth import token_for_formal02
+            from public_menu import run_public
+            from holding_route import holding_news
+            
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            DIR=Path(__file__).resolve().parent
+            TOKEN_RE=re.compile(r'[a-f0-9]{64}\Z')
+            IDS={f'{n:02d}' for n in range(1,16)}
+            
+            def lookup(cookie, *, db, now):
+                # This DB is created only by the separate, verified device enrollment flow.
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return None
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return None
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)) as cx:
+                        row=cx.execute('SELECT member,thread_id FROM enrolled_sessions WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(digest,now)).fetchone()
+                except sqlite3.Error:
+                    return None
+                if row and row[0] in MEMBERS:
+                    return dict(member=row[0],thread=row[1])
+                return None
+            
+            def revoke(cookie, *, db, now):
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return False
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return False
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=rw',uri=True,timeout=2)) as cx:
+                        with cx:
+                            updated=cx.execute('UPDATE enrolled_sessions SET revoked_at=? WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(now,digest,now))
+                            return updated.rowcount==1
+                except sqlite3.Error:
+                    return False
+            
+            def read_report13(config, member, payload):
+                from report13 import run13
+                from release_routes import generation,menu13_from_pm
+                owner=json.loads(private_file(config/(member+'-02.json')).read_text())
+                folder=json.loads(private_file(config/(member+'-13.json')).read_text())
+                if owner.get('member')!=member or folder.get('member')!=member or folder.get('account')!=owner.get('account'):
+                    raise PermissionError('REPORT_OWNER_MISMATCH')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                entry,version=menu13_from_pm(generation(config),owner['account'])
+                r=run13(owner['account'],owner['client_id'],folder['folder_id'],token,payload,entry=entry)
+                out={k:r[k] for k in ('status','choices','catalog_sha256','created_at','data_as_of','report_scope','content_state') if k in r}
+                out['pm_release']=version
+                if r.get('status')=='REPORT_LOOKUP_REMOTE_VERIFIED':
+                    # Existing private Drive permission remains in force; never return a public copy.
+                    out['files']=[{'name':x['name'],'url':'https://drive.google.com/file/d/'+x['id']+'/view'} for x in r['files']]
+                return out
+            
+            def response(req, cookie, *, config=DIR, clock=time.time, reader=None, report_reader=None, holding_reader=None, target_reader=None, review_reader=None, closeout_reader=None):
+                if not isinstance(req,dict) or set(req) not in ({'menu'},{'menu','criteria'}):
+                    return 400,{'error':'INVALID_REQUEST'}
+                menu=req['menu']
+                if not isinstance(menu,str) or menu not in IDS or ('criteria' in req and (menu not in {'05','09','13','14'} or not isinstance(req['criteria'],dict))):
+                    return 400,{'error':'INVALID_MENU'}
+                if not (config/'enabled').is_file():
+                    return 503,{'error':'FORMAL_RUNTIME_NOT_ENABLED'}
+                def use_existing_grant(binding, request):
+                    existing=config.parent.parent/'.family-b07-service'
+                    return drive02(binding,request,token_for=lambda _:token_for_formal02(existing,binding))
+                opts={'read_live':reader if reader is not None else use_existing_grant}
+                db=config/'sessions.sqlite'
+                now=int(clock())
+                if menu=='02':
+                    return official02(req,cookie,lookup_verified_device=lambda c:lookup(c,db=db,now=now),private_config_dir=config,**opts)
+                if menu in {'03','04','05','07','08','09','12','13','14','15'}:
+                    session=lookup(cookie,db=db,now=now)
+                    if not session:
+                        return 401,{'error':'DEVICE_BINDING_REQUIRED'}
+                    if menu=='03':
+                        try:
+                            if target_reader is None:
+                                from menu03_runtime import run03
+                                result=run03(config,config/'menu03-r161',session['member'],ui=True)
+                            else:
+                                result=target_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'TARGET_PROGRESS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='04':
+                        try:
+                            from close04 import load_closeout
+                            result=(closeout_reader or load_closeout)(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'R18_CLOSEOUT_NOT_VERIFIED'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='12':
+                        try:
+                            if review_reader is None:
+                                from review12 import review12
+                                result=review12(config,session['member'])
+                            else:
+                                result=review_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'FORMAL_REVIEW_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='09':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'ticker'}:
+                            return 400,{'error':'INVALID_HOLDING_NEWS_PAYLOAD'}
+                        try:
+                            result=(holding_reader or holding_news)(config,session['member'],payload)
+                        except ValueError as exc:
+                            if str(exc)=='TICKER_NOT_IN_CURRENT_HOLDINGS':
+                                return 400,{'error':'TICKER_NOT_IN_CURRENT_HOLDINGS'}
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        except (OSError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='14':
+                        from report_jobs import submit,status
+                        payload=req.get('criteria',{})
+                        if set(payload) not in ({'create'},{'job'}):
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        if not (config/'report-jobs-enabled').is_file():
+                            return 503,{'error':'REPORT_JOB_NOT_ENABLED'}
+                        try:
+                            result=(submit(config,session['member'],payload['create'],now) if 'create' in payload
+                                 else status(config,session['member'],payload['job'],now))
+                        except ValueError:
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        except (OSError,sqlite3.Error):
+                            return 503,{'error':'REPORT_JOB_UNAVAILABLE'}
+                        if result is None:
+                            return 400,{'error':'REPORT_JOB_NOT_FOUND'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='13':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'date','selection','catalog_sha256'}:
+                            return 400,{'error':'INVALID_REPORT_SELECTION'}
+                        try:
+                            result=(report_reader or read_report13)(config,session['member'],payload)
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'REPORT_NOT_VERIFIED'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu in {'05','08'}:
+                        try:
+                            result=run_public(menu,req.get('criteria',{}),session['member'])
+                        except ValueError:
+                            return 400,{'error':'PUBLIC_EVIDENCE_OR_CRITERIA_INVALID'}
+                        except OSError:
+                            return 503,{'error':'PUBLIC_SOURCE_UNREACHABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='07':
+                        return 200,{'member':session['member'],'menu':menu,'url':V70_URL}
+                    if not revoke(cookie,db=db,now=now):
+                        return 503,{'error':'FORMAL_LOGOUT_NOT_CONFIRMED'}
+                    return 200,{'menu':menu,'signed_out':True}
+                return 503,{'error':'FORMAL_MENU_NOT_CONNECTED'}
+            
+            def main():
+                try:
+                    env=json.loads(sys.stdin.buffer.read(2049))
+                    if not isinstance(env,dict) or set(env)!={'request','device'}: raise ValueError()
+                    code,body=response(env['request'],env['device'])
+                except (OSError, ValueError, TypeError):
+                    code,body=503,{'error':'FORMAL_RUNTIME_UNAVAILABLE'}
+                print(json.dumps({'status':code,'body':body},ensure_ascii=False))
+            if __name__=='__main__':
+                os.umask(0o077)
+                main()
+            R18_0
+            cat > "$tmp/close04.py" <<'R18_1'
+            """Pinned R18 closeout, with strict server-side household projection."""
+            import hashlib,json,os,re
+            from pathlib import Path
+            from drive_live02 import DRIVE,fetch,private
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            from release_routes import generation
+            from stage_pm_releases import approved_drive_file,PACKS
+            DOC=('家人版原04_R18首輪收件與四戶總驗表_20261205.md',
+                 'a42881a48d71e60d7664392fbdf1564d459d1122fc64454041c627ce1cd1eb5b')
+            KNOWN={'Arthur':'15','Joseph':'16','MOU':'17','Lilian':'14'}
+            DETAIL={
+             'Arthur':(), 'Lilian':(), 'Joseph':('03','04','06','01','02','05','16'), 'MOU':('12','17')
+            }
+            
+            def clean(text):
+                text=re.sub(r'\[[^\]]*\]\(https://[^)]*\)','',text)
+                text=text.replace('**','').replace('`','').strip(' ·')
+                if len(text)>620 or re.search(r'(?i)https?://',text) or not text:raise ValueError('CLOSEOUT_TEXT_INVALID')
+                return text
+            
+            def table(body):
+                for line in body.splitlines():
+                    if line.startswith('|') and line.endswith('|'):
+                        yield [value.strip() for value in line[1:-1].split('|')]
+            
+            def project(raw, member):
+                if member not in KNOWN:raise PermissionError('R18_INVALID_OWNER')
+                if hashlib.sha256(raw).hexdigest()!=DOC[1]:raise PermissionError('R18_SOURCE_DIGEST_INVALID')
+                body=raw.decode('utf-8')
+                recent=body.split('## 2026/12/06｜原 04 R18 全 18 道交付定稿\n',1)[1].split('## 2026/12/06｜原 04 R18 六道結案定稿\n',1)
+                top,remainder=recent
+                summary=top.split('### GitHub、Actions 與中 PM 管理紀錄',1)[0]
+                if '18／18 道完成交付' not in summary or '8／18' not in summary:
+                    raise ValueError('R18_COMPLETION_LABELS_CHANGED')
+                detail_block,overview=remainder.split('### 第 18 道四戶定稿\n',1)
+                overview=overview.split('\n歷史配置目標',1)[0]
+                record=[row for row in table(overview) if len(row)==2 and row[0]==member+'｜'+KNOWN[member]]
+                if len(record)!=1:raise ValueError('R18_OWNER_SUMMARY_MISSING')
+                rows={}
+                for row in table(summary+'\n'+detail_block):
+                    if len(row)!=3 or '｜' not in row[0]:continue
+                    no,subject=row[0].split('｜',1)
+                    if no not in DETAIL[member] or not subject.startswith(member+' '):continue
+                    if no in rows:raise ValueError('R18_DUPLICATE_RECORD')
+                    rows[no]={'item':no,'subject':subject[len(member)+1:],'round':clean(row[1]),'detail':clean(row[2])}
+                if set(rows)!=set(DETAIL[member]):raise ValueError('R18_OWNER_DETAILS_MISSING')
+                result={'member':member,'status':'R18_CLOSEOUT_VERIFIED','release':PACKS['04'][2][:7],
+                    'delivery':{'completed':18,'total':18,'original_round_verified':8,'finalized_with_existing_data':10},
+                    'source':'R18_PM_APPROVED_CLOSEOUT','mode':'HISTORICAL_NOT_LIVE','finalized_date':'2026-12-06',
+                    'original_round':'2026/11/24（台灣）' if member in ('Arthur','Lilian') else None,
+                    'overview':clean(record[0][1]),'details':[rows[k] for k in DETAIL[member]],
+                    'unresolved_policy':'原輪未定金額、費用、餘額和收據照原樣列示；不是即時報價或新交易。'}
+                if any(peer in json.dumps(result,ensure_ascii=False) for peer in KNOWN if peer!=member):
+                    raise PermissionError('R18_OTHER_MEMBER_DATA_DETECTED')
+                return result
+            
+            def load_closeout(config,member):
+                if member not in KNOWN:raise PermissionError('R18_INVALID_OWNER')
+                pm=generation(config)
+                manifest=json.loads((pm/'04'/'RELEASE.json').read_bytes())
+                if manifest.get('release_commit')!=PACKS['04'][2] or len(manifest.get('files',{}))!=340:
+                    raise PermissionError('R18_RUNTIME_NOT_VERIFIED')
+                data=json.loads(private(config/(member+'-04-r18.json')).read_text())
+                if data.get('member')!=member or data.get('mode')!='HISTORICAL_NOT_LIVE' or data.get('status')!='R18_CLOSEOUT_VERIFIED':
+                    raise PermissionError('R18_CACHED_OWNER_MISMATCH')
+                if any(peer in json.dumps(data,ensure_ascii=False) for peer in KNOWN if peer!=member):
+                    raise PermissionError('R18_OTHER_MEMBER_DATA_DETECTED')
+                return data
+            
+            def prepare(config,stage):
+                owner=identity(config,'Arthur')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                item=approved_drive_file(*DOC,token)
+                raw=fetch(DRIVE+item['id']+'?alt=media&supportsAllDrives=true',token=token,limit=128*1024)
+                if len(raw)!=int(item['size']):raise PermissionError('R18_CLOSEOUT_SIZE_CHANGED')
+                for member in KNOWN:
+                    v=project(raw,member)
+                    path=stage/(member+'-04-r18.json')
+                    path.write_text(json.dumps(v,ensure_ascii=False))
+                    path.chmod(0o600)
+            R18_1
+            export LW_STAGE="$tmp"
+            "$report_python" - <<'LW04_PROOF'
+            import json,os
+            from pathlib import Path
+            from close04 import prepare,load_closeout,KNOWN
+            from server import response
+            parent=Path(os.environ['LW_DEST'])
+            tmp=Path(os.environ['LW_STAGE'])
+            prepare(parent,tmp)
+            from release_routes import generation
+            pm=generation(parent)
+            release=json.loads((pm/'04'/'RELEASE.json').read_bytes())
+            assert release['release_commit'].startswith('93433e9') and len(release['files'])==340
+            for member in KNOWN:
+                name=member+'-04-r18.json'
+                out=json.loads((tmp/name).read_bytes())
+                assert out['member']==member and out['mode']=='HISTORICAL_NOT_LIVE'
+                assert out['delivery']=={'completed':18,'total':18,'original_round_verified':8,'finalized_with_existing_data':10}
+                for peer in KNOWN:
+                    if peer != member: assert peer not in json.dumps(out,ensure_ascii=False)
+                print('FORMAL_04_PRIVATE_R18_PROJECTION',member,'VERIFIED',flush=True)
+                assert not (parent/name).is_symlink()
+            for member in KNOWN:
+                name=member+'-04-r18.json'
+                (tmp/name).replace(parent/name)
+                assert load_closeout(parent,member)['member']==member
+            assert response({'menu':'04'},'b'*64,config=parent)[1]['error']=='FORMAL_RUNTIME_NOT_ENABLED'
+            LW04_PROOF
+            test ! -L "$dest/close04.py" && mv "$tmp/close04.py" "$dest/close04.py"
+            test ! -L "$dest/server.py" && mv "$tmp/server.py" "$dest/server.py"
+            test ! -e "$root/livingwater-android-pilot/formal-menu.php"
+            echo FORMAL_04_R18_STAGED_WITH_PRIVATE_READBACK

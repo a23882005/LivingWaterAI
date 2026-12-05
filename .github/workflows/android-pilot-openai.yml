@@ -2602,3 +2602,257 @@ jobs:
             for f in "$tmp"/*.py; do test ! -L "$dest/$(basename "$f")"; mv "$f" "$dest/"; done
             rmdir "$tmp"
             test ! -e "$root/livingwater-android-pilot/formal-menu.php"
+
+  test-pm-mobile-runtime-private:
+    if: github.event.head_commit.message == 'Verify private Hostinger execution of PM menus 04 13 14'
+    strategy:
+      fail-fast: false
+      matrix:
+        menu: ['04','13','14']
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Execute the approved PM runtime without publishing reports or changing Drive
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+          LW_TARGET: ${{ matrix.menu }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR,LW_TARGET
+          command_timeout: 230s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest" && test ! -e "$dest/enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/pm-private-qa.XXXXXXXX")"
+            trap 'rm -f "$tmp/report13.py" "$tmp/verify_pm_work.py"; rmdir "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest"
+            cat > "$tmp/report13.py" <<'LW_TPM_0'
+            """Route original report lookup, exposing an ordinal and verified manifest, never arbitrary Drive queries."""
+            import importlib.util,json,re
+            from pathlib import Path
+            from urllib.parse import urlencode
+            from drive_live02 import DRIVE,fetch
+            from family_menu02 import HOUSEHOLD_NAMES
+            
+            FILE=re.compile(r'[A-Za-z0-9_-]{15,140}\Z')
+            SPEC=importlib.util.spec_from_file_location('original_menu13',Path(__file__).resolve().parent/'original13/W8/menu13_report_lookup.py')
+            def standalone():
+                mod=importlib.util.module_from_spec(SPEC)
+                SPEC.loader.exec_module(mod)
+                return mod.report_lookup_stage
+            META='id,name,parents,shared,trashed,size,sha256Checksum,mimeType,capabilities(canDownload)'
+            FOLDER_MIME='application/vnd.google-apps.folder'
+            
+            class ReportDrive:
+                def __init__(self,token,folder,request=fetch):
+                    if not isinstance(folder,str) or not FILE.fullmatch(folder): raise PermissionError('UNAPPROVED_REPORT_FOLDER')
+                    self.token,self.folder,self.request=token,folder,request
+                def _read(self,url,limit=1024*1024):
+                    return self.request(url,token=self.token,limit=limit)
+                def file(self, ident):
+                    if not isinstance(ident,str) or not FILE.fullmatch(ident): raise PermissionError('INVALID_REPORT_RESOURCE')
+                    return json.loads(self._read(DRIVE+ident+'?'+urlencode({'fields':META,'supportsAllDrives':'true'})))
+                def folder_items(self):
+                    own=self.file(self.folder)
+                    if own.get('id')!=self.folder or own.get('trashed') is not False or own.get('shared') is not False or own.get('mimeType')!=FOLDER_MIME:
+                        raise PermissionError('UNAPPROVED_REPORT_FOLDER')
+                    pagination,rows=None,[]
+                    seen=set()
+                    for _ in range(10):
+                        q={'q':f"'{self.folder}' in parents and trashed = false and name contains '.manifest.json'",
+                           'fields':f'nextPageToken,files({META})','pageSize':'100','supportsAllDrives':'true','includeItemsFromAllDrives':'true'}
+                        if pagination: q['pageToken']=pagination
+                        result=json.loads(self._read(DRIVE.rstrip('/')+'?'+urlencode(q)))
+                        listed=result.get('files')
+                        if not isinstance(listed,list) or len(listed)>100: raise ValueError('REPORT_CATALOG_INVALID')
+                        rows.extend(listed)
+                        pagination=result.get('nextPageToken')
+                        if not pagination:return rows
+                        if not isinstance(pagination,str) or len(pagination)>1000 or pagination in seen: raise ValueError('REPORT_CATALOG_INVALID')
+                        seen.add(pagination)
+                    raise ValueError('REPORT_CATALOG_TOO_LARGE')
+                def child(self,ident,limit):
+                    before=self.file(ident)
+                    if (before.get('parents')!=[self.folder] or before.get('shared') is not False or before.get('trashed') is not False
+                            or before.get('id')!=ident or before.get('capabilities',{}).get('canDownload') is not True):
+                        raise PermissionError('REPORT_ATTACHMENT_OUTSIDE_PRIVATE_FOLDER')
+                    if not 0<int(before.get('size',0))<=limit: raise ValueError('REPORT_ATTACHMENT_SIZE_LIMIT')
+                    raw=self._read(DRIVE+ident+'?alt=media&supportsAllDrives=true',limit)
+                    if len(raw)!=int(before['size']) or before!=self.file(ident): raise ValueError('REPORT_ATTACHMENT_CHANGED')
+                    return raw
+            
+            def run13(account,client_id,folder,token,body,*,request=fetch,entry=None):
+                """Only caller authenticated to account may provide these server-owned bindings."""
+                if account not in HOUSEHOLD_NAMES or not isinstance(body,dict) or set(body)-{'date','selection','catalog_sha256'}:
+                    raise PermissionError('INVALID_REPORT_REQUEST')
+                if ('selection' in body)!=('catalog_sha256' in body):
+                    raise ValueError('REPORT_SELECTION_AND_DIGEST_REQUIRED')
+                execute=entry if entry is not None else standalone()
+                drive=ReportDrive(token,folder,request)
+                rows=drive.folder_items(); metadata={r['id']:r for r in rows if isinstance(r,dict) and isinstance(r.get('id'),str)}
+                manifests={}; attachments={}
+                for _ in range(5):
+                    result=execute(account=account,client_id=client_id,folder_id=folder,
+                        folder_results=rows,file_metadata=metadata,manifest_readbacks=manifests,attachment_readbacks=attachments,**body)
+                    if result.get('status')!='DRIVE_LOOKUP_REQUIRED':
+                        return result
+                    step,ids=result['phase'],result['file_ids']
+                    if step in ('READ_MANIFEST_METADATA','READ_SELECTED_ATTACHMENT_METADATA'):
+                        metadata.update({i:drive.file(i) for i in ids})
+                    elif step=='READ_COMPLETION_MANIFESTS':
+                        manifests.update({i:drive.child(i,256*1024) for i in ids})
+                    elif step=='READ_SELECTED_ATTACHMENTS':
+                        if sum(int(metadata[i]['size']) for i in ids)>48*1024*1024: raise ValueError('REPORT_ATTACHMENTS_TOO_LARGE')
+                        attachments.update({i:drive.child(i,16*1024*1024) for i in ids})
+                    else: raise ValueError('INVALID_REPORT_STAGE')
+                raise ValueError('REPORT_STAGE_DID_NOT_COMPLETE')
+            LW_TPM_0
+            cat > "$tmp/verify_pm_work.py" <<'LW_TPM_1'
+            """Host-only 04 and report pipeline smoke test; never publishes or modifies a Drive file."""
+            import argparse,hashlib,json,sys,tempfile,zipfile,os
+            from types import SimpleNamespace
+            from pathlib import Path
+            from urllib.parse import urlencode
+            from drive_live02 import DRIVE,FIELDS,fetch
+            from existing_oauth import read_legacy_configuration,token_for_formal02
+            from release_routes import generation,menu13_from_pm,menu14_from_pm,select04_from_pm
+            from stage_pm_releases import approved_drive_file
+            from report13 import run13
+            
+            def ledger(c,token,dest):
+                ident=c['official_drive_file_id']
+                uri=DRIVE+ident+'?'+urlencode({'fields':FIELDS,'supportsAllDrives':'true'})
+                first=json.loads(fetch(uri,token=token))
+                if (first.get('id')!=ident or first.get('name')!=c['official_drive_file_name']
+                    or first.get('trashed') is not False or first.get('capabilities',{}).get('canDownload') is not True
+                    or not 0<int(first.get('size',0))<=16*1024*1024):raise PermissionError('OFFICIAL_LEDGER_UNAVAILABLE')
+                raw=fetch(DRIVE+ident+'?alt=media',token=token,limit=16*1024*1024)
+                h=hashlib.sha256(raw).hexdigest()
+                if (first!=json.loads(fetch(uri,token=token)) or len(raw)!=int(first['size'])
+                    or not raw.startswith(b'SQLite format 3\0') or h!=first.get('sha256Checksum')):raise PermissionError('OFFICIAL_LEDGER_CHANGED')
+                dest.write_bytes(raw)
+                return h
+            
+            class LocalOperatorCheck:
+                """Exists only in the private QA command, never imports into the web route."""
+                def __init__(self,c,grant,number):
+                    self.number=number
+                    self._config=c
+                    self._grant=grant
+                    self.user_id=c['account']
+                    self.client_id=c['client_id']
+                    self.files=SimpleNamespace(ledger_id=c['official_drive_file_id'])
+                def require_login(self):return self.user_id
+                def _read_file(self,_provider,ident,path):
+                    if ident!=self.files.ledger_id:raise PermissionError('CROSS_HOUSEHOLD_FILE')
+                    return ledger(self._config,self._grant,path)
+            
+            def folder_find(name,token,wanted):
+                # The hash is from the independently verified official Sources; no ID from browser.
+                quoted=name.replace('\\','\\\\').replace("'", "\\'")
+                args={'q':f"name = '{quoted}' and trashed = false and mimeType = 'application/vnd.google-apps.folder'",
+                      'fields':'nextPageToken,files(id,name,shared,trashed)','pageSize':100}
+                matching=[]
+                for _ in range(4):
+                    out=json.loads(fetch(DRIVE.rstrip('/')+'?'+urlencode(args),token=token,limit=256*1024))
+                    matching.extend(x['id'] for x in out['files'] if x.get('name')==name and x.get('shared') is False
+                        and x.get('trashed') is False and hashlib.sha256(x['id'].encode()).hexdigest()==wanted)
+                    page=out.get('nextPageToken')
+                    if not page:break
+                    args['pageToken']=page
+                else:raise ValueError('REPORT_FOLDER_SEARCH_NOT_COMPLETE')
+                if len(matching)!=1:raise PermissionError('EXACT_REPORT_FOLDER_NOT_FOUND')
+                return matching[0]
+            
+            def verify_member(old,stage,g,member,pins, target):
+                cfg=json.loads((stage/(member+'-02.json')).read_text())
+                if cfg['member']!=member:raise PermissionError('CONFIGURED_WRONG_HOUSEHOLD')
+                token=token_for_formal02(old,cfg)
+                report=pins[member]
+                if target=='04':
+                    with tempfile.TemporaryDirectory(dir=stage) as temp:
+                        work=LocalOperatorCheck(cfg,token,4)
+                        r=select04_from_pm(g,work,work_dir=Path(temp),fetch_drive=None,source_options={})
+                        assert r.get('menu04_release_commit','').startswith('93433e9')
+                        status=(r.get('result') or {}).get('status',r.get('status'))
+                        # This is an honest source-boundary smoke test, never a completed investment run.
+                        if not isinstance(status,str) or not status.replace('_','').isalnum():raise ValueError('UNRECOGNIZED_MENU04_RECEIPT')
+                        print('PM_04_ORIGINAL_EXECUTED',member,status)
+                    return
+                folder=folder_find(report['folder_name'],token,report['folder_pin'])
+                if target=='13':
+                    entry,_=menu13_from_pm(g,cfg['account'])
+                    catalog=run13(cfg['account'],cfg['client_id'],folder,token,{},entry=entry)
+                    stem=report['manifest_name'].removesuffix('.manifest.json')
+                    items=[row for row in catalog['choices'] if row['title']==stem]
+                    if len(items)!=1:raise ValueError('PM_REPORT_NOT_IN_ORIGINAL_CATALOG')
+                    ret=run13(cfg['account'],cfg['client_id'],folder,token,
+                          {'selection':items[0]['selection'],'catalog_sha256':catalog['catalog_sha256']},entry=entry)
+                    if (ret.get('status')!='REPORT_LOOKUP_REMOTE_VERIFIED' or ret.get('manifest_sha256')!=report['manifest_sha']
+                          or len(ret.get('files',[]))!=6):raise ValueError('PM_REPORT_READBACK_NOT_VERIFIED')
+                    print('PM_13_REAL_REPORT_REMOTE_VERIFIED',member,'6 OF 6')
+                    return
+                # Render with only previously verified observations for the same ledger digest.
+                if member!='Arthur':raise ValueError('USE_14_FIRST_ON_ARTHUR')
+                with tempfile.TemporaryDirectory(dir=stage) as temp:
+                    scratch=Path(temp)
+                    db=scratch/'current.db'
+                    h=ledger(cfg,token,db)
+                    it=approved_drive_file(report['observations_name'],report['observations_sha'],token)
+                    raw=fetch(DRIVE+it['id']+'?alt=media',token=token,limit=4*1024*1024)
+                    if hashlib.sha256(raw).hexdigest()!=report['observations_sha']:raise ValueError('QUALIFIED_OBSERVATIONS_CHANGED')
+                    obs=json.loads(raw)
+                    if obs.get('source_db_sha256')!=h or obs.get('client_id')!=cfg['client_id']:raise ValueError('CURRENT_DB_DOES_NOT_MATCH_QUALIFIED_OBSERVATIONS')
+                    work=LocalOperatorCheck(cfg,token,14)
+                    def observation(snapshot,options):
+                        if snapshot.get('source_sha256')!=h or snapshot.get('client_id')!=cfg['client_id']:raise PermissionError('REPORT_OBSERVATION_SCOPE_MISMATCH')
+                        return obs
+                    staging=scratch/'report'
+                    staging.mkdir(mode=0o700)
+                    opts={'family_login':work,'project_name':member,'login_account':cfg['account'],'client_id':cfg['client_id'],
+                        'family_alias':member,'downloaded_db_path':db,'official_drive_file_id':cfg['official_drive_file_id'],
+                        'verified_drive_sha256':h,'official_report_folder_id':folder,'report_staging_dir':staging,
+                        'trusted_arthur_current_observations':observation}
+                    ret=menu14_from_pm(g,cfg['account'],trusted_options=opts,payload={})
+                    plan=ret['work_reply'].get('result') or ret['work_reply']
+                    uploads=plan.get('uploads',[])
+                    if plan.get('status')!='REPORT_UPLOAD_REQUIRED' or len(uploads)!=6:
+                        raise ValueError('PM_14_REPORT_RENDER_INCOMPLETE')
+                    if ret['delivery_confirmed']:raise AssertionError('UPLOAD_WAS_NOT_ALLOWED')
+                    print('PM_14_RENDER_AND_6_ARTIFACT_PLAN_OK_WITHOUT_DRIVE_WRITES',member)
+            
+            if __name__=='__main__':
+                os.umask(0o077)
+                p=argparse.ArgumentParser();p.add_argument('old',type=Path);p.add_argument('stage',type=Path);p.add_argument('target',choices=('04','13','14'))
+                ns=p.parse_args()
+                pins=json.load(sys.stdin)
+                g=generation(ns.stage)
+                results=[]
+                for member in (('Arthur',) if ns.target=='14' else ('Arthur','Joseph','MOU','Lilian')):
+                    try:
+                        verify_member(ns.old,ns.stage,g,member,pins,ns.target)
+                        results.append(True)
+                    except Exception as e:
+                        code=str(e)
+                        # Errors can contain private resource identifiers; emit only a small known set.
+                        permitted={'CURRENT_DB_DOES_NOT_MATCH_QUALIFIED_OBSERVATIONS','EXACT_REPORT_FOLDER_NOT_FOUND',
+                                   'PM_REPORT_NOT_IN_ORIGINAL_CATALOG','PM_REPORT_READBACK_NOT_VERIFIED',
+                                   'PM_14_REPORT_RENDER_INCOMPLETE'}
+                        print('HOST_PRIVATE_QA_NOT_COMPLETE',ns.target,member,type(e).__name__,code if code in permitted else '')
+                        results.append(False)
+                print('HOST_PRIVATE_QA_RESULT',ns.target,sum(results),'OF',len(results))
+                sys.exit(0 if all(results) else 1)
+            LW_TPM_1
+            cat <<'PINS' | python3 "$tmp/verify_pm_work.py" "$parent/.family-b07-service" "$dest" "$LW_TARGET"
+            {"Joseph":{"folder_name":"Joseph_正式配置報告","manifest_name":"Joseph_配置報告_20261206_023242_TW.manifest.json","manifest_sha":"d6c137357e80a03d2d368e3db2471d5f8c5937f5c7cc4c820f19073c3aba5cf6","observations_name":"Joseph_14_同輪行情來源_20261206.json","observations_sha":"7071f16ab6415f447af197d2da72baead560bf39c8242d9b6cbda43bf3ceae9c","folder_pin":"c0c018d5fd06162df48a1ac564dfaca6003ff14c15dad56510b28c20642faaf3"},"Lilian":{"folder_name":"Lilian_正式配置報告","manifest_name":"Lilian_配置報告_20261206_023224_TW.manifest.json","manifest_sha":"029cb00ae5e9111cc81a404b9accb67ac65ebd3bd06818773bdfe0ee2ef3e2d6","observations_name":"Lilian_14_同輪行情來源_20261206.json","observations_sha":"1acccaf357ecbbec458e9f153f2bd0c2aaa8b43f4b0a63dcc7781d767c125258","folder_pin":"5b4225fa56e4155d7da9c6732168ebee5a55e883a5cd91548831773eba594afd"},"Arthur":{"folder_name":"Arthur_正式配置報告","manifest_name":"Arthur_配置報告_20261206_015710_TW.manifest.json","manifest_sha":"321a95be8d4e49d73bd13d54acf3d04511270b72e2308cddfd73950d31f7e809","observations_name":"Arthur_Menu14_已核行情分析來源_20261206.json","observations_sha":"6404ea11caa2b3d4268059d89b673b01568725bc01fe1a31f24a75ff5aa0d18d","folder_pin":"ef26eb98d32ff930378f7a1f6a4d8846b53bae32d9a307dd3052f5735cade9ba"},"MOU":{"folder_name":"mou_正式配置報告","manifest_name":"mou_配置報告_20261206_023323_TW.manifest.json","manifest_sha":"859e5953751162111441b50bc82de78da70f6374554bb471925cb9e27c675439","observations_name":"MOU_14_同輪行情來源_20261206.json","observations_sha":"a7618978d07177d8d52fd8b7e8aa1b271a1fa3553dc808ee32ac0f4e8394cf23","folder_pin":"e7c5c456ce5b0ce68ec26437cdce5615ddc523f436dabb89bf1686d2f50efabe"}}
+            PINS

@@ -1,0 +1,28 @@
+name: Family 原 04 R18 結案紀錄
+run-name: Family 原 04 R18 工單交付結案
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '系統工程/Family/W8/查核紀錄/原04_R18_中PM結案_20261206.md'
+      - '系統工程/Family/W8/查核紀錄/原04_R18_結案_Checkpoint.json'
+      - '.github/workflows/family-menu04-r18-closeout.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  record-closeout:
+    name: 原 04 R18 結案登記
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 寫入中 PM 結案摘要
+        shell: bash
+        run: |
+          printf '%s\n' \
+            '## Family 原 04 R18｜2026/12/06 中 PM 52' \
+            '工單交付 18／18 道，原輪正式驗收 8／18 道，按現有資料定稿 10／18 道。' \
+            '追蹤已停用。本次執行只登記工單交付結果。' \
+            | tee -a "$GITHUB_STEP_SUMMARY"

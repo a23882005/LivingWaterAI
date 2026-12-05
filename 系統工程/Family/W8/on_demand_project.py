@@ -8,16 +8,20 @@ reuse the separately approved on_demand_drive_io staged/backup/readback flow.
 """
 from hashlib import sha256
 from pathlib import Path
+from datetime import datetime, timezone
 from types import SimpleNamespace
 import importlib.util
 import re
 import sqlite3
+import sys
 
 
 ROOT=Path(__file__).resolve().parent
 FAMILY_NAMES={"MOU":"mou","JO":"Joseph","AR":"Arthur","LI":"Lilian"}
 RESOURCE_KEYS={"MOU":"family.mou","JO":"family.joseph",
                "AR":"family.arthur","LI":"family.lilian"}
+ARTHUR_MENU14_RELEASE_VERSION = "R5.5.4-Arthur14-v1.3"
+FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.0"
 
 
 def _load(path, name):
@@ -104,16 +108,29 @@ def build_project_menu(*, family_login, project_name, login_account,
                        official_drive_file_id, verified_drive_sha256,
                        trusted_analysis_source_producer=None,
                        trusted_arthur_current_observations=None,
+                       trusted_member_current_observations=None,
                        trusted_w6_current_input_producer=None,
                        approved_w6_archive=None, approved_w6_renderer=None,
                        report_store=None, other_handlers=None,
                        completion_checks=None, official_report_folder_id=None,
                        report_staging_dir=None, mutation_staging_dir=None,
-                       trusted_public_fetcher=None, trusted_account_change=None):
-    """Return the existing W7 menu without using a permanent Python host."""
+                       trusted_public_fetcher=None, trusted_account_change=None,
+                       family12_downloaded_file_id=None, family12_approved_target_source=None,
+                       family12_valuation_provider=None, family12_draft_dir=None,
+                       family12_framework_source_producer=None,
+                       review_writeback_backend=None, review_writeback_lock_dir=None,
+                       writeback_document_id=None):
+    """Return the existing W7 menu without using a permanent Python host.
+
+    For menu 12 confirmation, the trusted executor supplies a freshly read
+    Drive copy and its verified hash, as with the initial preview.
+    """
     auth=FamilyLoginAdapter(family_login,login_account,client_id)
-    if trusted_arthur_current_observations is not None and login_account!="AR":
-        raise PermissionError("ARTHUR_MENU14_PROVIDER_FORBIDDEN")
+    if trusted_arthur_current_observations is not None and login_account != "AR":
+        raise PermissionError("ARTHUR_MENU14_ACCOUNT_REQUIRED")
+    if (trusted_arthur_current_observations is not None
+            and trusted_member_current_observations is not None):
+        raise ValueError("MENU14_OBSERVATION_PROVIDER_CONFLICT")
     coordinator=OnDemandReadCoordinator(
         auth,login_account=login_account,client_id=client_id,
         family_alias=family_alias,db_path=downloaded_db_path,
@@ -143,6 +160,28 @@ def build_project_menu(*, family_login, project_name, login_account,
     if set(public)&set(handlers):
         raise ValueError("CONFLICTING_FAMILY_PUBLIC_HANDLERS")
     handlers.update(public)
+    if "holdings_review" in handlers:
+        raise ValueError("CONFLICTING_FAMILY_REVIEW_HANDLER")
+    review = _load(ROOT/"holdings_review.py", "family_w8_holdings_review")
+    approved_review_source = (family12_approved_target_source
+                              if family12_approved_target_source is not None
+                              else None)
+    approved_document_target = None
+    if login_account == "JO" and approved_review_source is not None:
+        def approved_document_target(snapshot):
+            return review._document_target(
+                approved_review_source, snapshot["client_id"], datetime.now(timezone.utc), _load)
+
+    def run_original_framework(source):
+        w5 = ROOT.parent / "W5"
+        if str(w5) not in sys.path:
+            sys.path.insert(0, str(w5))
+        engine = _load(w5 / "c7_engine.py", "family_w8_review_c7")
+        return engine.run_c7_engine(ROOT.parents[2], source)
+
+    if writeback_document_id is not None and mutation_staging_dir is None:
+        raise ValueError("DOCS_WRITEBACK_REQUIRES_MUTATION_STAGING")
+    stager = None
     if mutation_staging_dir is not None:
         mutations=_load(ROOT/"on_demand_mutations.py",
                         "family_w8_on_demand_mutations")
@@ -151,11 +190,24 @@ def build_project_menu(*, family_login, project_name, login_account,
             family_alias=family_alias,official_drive_file_id=official_drive_file_id,
             downloaded_db_path=downloaded_db_path,
             verified_drive_sha256=verified_drive_sha256,
-            staging_dir=mutation_staging_dir)
+            staging_dir=mutation_staging_dir, review_writeback_backend=review_writeback_backend,
+            review_writeback_lock_dir=review_writeback_lock_dir,
+            writeback_document_id=writeback_document_id)
         writes=mutations.mutation_handlers(stager)
         if set(writes)&set(handlers):
             raise ValueError("CONFLICTING_FAMILY_MUTATION_HANDLERS")
         handlers.update(writes)
+    handlers["holdings_review"] = review.entry_handler(
+        public_entry, login_account=login_account,
+        official_file_id=official_drive_file_id,
+        downloaded_file_id=family12_downloaded_file_id,
+        approved_target_source=approved_review_source,
+        load_module=_load, valuation_provider=family12_valuation_provider,
+        draft_dir=family12_draft_dir, framework_runner=run_original_framework,
+        framework_source_producer=family12_framework_source_producer,
+        review_stager=stager.stage_holdings_review if stager is not None else None,
+        adoption_stager=stager.stage_holdings_adoption if stager is not None else None,
+    )
     # The legacy W6 report store uses a direct REST transport. Under the
     # Owner-approved ChatGPT execution model, hand verified upload receipts
     # back to the tool executor instead of pretending Python uploaded files.
@@ -175,53 +227,70 @@ def build_project_menu(*, family_login, project_name, login_account,
                     "date":date,"trade_authorization":"NONE"}
         handlers["previous_report"]=previous_report_lookup
 
-        if ((trusted_w6_current_input_producer is not None
-             or trusted_analysis_source_producer is not None
-             or trusted_arthur_current_observations is not None)
+        ar_report_analysis = (login_account == "AR" and (
+            trusted_analysis_source_producer is not None
+            or trusted_arthur_current_observations is not None))
+        bound_report_analysis = ar_report_analysis or trusted_member_current_observations is not None
+        if ((trusted_w6_current_input_producer is not None or bound_report_analysis)
                 and (approved_w6_archive is not None
                      or approved_w6_renderer is not None)
                 and report_staging_dir is not None):
             entry=official.OfficialFamilyEntry(
                 auth=auth, login_account=login_account, client_id=client_id,
                 coordinator=coordinator, principal_provider=coordinator.principal)
-            source_module=_load(ROOT/"formal_report_source.py",
-                                "family_w8_nohost_formal_source")
             report_module=_load(ROOT/"on_demand_w6.py",
                                 "family_w8_nohost_current_report")
             delivery_module=_load(ROOT/"on_demand_report_delivery.py",
                                   "family_w8_nohost_report_delivery")
-            report_archive, report_render = approved_w6_archive, approved_w6_renderer
-
-            def report_renderer(producer):
-                return report_module.OnDemandW6Renderer(
-                    producer, report_render,
-                    approved_w6_archive=report_archive,
-                    workbook_required=True)
-
-            report_analysis = None
-            if trusted_w6_current_input_producer is None:
-                analysis_module = _load(ROOT/"on_demand_analysis.py", "family_w8_report_analysis")
+            if bound_report_analysis:
+                analysis_module = _load(ROOT / "on_demand_analysis.py", "family_w8_report_analysis")
+                report_source_module = _load(
+                    ROOT / "formal_report_source.py", "family_w8_nohost_formal_source")
                 report_analysis = analysis_module.OnDemandAnalysisProvider(
                     trusted_analysis_source_producer,
-                    trusted_arthur_current_observations=trusted_arthur_current_observations)
+                    trusted_arthur_current_observations=trusted_arthur_current_observations,
+                    trusted_member_current_observations=trusted_member_current_observations)
+                report_w6_archive = approved_w6_archive
+                report_w6_renderer = approved_w6_renderer
                 renderer = None
             else:
-                renderer = report_renderer(trusted_w6_current_input_producer)
+                renderer = report_module.OnDemandW6Renderer(
+                    trusted_w6_current_input_producer, approved_w6_renderer,
+                    approved_w6_archive=approved_w6_archive,
+                    workbook_required=login_account == "AR")
 
             def stage_latest_report(payload):
-                snapshot=entry.current_snapshot()
-                source=source_module.build_report_source(
-                    snapshot,account=login_account,expected_client_id=client_id)
-                active_renderer = renderer
-                if report_analysis is not None:
-                    def current_report_inputs(_, options):
-                        return report_analysis.report_inputs(snapshot, options, expected_client_id=client_id)
-                    active_renderer = report_renderer(current_report_inputs)
-                rendered=active_renderer(source,payload)
+                if bound_report_analysis:
+                    snapshot = entry.current_snapshot(reviews_optional=True)
+                    source = report_source_module.build_report_source(
+                        snapshot, account=login_account, expected_client_id=client_id,
+                        file_id=official_drive_file_id,
+                        approved_document_target=approved_document_target)
+
+                    def same_snapshot_report_inputs(formal_source, options):
+                        return report_analysis.report_inputs(
+                            snapshot, options, expected_client_id=client_id,
+                            account=login_account, formal_source=formal_source)
+
+                    active_renderer = report_module.OnDemandW6Renderer(
+                        same_snapshot_report_inputs, report_w6_renderer,
+                        approved_w6_archive=report_w6_archive, workbook_required=True)
+                else:
+                    source = entry.current_report_source(
+                        approved_document_target=approved_document_target)
+                    active_renderer = renderer
+                rendered = active_renderer(source, payload)
                 plan=delivery_module.prepare_report_delivery(
                     rendered,account=login_account,client_id=client_id,
                     folder_id=official_report_folder_id,
                     output_dir=report_staging_dir)
+                if trusted_member_current_observations is not None:
+                    plan["menu14_release"] = FAMILY_MENU14_RELEASE_VERSION
+                elif login_account == "AR":
+                    plan["menu14_release"] = ARTHUR_MENU14_RELEASE_VERSION
+                if bound_report_analysis:
+                    plan["menu14_analysis_sha256"] = sha256(
+                        (ROOT / "on_demand_analysis.py").read_bytes()).hexdigest()
                 # Google Drive import_document supports the exact generated
                 # HTML bytes. Give ChatGPT concrete per-artifact tool arguments
                 # in the same menu 13 response, without inventing upload URI.
@@ -249,5 +318,6 @@ def build_project_menu(*, family_login, project_name, login_account,
         approved_w6_renderer=approved_w6_renderer,
         report_store=report_store,
         current_source_provider=current_source_provider,
+        approved_document_target=approved_document_target,
         other_handlers=handlers,
         completion_checks=completion_checks)

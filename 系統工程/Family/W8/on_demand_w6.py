@@ -95,8 +95,12 @@ class OnDemandW6Renderer:
             output = {**output, "artifacts": {**files, **chapter_files},
                       "analysis_version": f"{output['analysis_version']}+{workbook.VERSION}"}
         if current["report_content_state"] == "CURRENT_ANALYSIS_PARTIAL":
+            suffix = ("ArthurCurrent-v1" if current["analysis_contract"].startswith("Family.W8.Arthur")
+                      else "FamilyCurrent-v1")
             output = {**output,
-                      "analysis_version": f"{output['analysis_version']}+ArthurCurrent-v1",
+                      "analysis_version": f"{output['analysis_version']}+{suffix}",
+                      "member_alias": current["member_alias"],
+                      "analysis_contract": current["analysis_contract"],
                       "report_scope": "CURRENT_ANALYSIS",
                       "content_state": current["report_content_state"],
                       "uncomputed_inputs": current["missing_inputs"],

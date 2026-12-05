@@ -36,16 +36,22 @@ class OnDemandAnalysisProvider:
 
     def __init__(self, trusted_source_producer, *,
                  repo_root=PROJECT_ROOT, runner_factory=None,
-                 trusted_arthur_current_observations=None):
-        if trusted_arthur_current_observations is not None and not callable(
-                trusted_arthur_current_observations):
-            raise TypeError("ARTHUR_TRUSTED_CURRENT_OBSERVATIONS_REQUIRED")
+                 trusted_arthur_current_observations=None,
+                 trusted_member_current_observations=None):
+        if (trusted_arthur_current_observations is not None
+                and trusted_member_current_observations is not None):
+            raise ValueError("MENU14_OBSERVATION_PROVIDER_CONFLICT")
+        observations = (trusted_member_current_observations
+                        if trusted_member_current_observations is not None
+                        else trusted_arthur_current_observations)
+        if observations is not None and not callable(observations):
+            raise TypeError("MENU14_TRUSTED_CURRENT_OBSERVATIONS_REQUIRED")
         if not callable(trusted_source_producer) and not (
                 trusted_source_producer is None
-                and trusted_arthur_current_observations is not None):
+                and observations is not None):
             raise ValueError("TRUSTED_W2_W3_PRODUCER_REQUIRED")
         self.producer = trusted_source_producer
-        self.arthur_observations = trusted_arthur_current_observations
+        self.report_observations = observations
         self.repo_root = Path(repo_root)
         self.runner_factory = runner_factory
 
@@ -143,24 +149,26 @@ class OnDemandAnalysisProvider:
                                          context_provider=lambda: deepcopy(context))
         return deepcopy(request), runner, metadata
 
-    def report_inputs(self, snapshot, options=None, *, expected_client_id=None):
-        """Use the original W5 runner and the producer's same-run W6 evidence."""
-        if self.producer is None:
+    def report_inputs(self, snapshot, options=None, *, expected_client_id=None,
+                      account=None, formal_source=None):
+        """Use approved same-run W5 evidence or bound present-data analysis."""
+        if self.report_observations is not None:
             self._check_snapshot(snapshot)
             if snapshot["client_id"] != expected_client_id:
-                raise PermissionError("ARTHUR_MENU14_CLIENT_BINDING_REQUIRED")
+                raise PermissionError("MENU14_CLIENT_BINDING_REQUIRED")
             if options is not None and (
                     not isinstance(options, dict) or set(options) - {"date", "language"}):
                 raise ValueError("INVALID_W6_REPORT_OPTIONS")
             path = Path(__file__).with_name("menu14_current_analysis.py")
-            spec = importlib.util.spec_from_file_location("arthur_menu14_current_analysis", path)
+            spec = importlib.util.spec_from_file_location("family_menu14_current_analysis", path)
             if spec is None or spec.loader is None:
-                raise RuntimeError("ARTHUR_MENU14_ANALYSIS_MODULE_MISSING")
+                raise RuntimeError("MENU14_ANALYSIS_MODULE_MISSING")
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            observations = self.arthur_observations(deepcopy(snapshot), deepcopy(options or {}))
-            return module.build_arthur_current_report_inputs(
-                snapshot, observations, expected_client_id=expected_client_id)
+            observations = self.report_observations(deepcopy(snapshot), deepcopy(options or {}))
+            return module.build_current_report_inputs(
+                snapshot, observations, expected_client_id=expected_client_id,
+                account=account, source=formal_source)
         request, runner, metadata = self._prepare(
             snapshot, {"question": "產生最新配置報告"}, report_options=options)
         market = metadata.get("report_market")

@@ -69,7 +69,11 @@ def prepare_report_delivery(rendered, *, account, client_id, folder_id,
     status = {}
     if rendered.get("content_state") == "CURRENT_ANALYSIS_PARTIAL":
         missing = rendered.get("uncomputed_inputs")
-        if (account != "AR" or rendered.get("report_scope") != "CURRENT_ANALYSIS"
+        member_contract = (rendered.get("analysis_contract") == "Family.W8.CurrentReportAnalysis.v1"
+                           and rendered.get("member_alias") == ALIASES[account])
+        arthur_contract = (account == "AR" and rendered.get("analysis_contract") in
+                           (None, "Family.W8.ArthurCurrentReportAnalysis.v1"))
+        if ((not member_contract and not arthur_contract) or rendered.get("report_scope") != "CURRENT_ANALYSIS"
                 or rendered.get("formal_output_eligible") is not False
                 or rendered.get("financial_acceptance") != "NOT_ASSERTED"
                 or not isinstance(missing, list) or not missing or not all(map(_string, missing))):

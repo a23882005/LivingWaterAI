@@ -12,6 +12,8 @@ import json
 from pathlib import Path
 
 ARTHUR_ANALYSIS = "Family.W8.ArthurCurrentReportAnalysis.v1"
+MEMBER_ANALYSIS = "Family.W8.CurrentReportAnalysis.v1"
+MEMBER_ALIASES = {"Joseph", "mou", "Lilian", "Arthur"}
 
 def _number(value, code):
     if value is None or isinstance(value,bool):
@@ -37,6 +39,20 @@ def _sha(value):
     return sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,
                              separators=(",",":"),allow_nan=False).encode()).hexdigest()
 
+
+def _display_key(row):
+    instrument, ticker = row["instrument_key"], row.get("ticker")
+    if instrument in ("SGOV_BOND", "SGOV_DRY") and ticker == "SGOV":
+        return instrument
+    if ticker is None and instrument.startswith("CASH_") and len(instrument) == 8:
+        return instrument[5:] + "_CASH"
+    return ticker
+
+
+def _unassigned_target_tickers(allocations):
+    return {row["ticker"] for row in allocations
+            if row.get("ticker") and _display_key(row) != row["ticker"]}
+
 def build_w6_current_data(source, market, engine):
     """Input from official_family_entry.checked_renderer's authorized source.
 
@@ -53,9 +69,14 @@ def build_w6_current_data(source, market, engine):
     if not isinstance(market,dict) or not isinstance(engine,dict):
         raise ValueError("W6_VERIFIED_MARKET_AND_ENGINE_REQUIRED")
     client=source["client_id"]
-    partial=(engine.get("status")=="PARTIAL"
-             and engine.get("analysis_contract")==ARTHUR_ANALYSIS
-             and source.get("member_alias")=="Arthur"
+    analysis_contract=engine.get("analysis_contract")
+    alias=source.get("member_alias")
+    member_partial=(analysis_contract==MEMBER_ANALYSIS and alias in MEMBER_ALIASES
+                    and market.get("member_alias")==engine.get("member_alias")==alias
+                    and market.get("formal_source_sha256")==engine.get("formal_source_sha256")==source["digest"]
+                    and engine.get("trade_action")=="NO_TRADE")
+    arthur_partial=analysis_contract==ARTHUR_ANALYSIS and alias=="Arthur"
+    partial=(engine.get("status")=="PARTIAL" and (member_partial or arthur_partial)
              and engine.get("comparison_basis")=="PRICED_RECORDED_SECURITIES_ONLY")
     usable_market=(market.get("verified") is True or (
         partial and market.get("verified") is False and market.get("position_values_twd")==[]
@@ -115,7 +136,7 @@ def build_w6_current_data(source, market, engine):
         key=(row["account_key"],row["instrument_key"])
         if key not in lookup:
             continue
-        code=row.get("ticker")
+        code=_display_key(row)
         if not isinstance(code,str) or not code:
             raise ValueError("W6_INSTRUMENT_IDENTITY_REQUIRED")
         label=row.get("label") or code
@@ -174,7 +195,7 @@ def build_w6_current_data(source, market, engine):
         units=row["weight_units"]
         if type(units) is not int or units<=0:
             raise ValueError("W6_TARGET_WEIGHT_INVALID")
-        code=row.get("ticker")
+        code=_display_key(row)
         if not isinstance(code,str) or not code:
             raise ValueError("W6_TARGET_IDENTITY_MISSING")
         target_rows.append({"代碼":code,"顯示名稱":row.get("label") or code,
@@ -183,18 +204,20 @@ def build_w6_current_data(source, market, engine):
     if len({x["代碼"] for x in target_rows})!=len(target_rows):
         raise ValueError("W6_DUPLICATE_TARGET_SYMBOL")
     target_map={x["代碼"]:x for x in target_rows}
+    unassigned_role_symbols=_unassigned_target_tickers(allocations)
     drift=[]
     for code in sorted(set(current)|set(target_map)):
         if partial:
             priced=current.get(code)
             known_weight=priced["市值TWD"]/total if priced is not None and total else None
-            target_weight=Decimal(target_map[code]["權重"]) if code in target_map else Decimal(0)
+            target_weight=(None if code in unassigned_role_symbols else
+                           Decimal(target_map[code]["權重"]) if code in target_map else Decimal(0))
             drift.append({"標的":code,"實際金額TWD":str(priced["市值TWD"]) if priced is not None else "",
                           "目標金額TWD":"","差異TWD":"",
                           "實際權重":str(known_weight) if known_weight is not None else "",
-                          "目標權重":str(target_weight),
+                          "目標權重":str(target_weight) if target_weight is not None else "",
                           "差異百分點":str((known_weight-target_weight)*100)
-                          if known_weight is not None else ""})
+                          if known_weight is not None and target_weight is not None else ""})
             continue
         cv=current.get(code,{}).get("市值TWD",Decimal(0))
         tv=Decimal(target_map[code]["市值TWD"]) if code in target_map else Decimal(0)
@@ -224,6 +247,7 @@ def build_w6_current_data(source, market, engine):
         "verified_sections":engine.get("approved_w6_section_content"),
         "target_key":target[0]["target_key"],
         "target_version":target[0]["version_no"],
+        "target_source":target[0].get("target_source", "SQLITE"),
         "data_provenance":"SOURCE_BACKED",
         "report_content_state":"CALCULATION_READY__W6_RENDER_AND_QA_REQUIRED",
         "trade_authorization":"NONE"}
@@ -232,7 +256,7 @@ def build_w6_current_data(source, market, engine):
         if (not isinstance(missing,list) or not missing
                 or not all(isinstance(item,str) and item.strip() for item in missing)):
             raise ValueError("W6_PARTIAL_MISSING_INPUTS_REQUIRED")
-        out.update(analysis_contract=ARTHUR_ANALYSIS,
+        out.update(analysis_contract=analysis_contract,
                    comparison_basis=engine["comparison_basis"],
                    missing_inputs=missing, market_as_of_kind=market.get("market_as_of_kind", "VERIFIED_QUOTE"),
                    positions_unvalued_count=len(keys-set(lookup)),

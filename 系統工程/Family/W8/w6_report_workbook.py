@@ -53,7 +53,7 @@ def _rows(data, market, source):
                       "data_state": "NOT_PROVIDED"}]
         if not items and partial:
             items = [{"heading": sheet, "body": "同輪資料不足，本章未計算。",
-                      "source_reference": "Arthur 本輪分析輸入狀態",
+                      "source_reference": "本戶本輪分析輸入狀態",
                       "data_state": "NOT_CALCULATED"}]
         if not isinstance(items, list) or not items:
             absent.append(sheet)

@@ -3669,3 +3669,770 @@ jobs:
             rmdir "$tmp"
             test ! -e "$root/livingwater-android-pilot/formal-auth.php"
             echo VERIFIED_DEVICE_SESSION_BRIDGE_STAGED_NOT_PUBLISHED
+
+  stage-verified-09:
+    if: ${{ github.event.head_commit.message == 'Stage official Android holdings news and verify scoped reads' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify 09 using official per-household ledgers and public news
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 100s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest" && test ! -e "$dest/enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/news09-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_STAGE="$dest"
+            cat > "$tmp/drive_live02.py" <<'LW09_0'
+            """Read a single approved, private Drive ledger without storing it on the host."""
+            import base64, hashlib, json, os, re, stat, subprocess, sys, tempfile, time
+            from pathlib import Path
+            from urllib.parse import urlencode
+            from urllib.request import Request, build_opener, HTTPRedirectHandler
+            
+            from family_menu02 import HOUSEHOLD_NAMES
+            from read02 import run as verify
+            
+            OAUTH = "https://oauth2.googleapis.com/token"
+            DRIVE = "https://www.googleapis.com/drive/v3/files/"
+            RO = "https://www.googleapis.com/auth/drive.readonly"
+            MAX_DB = 16 * 1024 * 1024
+            FIELDS = "id,name,size,version,modifiedTime,sha256Checksum,trashed,capabilities(canDownload)"
+            
+            def private(path):
+                p = Path(path)
+                if not p.is_absolute() or p.is_symlink() or not p.is_file():
+                    raise PermissionError("Private file is missing")
+                if "public_html" in p.resolve(strict=True).parts or stat.S_IMODE(p.stat().st_mode) & 0o077:
+                    raise PermissionError("File is not private")
+                return p
+            
+            class NoRedirect(HTTPRedirectHandler):
+                def redirect_request(self, *args, **kwargs):
+                    return None
+            
+            def fetch(url, *, token=None, form=None, limit=65536):
+                headers = {}
+                if token:
+                    headers["Authorization"] = f"Bearer {token}"
+                if form:
+                    headers["Content-Type"] = "application/x-www-form-urlencoded"
+                req = Request(url, headers=headers, data=urlencode(form).encode() if form else None)
+                with build_opener(NoRedirect()).open(req, timeout=5) as response:
+                    raw = response.read(limit + 1)
+                    if len(raw) > limit:
+                        raise ValueError("Drive response exceeded max size")
+                return raw
+            
+            def b64(raw):
+                return base64.urlsafe_b64encode(raw).rstrip(b"=")
+            
+            def sign_in(credentials, request=fetch):
+                c = json.loads(private(credentials).read_text())
+                if c.get("type") != "service_account" or c.get("token_uri") != OAUTH:
+                    raise PermissionError("Only the dedicated Google service account is supported")
+                if not re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.gserviceaccount\.com", c.get("client_email","")):
+                    raise PermissionError("Invalid Google service account")
+                now = int(time.time())
+                parts = [dict(alg="RS256", typ="JWT"), dict(iss=c["client_email"],scope=RO,aud=OAUTH,iat=now,exp=now+300)]
+                message = b".".join(b64(json.dumps(p,separators=(",",":")).encode()) for p in parts)
+                with tempfile.TemporaryDirectory(prefix="lw02-sign-") as d:
+                    key = Path(d)/"key.pem"
+                    fd = os.open(key,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                    with os.fdopen(fd,"w") as f:
+                        f.write(c["private_key"])
+                    signature = subprocess.run(
+                        ["/usr/bin/openssl","dgst","-sha256","-sign",str(key)],
+                        input=message,check=True,capture_output=True,timeout=3
+                    ).stdout
+                response = json.loads(request(OAUTH,form={
+                    "grant_type":"urn:ietf:params:oauth:grant-type:jwt-bearer",
+                    "assertion":(message+b"."+b64(signature)).decode()
+                }))
+                token = response["access_token"]
+                if not isinstance(token,str) or not re.fullmatch(r"[!-~]{30,4000}",token):
+                    raise PermissionError("Invalid OAuth response")
+                return token
+            
+            def checked_ledger(config, *, token, request=fetch):
+                fid = config["official_drive_file_id"]
+                if not re.fullmatch(r"[A-Za-z0-9_-]{15,120}",fid):
+                    raise ValueError("Bad configuration file ID")
+                root = DRIVE + fid
+                meta_url = root+"?"+urlencode({"fields":FIELDS,"supportsAllDrives":"true"})
+                before = json.loads(request(meta_url, token=token))
+                crc = before.get("sha256Checksum","")
+                if (before.get("id")!=fid or before.get("trashed") is not False
+                    or before.get("name")!=config["official_drive_file_name"]
+                    or before.get("capabilities",{}).get("canDownload") is not True
+                    or not re.fullmatch(r"[0-9a-f]{64}",crc)
+                    or not str(before.get("version","")).isdigit()
+                    or not 0 < int(before["size"]) <= MAX_DB):
+                    raise PermissionError("Could not verify the approved Drive ledger")
+                db = request(root+"?alt=media&supportsAllDrives=true", token=token, limit=MAX_DB)
+                after = json.loads(request(meta_url, token=token))
+                if (before != after or len(db)!=int(before["size"]) or not db.startswith(b"SQLite format 3\0")
+                    or hashlib.sha256(db).hexdigest()!=crc):
+                    raise ValueError("Drive version or checksum changed; no stale data delivered")
+                return db,before
+            
+            def live(config, inbound, *, token_for=sign_in, request=fetch):
+                member = config["member"]
+                if (set(inbound)!={"member","menu","thread_id"} or inbound["member"]!=member
+                    or inbound["menu"]!="02" or HOUSEHOLD_NAMES.get(config["account"])!=member):
+                    raise PermissionError("Wrong household for this adapter")
+                db,before=checked_ledger(config,token=token_for(config.get("drive_service_account_file")),request=request)
+                fid=before["id"]
+                crc=before["sha256Checksum"]
+                with tempfile.TemporaryDirectory(prefix="lw02-read-") as path:
+                    dir = Path(path)
+                    (dir/"ledger.sqlite").write_bytes(db)
+                    (dir/"source.json").write_text(json.dumps(dict(
+                        downloaded_file_id=fid,snapshot_filename="ledger.sqlite",sha256=crc
+                    )))
+                    out = verify(dict(config,trusted_snapshot_dir=path), inbound)
+                out["text"] = "Drive 正式帳本｜來源更新：" + before["modifiedTime"] + "\n" + out["text"]
+                return out
+            
+            if __name__ == "__main__":
+                os.umask(0o077)
+                config = json.loads(private(sys.argv[1]).read_text())
+                print(json.dumps(live(config,json.load(sys.stdin)),ensure_ascii=False))
+            LW09_0
+            cat > "$tmp/holding_route.py" <<'LW09_1'
+            """Menu 09 uses exactly the authenticated owner's original ledger and news handler."""
+            import json,tempfile
+            from pathlib import Path
+            from drive_live02 import checked_ledger,private
+            from existing_oauth import token_for_formal02
+            from family_menu02 import DOMAIN,HOUSEHOLD_NAMES,effective_positions,read_menu02
+            from family_conversation_lease import VerifiedWork
+            from official_news import feed
+            from on_demand_public import public_handlers
+            from public_menu import AlreadyAuthorized
+            
+            def fetch_ticker_news(operation,query,max_items):
+                if operation!='holding_news':
+                    raise PermissionError('UNEXPECTED_NEWS_OPERATION')
+                return [a for a in feed(query,max_items=max_items) if a['source']]
+            
+            class VerifiedLedger:
+                def __init__(self,config,member):
+                    self.root=config
+                    self.owner=json.loads(private(config/(member+'-02.json')).read_text())
+                    if self.owner['member']!=member or HOUSEHOLD_NAMES.get(self.owner['account'])!=member:
+                        raise PermissionError('HOLDINGS_OWNER_MISMATCH')
+                def current_snapshot(self):
+                    owner=self.owner
+                    token=token_for_formal02(self.root.parent.parent/'.family-b07-service',owner)
+                    raw,meta=checked_ledger(owner,token=token)
+                    with tempfile.TemporaryDirectory(prefix='lw09-') as t:
+                        p=Path(t)/'ledger.sqlite'
+                        p.write_bytes(raw)
+                        selection=read_menu02(account=owner['account'],client_id=owner['client_id'],
+                            official_file_id=owner['official_drive_file_id'],downloaded_file_id=meta['id'],
+                            db_path=p,drive_sha256=meta['sha256Checksum'],verified_work=VerifiedWork(owner['member'],2))
+                    snapshot=selection['snapshot']
+                    tables=snapshot['tables']
+                    if not any(r.get('domain_code')==DOMAIN for r in tables['portfolio_snapshot_item']):
+                        tables['portfolio_position']=effective_positions(tables)
+                    return snapshot
+            
+            def holding_news(config,member,payload,*,ledger=VerifiedLedger,fetcher=fetch_ticker_news):
+                result=public_handlers(ledger(config,member),AlreadyAuthorized(),
+                    trusted_public_fetcher=fetcher)['holding_news'](payload)
+                if result.get('status')=='OK':
+                    result['source']='GOOGLE_NEWS_RSS_PUBLIC'
+                return result
+            LW09_1
+            cat > "$tmp/official_news.py" <<'LW09_2'
+            """Real on-demand public news headlines for the four Family members.
+            
+            News feeds are external information, not investment engine signals.
+            No background monitoring, broker connection, trading, or DB mutation.
+            """
+            from datetime import datetime, timezone, timedelta
+            from email.utils import parsedate_to_datetime
+            from decimal import Decimal, InvalidOperation
+            from urllib.parse import urlencode
+            from urllib.request import Request, urlopen
+            import xml.etree.ElementTree as ET
+            
+            
+            def feed(query, *, max_items=10, timeout=8):
+                if not isinstance(query,str) or not 1<=len(query)<=220:
+                    raise ValueError("INVALID_NEWS_QUERY")
+                url="https://news.google.com/rss/search?"+urlencode({
+                    "q":query+" when:3d", "hl":"zh-TW", "gl":"TW", "ceid":"TW:zh-Hant"})
+                request=Request(url,headers={
+                    "User-Agent":"LivingWaterAI-Family-ReadOnly/1.0",
+                    "Accept":"application/rss+xml,application/xml,text/xml"})
+                with urlopen(request,timeout=timeout) as response:
+                    if response.status!=200:
+                        raise ValueError("NEWS_SOURCE_UNAVAILABLE")
+                    xml=response.read(900001)
+                    if len(xml)>900000:
+                        raise ValueError("NEWS_TOO_LARGE")
+                if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:
+                    raise ValueError("UNSAFE_NEWS_XML")
+                root=ET.fromstring(xml)
+                now=datetime.now(timezone.utc)
+                entries=[]
+                for node in root.findall("./channel/item"):
+                    title=(node.findtext("title") or "").strip()
+                    link=(node.findtext("link") or "").strip()
+                    pub=node.findtext("pubDate")
+                    try:
+                        date=parsedate_to_datetime(pub).astimezone(timezone.utc)
+                    except (ValueError,TypeError,AttributeError):
+                        continue
+                    # Do not present old feed items as current market headlines.
+                    if not title or not link.startswith("https://") or not now-timedelta(days=3)<=date<=now+timedelta(hours=1):
+                        continue
+                    source=node.find("source")
+                    entries.append({"title":title[:260],"url":link,"published_at_utc":date.isoformat(),
+                                    "source":((source.text or "").strip() if source is not None else "")[:100]})
+                    if len(entries)>=max_items:
+                        break
+                return entries
+            
+            
+            def holdings_tickers(snapshot):
+                """Latest per-account positions; do not resurrect historical closed holdings."""
+                tables=snapshot.get("tables",{})
+                instruments={x.get("instrument_key"):x for x in tables.get("portfolio_instrument",[])}
+                latest={}
+                for row in tables.get("portfolio_position",[]):
+                    key=(row.get("account_key"),row.get("instrument_key"))
+                    asof=row.get("as_of_utc","")
+                    if not key[1] or (key in latest and asof<=latest[key].get("as_of_utc","")):
+                        continue
+                    latest[key]=row
+                tickers=[]
+                for row in latest.values():
+                    qty=row.get("quantity_decimal")
+                    try:
+                        if qty is None or Decimal(str(qty))<=0:
+                            continue
+                    except (InvalidOperation,ValueError,TypeError):
+                        continue
+                    instrument=instruments.get(row.get("instrument_key")) or {}
+                    ticker=instrument.get("ticker")
+                    if ticker and isinstance(ticker,str) and ticker not in tickers:
+                        tickers.append(ticker)
+                return tickers[:8]
+            
+            
+            def market_news():
+                headlines=feed("台灣 美國 股市 聯準會 經濟 半導體 財經",max_items=10)
+                return {"status":"OK" if headlines else "DATA_UNAVAILABLE",
+                        "as_of_utc":datetime.now(timezone.utc).isoformat(),
+                        "source":"GOOGLE_NEWS_RSS_PUBLIC",
+                        "headlines":headlines,"trade_authorization":"NONE"}
+            
+            
+            def holding_news(snapshot, *, ticker=None):
+                owned=holdings_tickers(snapshot)
+                if ticker:
+                    if not isinstance(ticker,str) or ticker.upper() not in owned:
+                        raise ValueError("TICKER_NOT_IN_CURRENT_HOLDINGS")
+                    names=[ticker.upper()]
+                else:
+                    names=owned[:3]
+                if not names:
+                    return {"status":"DATA_UNAVAILABLE","code":"CONFIRMED_CURRENT_HOLDINGS_UNAVAILABLE",
+                            "headlines":[],"trade_authorization":"NONE"}
+                headlines=[]
+                for name in names:
+                    for item in feed(name+" stock 股票",max_items=3,timeout=7):
+                        headlines.append(dict(item,ticker=name))
+                return {"status":"OK" if headlines else "DATA_UNAVAILABLE",
+                        "as_of_utc":datetime.now(timezone.utc).isoformat(),
+                        "source":"GOOGLE_NEWS_RSS_PUBLIC","tickers_checked":names,
+                        "headlines":headlines,"trade_authorization":"NONE"}
+            LW09_2
+            cat > "$tmp/on_demand_public.py" <<'LW09_3'
+            """W8 ChatGPT-on-demand Family menu 05/08/09 with verified public evidence.
+            
+            The ChatGPT executor uses its web search to supply a trusted fetch callback.
+            No Python network, background server, or hardcoded headlines are required.
+            These research/news handlers do not alter official DBs or authorize trades.
+            """
+            from datetime import datetime, timezone, timedelta
+            from pathlib import Path
+            import importlib.util
+            import re
+            
+            _STOCK=Path(__file__).with_name("official_news.py")
+            _SYMBOL=re.compile(r"(?:[A-Z][A-Z0-9.^_-]{0,14}|[0-9]{4,6}[A-Z]?(?:\.TWO?)?)\Z")
+            _ALLOWED=frozenset(("theme","tickers"))
+            
+            def _load_owned_tickers(snapshot):
+                spec=importlib.util.spec_from_file_location("w8_family_news_identity",_STOCK)
+                if spec is None or spec.loader is None:
+                    raise RuntimeError("FAMILY_HOLDINGS_NEWS_HELPER_MISSING")
+                obj=importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(obj)
+                return obj.holdings_tickers(snapshot)
+            
+            def _validate_articles(articles, max_items):
+                if not isinstance(articles,list) or len(articles)>max_items:
+                    raise ValueError("TRUSTED_PUBLIC_ARTICLES_REQUIRED")
+                now=datetime.now(timezone.utc)
+                seen=set()
+                clean=[]
+                for article in articles:
+                    if not isinstance(article,dict):
+                        raise ValueError("UNVERIFIED_NEWS_ITEM")
+                    title,url,date,source=(article.get("title"),article.get("url"),
+                                           article.get("published_at_utc"),article.get("source"))
+                    if (not isinstance(title,str) or not title.strip() or len(title)>260
+                        or not isinstance(url,str) or not url.startswith("https://")
+                        or len(url)>2048 or not isinstance(date,str)
+                        or not isinstance(source,str) or not source.strip()):
+                        raise ValueError("UNVERIFIED_NEWS_ITEM")
+                    try:
+                        published=datetime.fromisoformat(date.replace("Z","+00:00"))
+                    except ValueError:
+                        raise ValueError("INVALID_NEWS_TIMESTAMP") from None
+                    if (published.tzinfo is None or
+                        not now-timedelta(days=3)<=published.astimezone(timezone.utc)<=now+timedelta(hours=1)):
+                        raise ValueError("STALE_OR_FUTURE_NEWS_ITEM")
+                    if url not in seen:
+                        clean.append({"title":title.strip(),"url":url,
+                                      "published_at_utc":published.astimezone(timezone.utc).isoformat(),
+                                      "source":source.strip()[:100]})
+                        seen.add(url)
+                return clean
+            
+            def _fetch_or_handoff(fetcher,operation,query,max_items):
+                if fetcher is None:
+                    return {"status":"TOOL_FETCH_REQUIRED","operation":operation,
+                            "source_query":query,"max_items":max_items,
+                            "required_evidence":["title","url","published_at_utc","source"],
+                            "trade_authorization":"NONE"}
+                if not callable(fetcher):
+                    raise TypeError("TRUSTED_PUBLIC_FETCHER_REQUIRED")
+                items=_validate_articles(fetcher(operation,query,max_items),max_items)
+                return {"status":"OK" if items else "DATA_UNAVAILABLE",
+                        "as_of_utc":datetime.now(timezone.utc).isoformat(),
+                        "source":"TRUSTED_CHATGPT_ON_DEMAND_PUBLIC_SEARCH",
+                        "headlines":items,"trade_authorization":"NONE"}
+            
+            def _market_news(trusted_public_fetcher):
+                return _fetch_or_handoff(trusted_public_fetcher, "market_news",
+                                         "台灣 美國 股市 聯準會 經濟 半導體 財經", 10)
+            
+            
+            def run_menu08(verified_work, *, household, trusted_public_fetcher=None):
+                """Run public news with the existing receipt for this menu selection."""
+                from family_conversation_lease import HOUSEHOLDS, VerifiedWork
+            
+                if household not in HOUSEHOLDS or verified_work != VerifiedWork(household, 8):
+                    raise PermissionError("FAMILY_MENU08_WORK_MISMATCH")
+                return _market_news(trusted_public_fetcher)
+            
+            
+            def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
+                                trusted_account_change=None,compare_holdings=True):
+                if not hasattr(official_entry,"current_snapshot") or not hasattr(auth,"require_login"):
+                    raise ValueError("FAMILY_VERIFIED_ENTRY_REQUIRED")
+            
+                def market_news(payload):
+                    if not isinstance(payload,dict) or payload:
+                        raise ValueError("INVALID_MARKET_NEWS_PAYLOAD")
+                    return _market_news(trusted_public_fetcher)
+            
+                def holding_news(payload):
+                    if not isinstance(payload,dict) or set(payload)-{"ticker"}:
+                        raise ValueError("INVALID_HOLDING_NEWS_PAYLOAD")
+                    auth.require_login()
+                    snapshot=official_entry.current_snapshot()
+                    owned=_load_owned_tickers(snapshot)
+                    ticker=payload.get("ticker")
+                    if ticker is not None:
+                        if not isinstance(ticker,str) or ticker.upper() not in owned:
+                            raise ValueError("TICKER_NOT_IN_CURRENT_HOLDINGS")
+                        selected=[ticker.upper()]
+                    else:
+                        selected=owned[:3]
+                    if not selected:
+                        return {"status":"DATA_UNAVAILABLE",
+                                "code":"CONFIRMED_CURRENT_HOLDINGS_UNAVAILABLE",
+                                "headlines":[],"trade_authorization":"NONE"}
+                    results=[]
+                    for ticker in selected:
+                        data=_fetch_or_handoff(trusted_public_fetcher,"holding_news",
+                                               ticker+" stock 股票",3)
+                        if data["status"]=="TOOL_FETCH_REQUIRED":
+                            results.append({"ticker":ticker,"query":data["source_query"]})
+                        else:
+                            results.extend(dict(article,ticker=ticker)
+                                           for article in data["headlines"])
+                    if trusted_public_fetcher is None:
+                        return {"status":"TOOL_FETCH_REQUIRED","operation":"holding_news",
+                                "ticker_queries":results,
+                                "trade_authorization":"NONE"}
+                    return {"status":"OK" if results else "DATA_UNAVAILABLE",
+                            "tickers_checked":selected,"headlines":results,
+                            "source":"TRUSTED_CHATGPT_ON_DEMAND_PUBLIC_SEARCH",
+                            "trade_authorization":"NONE"}
+            
+                def research_candidates(payload):
+                    if not isinstance(payload,dict) or set(payload)-_ALLOWED:
+                        raise ValueError("INVALID_RESEARCH_PAYLOAD")
+                    theme=payload.get("theme") or ""
+                    tickers=payload.get("tickers") or []
+                    if not isinstance(theme,str) or len(theme)>160 or not isinstance(tickers,list) or len(tickers)>8:
+                        raise ValueError("INVALID_RESEARCH_CRITERIA")
+                    if any(not isinstance(x,str) or not _SYMBOL.fullmatch(x) for x in tickers) or len(set(tickers))!=len(tickers):
+                        raise ValueError("INVALID_CANDIDATE_TICKERS")
+                    if not theme.strip() and not tickers:
+                        return {"status":"NEEDS_CRITERIA",
+                                "message":"請提供想研究的產業或ETF／股票代碼。",
+                                "trade_authorization":"NONE"}
+                    auth.require_login()
+                    current=set(_load_owned_tickers(official_entry.current_snapshot())) if compare_holdings else None
+                    searches=[]
+                    if theme.strip():
+                        searches.append(("theme",theme.strip()+" ETF 股票 投資",5))
+                    searches.extend((x,x+" stock ETF 股票",3) for x in tickers)
+                    evidence={}
+                    for item,query,n in searches:
+                        evidence[item]=_fetch_or_handoff(trusted_public_fetcher,"research_candidates",query,n)
+                    if trusted_public_fetcher is None:
+                        return {"status":"TOOL_FETCH_REQUIRED","operation":"research_candidates",
+                                "source_queries":[{"name":item,"query":query,"max_items":n}
+                                                  for item,query,n in searches],
+                                "trade_authorization":"NONE"}
+                    return {"status":"RESEARCH_EVIDENCE",
+                            "theme":theme.strip(),
+                            "candidate_instruments":[
+                                {"ticker":ticker,
+                                 **({"held_in_current_portfolio":ticker in current} if current is not None else {}),
+                                 "recent_news":evidence[ticker]["headlines"],
+                                 "instrument_identity":"USER_REQUESTED_NOT_VERIFIED",
+                                 "market_price":"DATA_UNAVAILABLE","v82_decision":"NOT_EVALUATED"}
+                                for ticker in tickers],
+                            "theme_news":evidence.get("theme",{}).get("headlines",[]),
+                            "allocation_change":False,"buy_recommendation":"NOT_EVALUATED",
+                            "source":"TRUSTED_CHATGPT_ON_DEMAND_PUBLIC_SEARCH",
+                            "trade_authorization":"NONE"}
+            
+                def account(payload):
+                    if not isinstance(payload,dict) or set(payload)-{"action","current_password","new_password"}:
+                        raise ValueError("INVALID_ACCOUNT_PAYLOAD")
+                    auth.require_login()
+                    action=payload.get("action")
+                    if action is None:
+                        return {"status":"ACCOUNT_OPTIONS",
+                                "actions":["logout","change_password"],
+                                "trade_authorization":"NONE"}
+                    if action!="change_password":
+                        raise ValueError("UNKNOWN_ACCOUNT_ACTION")
+                    old,new=payload.get("current_password"),payload.get("new_password")
+                    if not isinstance(old,str) or not isinstance(new,str) or not 1<=len(old)<=256 or not 1<=len(new)<=256:
+                        raise ValueError("ACCOUNT_PASSWORD_INPUT_REQUIRED")
+                    if trusted_account_change is None:
+                        return {"status":"ACCOUNT_CHANGE_WRITEBACK_REQUIRED",
+                                "code":"TRUSTED_ACCOUNT_DB_WRITER_NOT_CONNECTED",
+                                "trade_authorization":"NONE"}
+                    if not callable(trusted_account_change):
+                        raise TypeError("TRUSTED_ACCOUNT_CHANGE_REQUIRED")
+                    result=trusted_account_change(old,new)
+                    if not isinstance(result,dict) or result.get("trade_authorization")!="NONE":
+                        raise ValueError("ACCOUNT_CHANGE_RESULT_INVALID")
+                    return result
+            
+                return {"research_candidates":research_candidates,
+                        "market_news":market_news,"holding_news":holding_news,
+                        "account":account}
+            LW09_3
+            cat > "$tmp/public_menu.py" <<'LW09_4'
+            """Hostinger adapter: preserve original 05 and 08 validation with the existing public RSS provider."""
+            from on_demand_public import run_menu08,public_handlers
+            from family_conversation_lease import VerifiedWork
+            from official_news import feed
+            
+            class PublicOnly:
+                def current_snapshot(self):
+                    raise AssertionError('PUBLIC_RESEARCH_MUST_NOT_READ_LEDGER')
+            
+            class AlreadyAuthorized:
+                def require_login(self):
+                    # The host caller has already supplied a verified household.
+                    return True
+            
+            def fetch_public(operation,query,max_items):
+                if operation not in {'market_news','research_candidates'}:
+                    raise PermissionError('NOT_PUBLIC_MENU')
+                return [a for a in feed(query,max_items=max_items) if a['source']]
+            
+            def run_public(menu,payload,verified_household,fetcher=fetch_public):
+                if menu=='08' and payload=={}:
+                    return run_menu08(VerifiedWork(verified_household,8),household=verified_household, trusted_public_fetcher=fetcher)
+                if menu=='05':
+                    return public_handlers(PublicOnly(),AlreadyAuthorized(),trusted_public_fetcher=fetcher,compare_holdings=False)['research_candidates'](payload)
+                raise ValueError('INVALID_PUBLIC_MENU_REQUEST')
+            LW09_4
+            cat > "$tmp/server.py" <<'LW09_5'
+            """Same-origin family portal backend. The app never supplies a household or file ID here."""
+            import hashlib, json, os, re, sqlite3, stat, sys, time
+            from contextlib import closing
+            from pathlib import Path
+            from dispatch02 import dispatch as official02
+            from family_conversation_lease import V70_URL
+            from drive_live02 import live as drive02, private as private_file
+            from existing_oauth import token_for_formal02
+            from public_menu import run_public
+            from holding_route import holding_news
+            
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            DIR=Path(__file__).resolve().parent
+            TOKEN_RE=re.compile(r'[a-f0-9]{64}\Z')
+            IDS={f'{n:02d}' for n in range(1,16)}
+            
+            def lookup(cookie, *, db, now):
+                # This DB is created only by the separate, verified device enrollment flow.
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return None
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return None
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)) as cx:
+                        row=cx.execute('SELECT member,thread_id FROM enrolled_sessions WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(digest,now)).fetchone()
+                except sqlite3.Error:
+                    return None
+                if row and row[0] in MEMBERS:
+                    return dict(member=row[0],thread=row[1])
+                return None
+            
+            def revoke(cookie, *, db, now):
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return False
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return False
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=rw',uri=True,timeout=2)) as cx:
+                        with cx:
+                            updated=cx.execute('UPDATE enrolled_sessions SET revoked_at=? WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(now,digest,now))
+                            return updated.rowcount==1
+                except sqlite3.Error:
+                    return False
+            
+            def read_report13(config, member, payload):
+                from report13 import run13
+                from release_routes import generation,menu13_from_pm
+                owner=json.loads(private_file(config/(member+'-02.json')).read_text())
+                folder=json.loads(private_file(config/(member+'-13.json')).read_text())
+                if owner.get('member')!=member or folder.get('member')!=member or folder.get('account')!=owner.get('account'):
+                    raise PermissionError('REPORT_OWNER_MISMATCH')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                entry,version=menu13_from_pm(generation(config),owner['account'])
+                r=run13(owner['account'],owner['client_id'],folder['folder_id'],token,payload,entry=entry)
+                out={k:r[k] for k in ('status','choices','catalog_sha256','created_at','data_as_of','report_scope','content_state') if k in r}
+                out['pm_release']=version
+                if r.get('status')=='REPORT_LOOKUP_REMOTE_VERIFIED':
+                    # Existing private Drive permission remains in force; never return a public copy.
+                    out['files']=[{'name':x['name'],'url':'https://drive.google.com/file/d/'+x['id']+'/view'} for x in r['files']]
+                return out
+            
+            def response(req, cookie, *, config=DIR, clock=time.time, reader=None, report_reader=None, holding_reader=None):
+                if not isinstance(req,dict) or set(req) not in ({'menu'},{'menu','criteria'}):
+                    return 400,{'error':'INVALID_REQUEST'}
+                menu=req['menu']
+                if not isinstance(menu,str) or menu not in IDS or ('criteria' in req and (menu not in {'05','09','13'} or not isinstance(req['criteria'],dict))):
+                    return 400,{'error':'INVALID_MENU'}
+                if not (config/'enabled').is_file():
+                    return 503,{'error':'FORMAL_RUNTIME_NOT_ENABLED'}
+                def use_existing_grant(binding, request):
+                    existing=config.parent.parent/'.family-b07-service'
+                    return drive02(binding,request,token_for=lambda _:token_for_formal02(existing,binding))
+                opts={'read_live':reader if reader is not None else use_existing_grant}
+                db=config/'sessions.sqlite'
+                now=int(clock())
+                if menu=='02':
+                    return official02(req,cookie,lookup_verified_device=lambda c:lookup(c,db=db,now=now),private_config_dir=config,**opts)
+                if menu in {'05','07','08','09','13','15'}:
+                    session=lookup(cookie,db=db,now=now)
+                    if not session:
+                        return 401,{'error':'DEVICE_BINDING_REQUIRED'}
+                    if menu=='09':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'ticker'}:
+                            return 400,{'error':'INVALID_HOLDING_NEWS_PAYLOAD'}
+                        try:
+                            result=(holding_reader or holding_news)(config,session['member'],payload)
+                        except ValueError as exc:
+                            if str(exc)=='TICKER_NOT_IN_CURRENT_HOLDINGS':
+                                return 400,{'error':'TICKER_NOT_IN_CURRENT_HOLDINGS'}
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        except (OSError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='13':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'date','selection','catalog_sha256'}:
+                            return 400,{'error':'INVALID_REPORT_SELECTION'}
+                        try:
+                            result=(report_reader or read_report13)(config,session['member'],payload)
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'REPORT_NOT_VERIFIED'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu in {'05','08'}:
+                        try:
+                            result=run_public(menu,req.get('criteria',{}),session['member'])
+                        except ValueError:
+                            return 400,{'error':'PUBLIC_EVIDENCE_OR_CRITERIA_INVALID'}
+                        except OSError:
+                            return 503,{'error':'PUBLIC_SOURCE_UNREACHABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='07':
+                        return 200,{'member':session['member'],'menu':menu,'url':V70_URL}
+                    if not revoke(cookie,db=db,now=now):
+                        return 503,{'error':'FORMAL_LOGOUT_NOT_CONFIRMED'}
+                    return 200,{'menu':menu,'signed_out':True}
+                return 503,{'error':'FORMAL_MENU_NOT_CONNECTED'}
+            
+            def main():
+                try:
+                    env=json.loads(sys.stdin.buffer.read(2049))
+                    if not isinstance(env,dict) or set(env)!={'request','device'}: raise ValueError()
+                    code,body=response(env['request'],env['device'])
+                except (OSError, ValueError, TypeError):
+                    code,body=503,{'error':'FORMAL_RUNTIME_UNAVAILABLE'}
+                print(json.dumps({'status':code,'body':body},ensure_ascii=False))
+            if __name__=='__main__':
+                os.umask(0o077)
+                main()
+            LW09_5
+            cat > "$tmp/test_server.py" <<'LW09_6'
+            import unittest,tempfile,sqlite3,hashlib
+            from pathlib import Path
+            from server import lookup,response
+            class TestServer(unittest.TestCase):
+                def test_scope_and_expiry(self):
+                    with tempfile.TemporaryDirectory() as t:
+                        p=Path(t)
+                        (p/'enabled').touch()
+                        db=p/'sessions.sqlite'
+                        with sqlite3.connect(db) as c:
+                            c.execute('CREATE TABLE enrolled_sessions(cookie_hash TEXT PRIMARY KEY, member TEXT, thread_id TEXT, expires_at INTEGER, revoked_at INTEGER)')
+                            for token,member,exp,revoked in [('a','Arthur',100,None),('b','Joseph',30,None),('c','MOU',100,10)]:
+                                c.execute('INSERT INTO enrolled_sessions VALUES (?,?,?,?,?)',(hashlib.sha256((token*64).encode()).hexdigest(),member,'k'*20,exp,revoked))
+                        db.chmod(0o600)
+                        self.assertEqual(lookup('a'*64,db=db,now=50)['member'],'Arthur')
+                        for bad in ['0022','b'*64,'c'*64,'d'*64]:
+                            self.assertIsNone(lookup(bad,db=db,now=50))
+                        self.assertEqual(response({'menu':'02','member':'MOU'},'a'*64,config=p)[0],400)
+                        self.assertEqual(response({'menu':'02'},'0022',config=p)[0],401)
+                        self.assertEqual(response({'menu':'13','criteria':{'folder_id':'OTHER'}},'a'*64,config=p,clock=lambda:50)[0],400)
+                        self.assertEqual(response({'menu':'13'},'0022',config=p)[0],401)
+                        out=response({'menu':'13'},'a'*64,config=p,clock=lambda:50,
+                            report_reader=lambda config,member,payload:{'status':'REPORT_SELECTION_REQUIRED','selected_household':member})
+                        self.assertEqual(out[1]['result']['selected_household'],'Arthur')
+                        denied=response({'menu':'09'},'b'*64,config=p,clock=lambda:50,
+                            holding_reader=lambda *args:self.fail('Inactive session read a ledger'))
+                        self.assertEqual(denied[0],401)
+                        rejected=response({'menu':'09','criteria':{'client_id':'OTHER'}},'a'*64,config=p,clock=lambda:50,
+                            holding_reader=lambda *args:self.fail('Client selected a ledger'))
+                        self.assertEqual(rejected[0],400)
+                        scoped=response({'menu':'09','criteria':{'ticker':'0050'}},'a'*64,config=p,clock=lambda:50,
+                            holding_reader=lambda config,member,payload:{'status':'OK','scoped':member,'ticker':payload['ticker']})
+                        self.assertEqual(scoped[1]['result'],{'status':'OK','scoped':'Arthur','ticker':'0050'})
+                        self.assertEqual(response({'menu':'02'},'a'*64,config=p,clock=lambda:50)[0],503)
+                        self.assertEqual(response({'menu':'07'},'a'*64,config=p,clock=lambda:50)[1]['url'],'https://www.happihelp.com/v70-engineering/index.html')
+                        with sqlite3.connect(db) as c:
+                            c.execute('INSERT INTO enrolled_sessions VALUES (?,?,?,?,NULL)',(hashlib.sha256(('f'*64).encode()).hexdigest(),'Lilian','x'*20,100))
+                        self.assertEqual(response({'menu':'15'},'a'*64,config=p,clock=lambda:50),(200,{'menu':'15','signed_out':True}))
+                        self.assertEqual(response({'menu':'07'},'a'*64,config=p,clock=lambda:50)[0],401)
+                        self.assertEqual(response({'menu':'07'},'f'*64,config=p,clock=lambda:50)[1]['member'],'Lilian')
+                def test_disabled_until_explicit_activation(self):
+                    with tempfile.TemporaryDirectory() as t:
+                        p=Path(t)
+                        self.assertEqual(response({'menu':'02'},'a'*64,config=p)[1]['error'],'FORMAL_RUNTIME_NOT_ENABLED')
+            LW09_6
+            cat > "$tmp/test_holding_route.py" <<'LW09_7'
+            import unittest
+            from datetime import datetime,timezone
+            from holding_route import holding_news
+            
+            class Ledger:
+                def __init__(self, config,member):
+                    assert member=='Arthur'
+                def current_snapshot(self):
+                    return {'tables':{
+                        'portfolio_instrument':[{'instrument_key':'scope-1','ticker':'0050'},
+                                                {'instrument_key':'scope-2','ticker':'TSM'}],
+                        'portfolio_position':[{'account_key':'test','instrument_key':'scope-1','quantity_decimal':'12','as_of_utc':'2026-12-01'},
+                                              {'account_key':'test','instrument_key':'scope-2','quantity_decimal':'10','as_of_utc':'2026-12-01'},
+                                              {'account_key':'test','instrument_key':'scope-2','quantity_decimal':'0','as_of_utc':'2026-12-02'}]}}
+            
+            class Holdings(unittest.TestCase):
+                def test_only_open_holdings_and_evidence(self):
+                    queried=[]
+                    def fetch(op,q,n):
+                        queried.append((op,q,n))
+                        return [{'title':'Headline','url':'https://example.com/a',
+                            'published_at_utc':datetime.now(timezone.utc).isoformat(),'source':'Test'}]
+                    result=holding_news(None,'Arthur',{},ledger=Ledger,fetcher=fetch)
+                    self.assertEqual(result['status'],'OK')
+                    self.assertEqual(result['tickers_checked'],['0050'])
+                    self.assertEqual(queried,[('holding_news','0050 stock 股票',3)])
+                    self.assertEqual(result['headlines'][0]['ticker'],'0050')
+                def test_wrong_ticker_never_dispatched(self):
+                    for ticker in ('VT','TSM'):
+                        with self.assertRaisesRegex(ValueError,'TICKER_NOT_IN_CURRENT_HOLDINGS'):
+                            holding_news(None,'Arthur',{'ticker':ticker},ledger=Ledger,fetcher=lambda *a:self.fail())
+            LW09_7
+            (cd "$tmp" && python3 -m unittest -q test_server test_holding_route)
+            python3 - <<'LW09_CHECK'
+            import os
+            from concurrent.futures import ThreadPoolExecutor
+            from pathlib import Path
+            from holding_route import VerifiedLedger, holding_news
+            from official_news import holdings_tickers
+            stage=Path(os.environ["LW_STAGE"])
+            def check(member):
+                try:
+                    owner=VerifiedLedger(stage,member)
+                    owned=holdings_tickers(owner.current_snapshot())
+                    r=holding_news(stage,member,{'ticker':owned[0]} if owned else {})
+                    status=r.get('status')
+                    if status not in {'OK','DATA_UNAVAILABLE'}:
+                        return member,'UNEXPECTED_NEWS_RESPONSE'
+                    if status=='OK' and not r.get('headlines'):
+                        return member,'NO_NEWS_EVIDENCE'
+                    return member,status
+                except Exception as exc:
+                    return member,type(exc).__name__
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                results=list(pool.map(check,('Arthur','Joseph','MOU','Lilian')))
+            for member,status in results: print('FORMAL_09_SCOPED_DRIVE_AND_NEWS',member,status)
+            if any(status not in {'OK','DATA_UNAVAILABLE'} for _,status in results):
+                raise SystemExit(1)
+            LW09_CHECK
+            for file in "$tmp"/*.py; do
+              name="$(basename "$file")"
+              test ! -L "$dest/$name"
+              mv "$file" "$dest/$name"
+            done
+            test ! -e "$root/livingwater-android-pilot/formal-menu.php"
+            echo VERIFIED_ORIGINAL_09_PRIVATELY_STAGED

@@ -1,0 +1,384 @@
+name: Stage private Android holdings review
+on:
+  push:
+    branches: [dot/family-android-hostinger-pilot]
+    paths: [.github/workflows/android-private-review12-validate.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Exercise original 12 using only the correct household ledger
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 4m
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(cd "$(dirname "$root")" && pwd -P)"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest"
+            test ! -e "$dest/enabled" && test ! -e "$dest/report-jobs-enabled" && test ! -e "$dest/device-enrollment-enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/preview12-check.XXXXXXXX")"
+            trap 'rm -rf -- "$tmp"' EXIT
+            export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
+            report_python=''
+            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
+              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
+            done
+            test -n "$report_python"
+            cat > "$tmp/server.py" <<'PRIVATE12_0'
+            """Same-origin family portal backend. The app never supplies a household or file ID here."""
+            import hashlib, json, os, re, sqlite3, stat, sys, time
+            from contextlib import closing
+            from pathlib import Path
+            from dispatch02 import dispatch as official02
+            from family_conversation_lease import V70_URL
+            from drive_live02 import live as drive02, private as private_file
+            from existing_oauth import token_for_formal02
+            from public_menu import run_public
+            from holding_route import holding_news
+            
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            DIR=Path(__file__).resolve().parent
+            TOKEN_RE=re.compile(r'[a-f0-9]{64}\Z')
+            IDS={f'{n:02d}' for n in range(1,16)}
+            
+            def lookup(cookie, *, db, now):
+                # This DB is created only by the separate, verified device enrollment flow.
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return None
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return None
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)) as cx:
+                        row=cx.execute('SELECT member,thread_id FROM enrolled_sessions WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(digest,now)).fetchone()
+                except sqlite3.Error:
+                    return None
+                if row and row[0] in MEMBERS:
+                    return dict(member=row[0],thread=row[1])
+                return None
+            
+            def revoke(cookie, *, db, now):
+                if not isinstance(cookie,str) or not TOKEN_RE.fullmatch(cookie):
+                    return False
+                if not db.is_file() or db.is_symlink() or stat.S_IMODE(db.stat().st_mode)&0o077:
+                    return False
+                digest=hashlib.sha256(cookie.encode('ascii')).hexdigest()
+                try:
+                    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=rw',uri=True,timeout=2)) as cx:
+                        with cx:
+                            updated=cx.execute('UPDATE enrolled_sessions SET revoked_at=? WHERE cookie_hash=? AND expires_at>? AND revoked_at IS NULL',(now,digest,now))
+                            return updated.rowcount==1
+                except sqlite3.Error:
+                    return False
+            
+            def read_report13(config, member, payload):
+                from report13 import run13
+                from release_routes import generation,menu13_from_pm
+                owner=json.loads(private_file(config/(member+'-02.json')).read_text())
+                folder=json.loads(private_file(config/(member+'-13.json')).read_text())
+                if owner.get('member')!=member or folder.get('member')!=member or folder.get('account')!=owner.get('account'):
+                    raise PermissionError('REPORT_OWNER_MISMATCH')
+                token=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
+                entry,version=menu13_from_pm(generation(config),owner['account'])
+                r=run13(owner['account'],owner['client_id'],folder['folder_id'],token,payload,entry=entry)
+                out={k:r[k] for k in ('status','choices','catalog_sha256','created_at','data_as_of','report_scope','content_state') if k in r}
+                out['pm_release']=version
+                if r.get('status')=='REPORT_LOOKUP_REMOTE_VERIFIED':
+                    # Existing private Drive permission remains in force; never return a public copy.
+                    out['files']=[{'name':x['name'],'url':'https://drive.google.com/file/d/'+x['id']+'/view'} for x in r['files']]
+                return out
+            
+            def response(req, cookie, *, config=DIR, clock=time.time, reader=None, report_reader=None, holding_reader=None, target_reader=None, review_reader=None):
+                if not isinstance(req,dict) or set(req) not in ({'menu'},{'menu','criteria'}):
+                    return 400,{'error':'INVALID_REQUEST'}
+                menu=req['menu']
+                if not isinstance(menu,str) or menu not in IDS or ('criteria' in req and (menu not in {'05','09','13','14'} or not isinstance(req['criteria'],dict))):
+                    return 400,{'error':'INVALID_MENU'}
+                if not (config/'enabled').is_file():
+                    return 503,{'error':'FORMAL_RUNTIME_NOT_ENABLED'}
+                def use_existing_grant(binding, request):
+                    existing=config.parent.parent/'.family-b07-service'
+                    return drive02(binding,request,token_for=lambda _:token_for_formal02(existing,binding))
+                opts={'read_live':reader if reader is not None else use_existing_grant}
+                db=config/'sessions.sqlite'
+                now=int(clock())
+                if menu=='02':
+                    return official02(req,cookie,lookup_verified_device=lambda c:lookup(c,db=db,now=now),private_config_dir=config,**opts)
+                if menu in {'03','05','07','08','09','12','13','14','15'}:
+                    session=lookup(cookie,db=db,now=now)
+                    if not session:
+                        return 401,{'error':'DEVICE_BINDING_REQUIRED'}
+                    if menu=='03':
+                        try:
+                            if target_reader is None:
+                                from menu03_runtime import run03
+                                result=run03(config,config/'menu03-r161',session['member'],ui=True)
+                            else:
+                                result=target_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'TARGET_PROGRESS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='12':
+                        try:
+                            if review_reader is None:
+                                from review12 import review12
+                                result=review12(config,session['member'])
+                            else:
+                                result=review_reader(config,session['member'])
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'FORMAL_REVIEW_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='09':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'ticker'}:
+                            return 400,{'error':'INVALID_HOLDING_NEWS_PAYLOAD'}
+                        try:
+                            result=(holding_reader or holding_news)(config,session['member'],payload)
+                        except ValueError as exc:
+                            if str(exc)=='TICKER_NOT_IN_CURRENT_HOLDINGS':
+                                return 400,{'error':'TICKER_NOT_IN_CURRENT_HOLDINGS'}
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        except (OSError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'HOLDING_NEWS_UNAVAILABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='14':
+                        from report_jobs import submit,status
+                        payload=req.get('criteria',{})
+                        if set(payload) not in ({'create'},{'job'}):
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        if not (config/'report-jobs-enabled').is_file():
+                            return 503,{'error':'REPORT_JOB_NOT_ENABLED'}
+                        try:
+                            result=(submit(config,session['member'],payload['create'],now) if 'create' in payload
+                                 else status(config,session['member'],payload['job'],now))
+                        except ValueError:
+                            return 400,{'error':'INVALID_REPORT_JOB_REQUEST'}
+                        except (OSError,sqlite3.Error):
+                            return 503,{'error':'REPORT_JOB_UNAVAILABLE'}
+                        if result is None:
+                            return 400,{'error':'REPORT_JOB_NOT_FOUND'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='13':
+                        payload=req.get('criteria',{})
+                        if set(payload)-{'date','selection','catalog_sha256'}:
+                            return 400,{'error':'INVALID_REPORT_SELECTION'}
+                        try:
+                            result=(report_reader or read_report13)(config,session['member'],payload)
+                        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                            return 503,{'error':'REPORT_NOT_VERIFIED'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu in {'05','08'}:
+                        try:
+                            result=run_public(menu,req.get('criteria',{}),session['member'])
+                        except ValueError:
+                            return 400,{'error':'PUBLIC_EVIDENCE_OR_CRITERIA_INVALID'}
+                        except OSError:
+                            return 503,{'error':'PUBLIC_SOURCE_UNREACHABLE'}
+                        return 200,{'member':session['member'],'menu':menu,'result':result}
+                    if menu=='07':
+                        return 200,{'member':session['member'],'menu':menu,'url':V70_URL}
+                    if not revoke(cookie,db=db,now=now):
+                        return 503,{'error':'FORMAL_LOGOUT_NOT_CONFIRMED'}
+                    return 200,{'menu':menu,'signed_out':True}
+                return 503,{'error':'FORMAL_MENU_NOT_CONNECTED'}
+            
+            def main():
+                try:
+                    env=json.loads(sys.stdin.buffer.read(2049))
+                    if not isinstance(env,dict) or set(env)!={'request','device'}: raise ValueError()
+                    code,body=response(env['request'],env['device'])
+                except (OSError, ValueError, TypeError):
+                    code,body=503,{'error':'FORMAL_RUNTIME_UNAVAILABLE'}
+                print(json.dumps({'status':code,'body':body},ensure_ascii=False))
+            if __name__=='__main__':
+                os.umask(0o077)
+                main()
+            PRIVATE12_0
+            cat > "$tmp/review12.py" <<'PRIVATE12_1'
+            """Read the original holdings-review entry for the current household only."""
+            import tempfile
+            from pathlib import Path
+            from drive_live02 import checked_ledger
+            from existing_oauth import token_for_formal02
+            from menu03_runtime import identity
+            from release_routes import generation,_report_root,load
+            from report14 import joseph_target,SelectedReport
+            
+            OK={'REVIEW_TARGET_READY','INITIAL_03_REQUIRED'}
+            
+            def review12(config, member, *, grant=token_for_formal02, read=checked_ledger,
+                         private_release=generation, approved_joseph=joseph_target, loader=load):
+                owner=identity(config,member)
+                token=grant(config.parent.parent/'.family-b07-service',owner)
+                raw,meta=read(owner,token=token)
+                fid=owner['official_drive_file_id']
+                if meta.get('id')!=fid:raise PermissionError('REVIEW_LEDGER_SCOPE_CHANGED')
+                path,version=_report_root(private_release(config),owner['account'],'standalone14')
+                runtime=loader(path/'W8/on_demand_project.py','apk_review12')
+                with tempfile.TemporaryDirectory(dir=config,prefix='review12-') as folder:
+                    tmp=Path(folder)
+                    db=tmp/'ledger.db'
+                    db.write_bytes(raw)
+                    sha=meta['sha256Checksum']
+                    work=SelectedReport(owner,raw,sha)
+                    work.number=12
+                    opts={'family_login':work,'project_name':member,'login_account':owner['account'],
+                          'client_id':owner['client_id'],'family_alias':'mou' if member=='MOU' else member,
+                          'downloaded_db_path':db,'official_drive_file_id':fid,
+                          'verified_drive_sha256':sha,'family12_downloaded_file_id':fid}
+                    if member=='Joseph':opts['family12_approved_target_source']=approved_joseph(tmp,token)
+                    result=runtime.build_project_menu(**opts).select(12,payload={})['result']
+                    status=result.get('status')
+                    if status not in OK:raise ValueError('FORMAL_REVIEW_SOURCE_NOT_READY')
+                    if not isinstance(result.get('text'),str) or not result['text'].strip():
+                        raise ValueError('FORMAL_REVIEW_TEXT_MISSING')
+                    return {'status':status,'text':result['text'],'pm_release':version,
+                            'next_menu':3 if status=='INITIAL_03_REQUIRED' else None,
+                            'mode':'REVIEW_OVERVIEW_NO_WRITES'}
+            PRIVATE12_1
+            cat > "$tmp/report_jobs.py" <<'PRIVATE12_2'
+            """Private resumable status for explicit Menu 14 actions, not a scheduled report generator.
+            
+            The CLI worker consumes only user clicks already accepted by the session route.
+            It does not retry interrupted uploads blindly or publish any raw ledger data.
+            """
+            from contextlib import contextmanager
+            import json,os,re,secrets,sqlite3,time
+            from pathlib import Path
+            from publish14 import deliver,stable_private_dir
+            from report14 import prepare14
+            
+            ID=re.compile(r'[a-f0-9]{32}\Z')
+            MEMBERS={'Arthur','Joseph','MOU','Lilian'}
+            PENDING_MAX_AGE=300
+            MAX_ACTIVE_AGE=600
+            
+            @contextmanager
+            def queue(config):
+                home=stable_private_dir(config)
+                path=home/'report-jobs.sqlite'
+                fd=os.open(path,os.O_WRONLY|os.O_NOFOLLOW|os.O_CREAT,0o600)
+                os.close(fd)
+                if path.stat().st_uid!=os.geteuid() or path.stat().st_mode&0o077:
+                    raise PermissionError('REPORT_JOB_DB_NOT_PRIVATE')
+                db=sqlite3.connect(path,timeout=5)
+                db.row_factory=sqlite3.Row
+                try:
+                    with db:
+                        db.execute('CREATE TABLE IF NOT EXISTS jobs (job TEXT PRIMARY KEY, member TEXT NOT NULL, request TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, started INTEGER, receipt TEXT, UNIQUE(member,request))')
+                        yield db
+                finally:db.close()
+            
+            def _public(row):
+                r={'job':row['job'],'status':row['state']}
+                if row['receipt']:r['report']=json.loads(row['receipt'])
+                return r
+            
+            def _expire(db,now):
+                db.execute("UPDATE jobs SET state='EXPIRED' WHERE state='QUEUED' AND created<?",(now-PENDING_MAX_AGE,))
+                db.execute("UPDATE jobs SET state='READBACK_NEEDED' WHERE state='RUNNING' AND started<?",(now-MAX_ACTIVE_AGE,))
+                db.execute("DELETE FROM jobs WHERE state!='RUNNING' AND created<?",(now-30*86400,))
+            
+            def submit(config,member,request_id,now):
+                if member not in MEMBERS or not isinstance(request_id,str) or not ID.fullmatch(request_id):
+                    raise ValueError('INVALID_REPORT_JOB_REQUEST')
+                with queue(config) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    _expire(db,now)
+                    row=db.execute('SELECT * FROM jobs WHERE member=? AND request=?',(member,request_id)).fetchone()
+                    if row:return _public(row)
+                    row=db.execute("SELECT * FROM jobs WHERE member=? AND state IN ('QUEUED','RUNNING','READBACK_NEEDED') ORDER BY created DESC LIMIT 1",(member,)).fetchone()
+                    if row:return _public(row)
+                    job=secrets.token_hex(16)
+                    db.execute("INSERT INTO jobs (job, member, request, state, created) VALUES (?,?,?,'QUEUED',?)",(job,member,request_id,now))
+                    return {'job':job,'status':'QUEUED'}
+            
+            def status(config,member,job,now):
+                if member not in MEMBERS or not isinstance(job,str) or not ID.fullmatch(job):
+                    raise ValueError('INVALID_REPORT_JOB_TOKEN')
+                with queue(config) as db:
+                    _expire(db,now)
+                    row=db.execute('SELECT * FROM jobs WHERE job=? AND member=?',(job,member)).fetchone()
+                    return _public(row) if row else None
+            
+            def worker(config,*,prepare=prepare14,publish=deliver,clock=time.time):
+                if not (config/'report-jobs-enabled').is_file():return False
+                now=int(clock())
+                with queue(config) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    _expire(db,now)
+                    item=db.execute("SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created, job LIMIT 1").fetchone()
+                    if not item:return False
+                    db.execute("UPDATE jobs SET state='RUNNING', started=? WHERE job=?",(now,item['job']))
+                began_publish=False
+                try:
+                    with prepare(config,item['member']) as r:
+                        locks=stable_private_dir(config/'report-locks')
+                        began_publish=True
+                        verified=publish(r['plan'],account=r['owner']['account'],client_id=r['owner']['client_id'],
+                           folder=r['folder'],staging=r['staging'],locks=locks,token=r['token'],
+                           generation=r['generation'],confirmed_action=True)
+                        if verified.get('status')!='PERSISTED_REMOTE_VERIFIED':
+                            raise ValueError('ORIGINAL_REPORT_READBACK_NOT_COMPLETE')
+                        state='DELIVERED'
+                        receipt={'status':verified['status'],'attachments':6}
+                except Exception:
+                    state='READBACK_NEEDED' if began_publish else 'REPORT_NOT_RENDERED'
+                    receipt=None
+                with queue(config) as db:
+                    db.execute("UPDATE jobs SET state=?, receipt=? WHERE job=? AND state='RUNNING' AND started=?",
+                               (state,json.dumps(receipt) if receipt else None,item['job'],now))
+                return True
+            
+            if __name__=='__main__':
+                import argparse
+                os.umask(0o077)
+                parser=argparse.ArgumentParser()
+                parser.add_argument('private_runtime',type=Path)
+                args=parser.parse_args()
+                # Process at most one already-requested job per invocation.
+                worker(args.private_runtime)
+            PRIVATE12_2
+            "$report_python" - <<'LW12_TEST'
+            import os
+            from pathlib import Path
+            from review12 import review12
+            from server import response
+            root=Path(os.environ['LW_DEST'])
+            all_ok=True
+            for name in ('Arthur','Joseph','MOU','Lilian'):
+                try:
+                    result=review12(root,name)
+                    print('FORMAL_12_ORIGINAL_READ',name,result['status'],flush=True)
+                except Exception as e:
+                    all_ok=False
+                    v=str(e)
+                    print('FORMAL_12_ORIGINAL_READ',name,'FAILED',type(e).__name__,v if v.isupper() and v.replace('_','').isalnum() and len(v)<85 else '',flush=True)
+            if not all_ok:raise SystemExit(1)
+            for n in ('03','12','13','14'):
+                code,result=response({'menu':n},'a'*64,config=root)
+                assert code==503 and result.get('error')=='FORMAL_RUNTIME_NOT_ENABLED'
+            print('FORMAL_ACTIVATION_STILL_CLOSED')
+            LW12_TEST
+            for file in "$tmp"/*.py; do
+              name="$(basename "$file")"
+              test ! -L "$dest/$name"
+              mv "$file" "$dest/$name"
+            done
+            test ! -e "$root/livingwater-android-pilot/formal-menu.php"
+            echo ORIGINAL_12_PRIVATE_READ_ADAPTER_STAGED

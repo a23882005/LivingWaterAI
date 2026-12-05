@@ -37,11 +37,14 @@ const controls = [
   [6, 'F1', '目標試算金額TWD', (row) => '=VALUE(C' + row + ')*VALUE(' + totalRef + ')', 3, targetRows, 0.005],
   [7, 'I1', '漂移試算TWD', (row) => '=VALUE(B' + row + ')-VALUE(C' + row + ')', 6, driftRows, 0.005],
 ];
-for (const [i, colCell, label, formula, , count] of controls) {
+for (const [i, colCell, label, formula, sourceCol, count] of controls) {
   const column = colCell[0];
   sheets[i].getRange(colCell).values = [[label]];
-  sheets[i].getRange(column + '2:' + column + (count + 1)).formulas =
-    Array.from({ length: count }, (_, offset) => [formula(offset + 2)]);
+  for (let offset = 0; offset < count; offset++) {
+    if (chapters[i][1][offset + 1][sourceCol] !== '') {
+      sheets[i].getRange(column + (offset + 2)).formulas = [[formula(offset + 2)]];
+    }
+  }
 }
 workbook.recalculate();
 await (await SpreadsheetFile.exportXlsx(workbook)).save(workbookPath);
@@ -64,9 +67,12 @@ for (const [index, [name, rows]] of chapters.entries()) {
   if (control) {
     const [, colCell, label, , sourceCol, count, tolerance] = control;
     const column = colCell[0];
-    const results = sheet.getRange(column + '2:' + column + (count + 1)).values.flat();
-    if (results.length !== count || results.some((v, i) =>
-      typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v - Number(restored[i + 1][sourceCol])) > tolerance)) {
+    const results = count ? sheet.getRange(column + '2:' + column + (count + 1)).values.flat() : [];
+    if (results.length !== count || results.some((v, i) => {
+      const source = restored[i + 1][sourceCol] ?? '';
+      return source === '' ? v != null && v !== '' :
+        typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v - Number(source)) > tolerance;
+    })) {
       throw new Error('W6_XLSX_FORMULA_READBACK ' + name);
     }
     // Append the cached formula result while retaining the exact input decimals.

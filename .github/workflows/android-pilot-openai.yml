@@ -69,3 +69,217 @@ jobs:
                   sys.exit(str(e))
               print('PASS: OpenAI returned a complete visible reply. No family data sent; nothing deployed.')
           PY
+  garden:
+    if: github.event.head_commit.message == 'Publish standalone family garden on Hostinger'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish isolated index and update the private question worker
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 90s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            private="$(dirname "$root")/.livingwater-android-pilot"
+            public="$root/livingwater-android-pilot"
+            dest="$public/garden"
+            test -d "$private" && test ! -L "$private"
+            test -f "$private/pin-ask-settings.json" && test ! -L "$private/pin-ask-settings.json"
+            test -f "$private/pin-ask.py" && test ! -L "$private/pin-ask.py"
+            test -d "$public" && test ! -L "$public"
+            test ! -L "$dest"
+            umask 077
+            stage="$(mktemp -d "$private/garden-web.XXXXXXXX")"
+            cat > "$stage/pin-ask.py" <<'GARDEN_WORKER'
+            """Stateless, rate-limited Android Q&A. No access to any household data."""
+            import hashlib, hmac, json, os, re, sqlite3, sys, time, urllib.request, urllib.error
+            from contextlib import closing
+            from pathlib import Path
+            
+            ROOT = Path(__file__).resolve().parent
+            NAMES = {"Arthur", "Joseph", "MOU", "Lilian"}
+            os.umask(0o077)
+            
+            def stamp(conf, member, ip, now):
+                with closing(sqlite3.connect(ROOT/"pin-ask-usage.sqlite3",timeout=3)) as db:
+                    db.execute("CREATE TABLE IF NOT EXISTS calls (member TEXT, ip TEXT, ts INTEGER)")
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("DELETE FROM calls WHERE ts <= ?", (now-86400,))
+                    ip_hash = hashlib.sha256(str(ip).encode()).hexdigest()
+                    counts = db.execute("SELECT count(*),sum(ts>? AND ip=?),sum(ts>? AND member=?) FROM calls", (now-60,ip_hash,now-60,member)).fetchone()
+                    if counts[0]>=80 or (counts[1] or 0)>=5 or (counts[2] or 0)>=5:
+                        db.rollback()
+                        return False
+                    db.execute("INSERT INTO calls VALUES (?,?,?)", (member,ip_hash,now))
+                    db.commit()
+                    return True
+            
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *args, **kwargs):
+                    return None
+            
+            def ask(req, ip, fopen=None):
+                def fail(code, label): return code, {"error": label}
+                fields=set(req) if isinstance(req,dict) else set()
+                basic={"member","pin"}
+                valid=fields in (basic|{"question"},basic|{"question","history"}) or (fields==basic|{"op"} and req.get("op")=="signin")
+                if not valid:
+                    return fail(400,"REQUEST_INVALID")
+                name,pin=req["member"],req["pin"]
+                if not isinstance(name,str) or name not in NAMES or not isinstance(pin,str) or not re.fullmatch(r"[0-9]{4}",pin):
+                    return fail(401,"PIN_REQUIRED")
+                path=ROOT/"pin-ask-settings.json"
+                if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o077:
+                    return fail(503,"API_NOT_CONFIGURED")
+                conf=json.loads(path.read_text())
+                got=hashlib.sha256(("lw-garden-v2:"+name+":"+pin).encode()).hexdigest()
+                if not hmac.compare_digest(got,conf["pin_digests"][name]):
+                    return fail(401,"PIN_INVALID")
+                if req.get("op")=="signin":
+                    return 200,{"signed_in":True}
+                question=req.get("question")
+                if not isinstance(question,str) or not question.strip() or len(question)>1500:
+                    return fail(400,"QUESTION_INVALID")
+                history=req.get("history",[])
+                if not isinstance(history,list) or len(history)>6:
+                    return fail(400,"HISTORY_INVALID")
+                for i,turn in enumerate(history):
+                    if not isinstance(turn,dict) or set(turn)!={"role","content"} or turn["role"]!=("user" if i%2==0 else "assistant") or not isinstance(turn["content"],str) or len(turn["content"])>250:
+                        return fail(400,"HISTORY_INVALID")
+                if len(history)%2:
+                    return fail(400,"HISTORY_INVALID")
+                if not stamp(conf,name,ip,int(time.time())):
+                    return fail(429,"ASK_LIMIT")
+                data={"model":"gpt-5-mini","store":False,"max_output_tokens":500,
+                      "instructions":"你是活水 AI 的一般問答助手，使用繁體中文。不可查詢帳本、執行投資選單或代替使用者交易。不知道使用者的投資持倉。",
+                      "input":history+[{"role":"user","content":question.strip()}]}
+                req=urllib.request.Request("https://api.openai.com/v1/responses",data=json.dumps(data).encode(),
+                       headers={"Authorization":"Bearer "+conf["openai_api_key"],"Content-Type":"application/json"})
+                try:
+                    opener=fopen or urllib.request.build_opener(NoRedirect()).open
+                    with opener(req,timeout=30) as stream: result=json.load(stream)
+                except urllib.error.HTTPError as exc:
+                    return fail(429 if exc.code==429 else 502,"OPENAI_REQUEST_FAILED")
+                except (OSError,ValueError):
+                    return fail(502,"OPENAI_REQUEST_FAILED")
+                parts=[p["text"] for m in result.get("output",[]) if m.get("type")=="message" for p in m.get("content",[]) if p.get("type")=="output_text" and isinstance(p.get("text"),str)]
+                reply="\n".join(parts).strip()
+                if result.get("status")!="completed" or not reply:
+                    return fail(502,"OPENAI_INCOMPLETE")
+                return 200,{"reply":reply}
+            
+            def main():
+                try:
+                    envelope=json.loads(sys.stdin.buffer.read(30001))
+                    status,body=ask(envelope.get("request"),envelope.get("ip",""))
+                except Exception:
+                    status,body=503,{"error":"API_UNAVAILABLE"}
+                print(json.dumps({"status":status,"body":body},ensure_ascii=False))
+            if __name__=="__main__":
+                main()
+            GARDEN_WORKER
+            cat > "$stage/index.html" <<'GARDEN_HTML'
+            <!doctype html>
+            <html lang="zh-Hant">
+            <head>
+            <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+            <meta name="theme-color" content="#432b40"><meta name="robots" content="noindex,nofollow">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+            <title>活水 AI｜家人花園</title>
+            <style>
+            :root{color-scheme:light;--bg:#fff9f3;--fg:#3f293a;--sub:#76576a;--paper:#fffdfa;--line:#ecdce1;--pink:#f6e6ed;--plum:#513046;--gold:#ad7761}
+            *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% 0,#f5e1ec 0,transparent 40%),var(--bg);color:var(--fg);font:16px/1.52 system-ui,sans-serif}main{max-width:43rem;margin:0 auto;padding:18px 14px max(18px,env(safe-area-inset-bottom))}
+            header{display:flex;gap:13px;align-items:center;padding:7px 4px 15px}.flower{width:45px;height:45px;display:grid;place-items:center;border-radius:16px;background:var(--pink);color:var(--plum);font-size:26px}h1{font-size:24px;margin:0;letter-spacing:.05em}.tagline,small{color:var(--sub);font-size:13px}.panel{background:var(--paper);border:1px solid var(--line);border-radius:23px;box-shadow:0 8px 25px #66485e11;padding:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 15px}button,input,textarea,select{font:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:13px;background:#fff9f8;color:var(--plum);padding:8px 13px;min-height:41px}button[aria-pressed=true]{border-color:#a5758e;background:var(--pink);font-weight:650}.primary{background:var(--plum);color:#fff;border-color:var(--plum)}button:disabled{opacity:.56;cursor:default}label{display:block;font-weight:600;font-size:14px}input,textarea,select{width:100%;border:1px solid var(--line);border-radius:13px;padding:9px 12px;color:var(--fg);background:white}#pin{max-width:13em;letter-spacing:.3em;margin-top:5px}.loginrow{display:flex;gap:9px;align-items:end}.loginrow label{flex:1}.status{min-height:1.5em;color:var(--sub);font-size:14px;margin:8px 0 0}.toolbar{display:flex;justify-content:space-between;gap:7px;align-items:center}.toolbar>div{display:flex;gap:6px}#threads{margin:9px 0}#log{display:flex;flex-direction:column;gap:10px;min-height:170px;max-height:55dvh;overflow:auto;padding:8px 2px;margin:8px 0}.bubble{margin:0;max-width:92%;border-radius:17px;background:#f7efea;padding:9px 12px;white-space:pre-wrap;overflow-wrap:anywhere}.mine{align-self:end;background:#f6e5ed}.who{display:block;color:var(--sub);font-size:12px;font-weight:650;margin-bottom:3px}.composer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end}textarea{resize:vertical;min-height:53px;max-height:160px}.tip{padding:11px 6px 0;color:var(--sub);font-size:13px}[hidden]{display:none!important}
+            </style>
+            </head>
+            <body><main>
+            <header><span class="flower" aria-hidden="true">✿</span><div><h1>活水 AI 家人花園</h1><div class="tagline">OpenAI 對話</div></div></header>
+            <section class="panel" id="login"><form id="signin">
+            <label>選擇戶別</label><div class="grid" id="households" role="group" aria-label="選擇戶別"><button type="button" aria-pressed="false">Arthur</button><button type="button" aria-pressed="false">Joseph</button><button type="button" aria-pressed="false">MOU</button><button type="button" aria-pressed="false">Lilian</button></div>
+            <div class="loginrow"><label>四位數密碼<input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" required></label><button class="primary" id="enter">進入</button></div>
+            <p class="status" id="loginStatus" role="status"></p>
+            </form></section>
+            <section class="panel" id="chat" hidden>
+            <div class="toolbar"><strong id="signedMember"></strong><div><button id="new" type="button">＋ 新對話</button><button id="out" type="button">切換戶別</button></div></div>
+            <label for="threads" hidden>目前對話</label><select id="threads" aria-label="切換對話"></select>
+            <div id="log" role="log" aria-live="polite"></div>
+            <form class="composer" id="compose"><textarea id="question" aria-label="輸入問題" maxlength="1000" required placeholder="想聊什麼？" rows="2"></textarea><button id="send" class="primary">送出</button></form>
+            <p class="status" id="chatStatus" role="status"></p>
+            </section>
+            <div class="tip">一般 AI 問答。對話只留在這次開啟的頁面，不讀取家人帳本。</div>
+            </main>
+            <script>
+            'use strict';
+            const get=id=>document.getElementById(id), tabs=[...get('households').querySelectorAll('button')];
+            let selected='',session=null,convos=[],active=0,id=0;
+            const errors={PIN_INVALID:'四位數密碼不符。',PIN_REQUIRED:'請輸入四位數密碼。',ASK_LIMIT:'目前使用較頻繁，稍後再試。',OPENAI_INCOMPLETE:'這次回覆未完成，請再試。'};
+            async function api(body){
+             const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),46000);
+             try{
+              const res=await fetch('../pin-ask.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'omit',signal:abort.signal});
+              const data=await res.json();
+              if(!res.ok)throw new Error(errors[data.error]||'這次沒連上，請稍後再試。');
+              return data;
+             }catch(e){throw new Error(e.name==='AbortError'?'回覆等太久，請稍後再試。':(Object.values(errors).includes(e.message)?e.message:'這次沒連上，請稍後再試。'))}
+             finally{clearTimeout(timer)}
+            }
+            tabs.forEach(btn=>btn.onclick=()=>{selected=btn.textContent;tabs.forEach(x=>x.setAttribute('aria-pressed',String(x===btn)));get('pin').focus()});
+            get('pin').oninput=()=>{get('pin').value=get('pin').value.replace(/[^0-9]/g,'').slice(0,4)};
+            get('signin').onsubmit=async e=>{
+             e.preventDefault();const member=selected,pin=get('pin').value;
+             if(!member||!/^[0-9]{4}$/.test(pin)){get('loginStatus').textContent='請先選戶別，再輸入四位數密碼。';return}
+             get('enter').disabled=true;get('loginStatus').textContent='正在登入…';
+             try{
+              const r=await api({member,pin,op:'signin'});if(r.signed_in!==true)throw new Error('登入未完成。');
+              session={member,pin};get('pin').value='';convos=[];get('signedMember').textContent=member;get('login').hidden=true;get('chat').hidden=false;newThread();
+             }catch(e){get('loginStatus').textContent=e.message}
+             finally{get('enter').disabled=false}
+            };
+            get('out').onclick=()=>{
+             session=null;convos=[];active=0;get('log').replaceChildren();get('threads').replaceChildren();get('question').value='';get('chatStatus').textContent='';get('loginStatus').textContent='';get('chat').hidden=true;get('login').hidden=false;
+            };
+            function newThread(){const thread={id:++id,title:'對話 '+id,turns:[],pending:false};convos.push(thread);active=thread.id;get('question').value='';draw();}
+            get('new').onclick=newThread;
+            get('threads').onchange=()=>{active=Number(get('threads').value);get('question').value='';draw()};
+            function draw(){
+             get('threads').replaceChildren(...convos.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.title;return o}));get('threads').value=active;
+             const chat=convos.find(x=>x.id===active);const log=get('log');log.replaceChildren();
+             if(!chat)return;
+             if(!chat.turns.length){const p=document.createElement('small');p.textContent='從一句話開始。';log.append(p)}
+             chat.turns.forEach(m=>{const bubble=document.createElement('p');bubble.className='bubble'+(m.role==='user'?' mine':'');const who=document.createElement('span');who.className='who';who.textContent=m.role==='user'?'你':'活水 AI';bubble.append(who,document.createTextNode(m.content));log.append(bubble)});
+             log.scrollTop=log.scrollHeight;get('send').disabled=chat.pending;get('chatStatus').textContent=chat.pending?'OpenAI 回覆中…':(chat.error||'');
+            }
+            get('compose').onsubmit=async e=>{
+             e.preventDefault();const s=session,thread=convos.find(x=>x.id===active),question=get('question').value.trim();
+             if(!s||!thread||thread.pending||!question)return;
+             const history=thread.turns.slice(-6).map(m=>({role:m.role,content:[...m.content].slice(0,245).join('')}));
+             thread.pending=true;thread.error='';draw();
+             try{
+              const r=await api({member:s.member,pin:s.pin,question,history});
+              if(!r.reply)throw new Error('沒有收到回覆。');
+              if(session!==s)return;
+              if(!thread.turns.length)thread.title=[...question].slice(0,22).join('');
+              thread.turns.push({role:'user',content:question},{role:'assistant',content:r.reply});
+              if(thread.id===active&&get('question').value.trim()===question)get('question').value='';
+             }catch(e){if(session===s)thread.error=e.message}
+             finally{thread.pending=false;if(session===s)draw()}
+            };
+            </script>
+            </body></html>
+            GARDEN_HTML
+            python3 -m py_compile "$stage/pin-ask.py"
+            if [ ! -d "$dest" ]; then mkdir -m 755 "$dest"; fi
+            test ! -L "$dest/index.html"
+            install -m 644 "$stage/index.html" "$stage/index.publish"
+            mv "$stage/pin-ask.py" "$private/pin-ask.py"
+            mv "$stage/index.publish" "$dest/index.html"
+            echo 'GARDEN_INDEX_AND_CONTEXT_WORKER_PUBLISHED'

@@ -103,7 +103,7 @@ jobs:
                                     FROM portfolio_position p JOIN portfolio_instrument i
                                     ON i.client_id=p.client_id AND i.instrument_key=p.instrument_key
                                     WHERE p.client_id=? AND i.ticker IS NOT NULL ORDER BY p.as_of_utc DESC LIMIT 1""",(c,)).fetchone()
-                at=datetime.now(timezone.utc).isoformat(timespec='seconds')
+                at=datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
                 rows={
                  '01':{'interview_confirmed':True,'confirmation_reference':QA,'as_of_utc':at,
                        'mentor_answers':{'synthetic_test':True},'holdings':[],

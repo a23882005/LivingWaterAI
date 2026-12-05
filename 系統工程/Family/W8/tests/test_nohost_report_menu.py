@@ -81,11 +81,13 @@ class NoHostReportMenus(unittest.TestCase):
         seen = []
 
         class FakeAnalysis:
-            def __init__(self, producer):
+            def __init__(self, producer, *, trusted_arthur_current_observations=None):
+                if trusted_arthur_current_observations is not None:
+                    raise AssertionError("Joseph's report received Arthur's observation provider")
                 self.producer = producer
 
-            def report_inputs(self, snapshot, options):
-                seen.append(snapshot["source_sha256"])
+            def report_inputs(self, snapshot, options, *, expected_client_id):
+                seen.append((snapshot["source_sha256"], expected_client_id))
                 return self.producer(snapshot, {"question": "產生最新配置報告"})
 
         class FakeRenderer:
@@ -113,7 +115,7 @@ class NoHostReportMenus(unittest.TestCase):
             menu.login("testpass")
             with self.assertRaisesRegex(ValueError, "W6_CURRENT_INPUTS_MISSING"):
                 menu.select(13)
-        self.assertEqual(seen, [self.sha])
+        self.assertEqual(seen, [(self.sha, CLIENT)])
 
     def test_generator_prepares_not_publishes(self):
         # Patch only the W6 renderer for a routing test. Real W6 rendering is

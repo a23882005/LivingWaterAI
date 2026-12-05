@@ -14,7 +14,7 @@ jobs:
       - name: Verify response handling without family data
         env:
           RUN_LIVE: ${{ (github.event.head_commit.message == 'Run isolated Android OpenAI probe' || github.event.head_commit.message == 'Enable Android API on Hostinger') }}
-          APP_OPENAI_KEY: ${{ (github.event.head_commit.message == 'Run isolated Android OpenAI probe' && secrets.LW_ANDROID_OPENAI_API_KEY) || '' }}
+          APP_OPENAI_KEY: ${{ ((github.event.head_commit.message == 'Run isolated Android OpenAI probe' || github.event.head_commit.message == 'Enable Android API on Hostinger') && secrets.LW_ANDROID_OPENAI_API_KEY) || '' }}
         run: |
           python3 - <<'PY'
           import io, json, os, re, sys, urllib.error, urllib.request

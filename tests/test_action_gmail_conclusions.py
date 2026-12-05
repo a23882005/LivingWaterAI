@@ -15,6 +15,23 @@ spec.loader.exec_module(report)
 
 
 class ConclusionTests(unittest.TestCase):
+    def test_macro_audit_counts_a_duplicate_transport_field_only_once_as_an_indicator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "18_macro_verification.json").write_text(json.dumps({
+                "independent_indicators": {
+                    "total": 2, "excluded_duplicate": "s03 (same VIX as m07)",
+                    "summary": {"OK": 1, "STALE": 1, "MISSING": 0},
+                },
+                "items": {"m07": {"status": "OK"}, "s03": {"status": "OK"},
+                          "m05": {"status": "STALE"}},
+            }), encoding="utf-8")
+            summary = "\n".join(report.make_summary(root, "V70 preflight"))
+        self.assertIn("2 項獨立指標，3 個資料欄", summary)
+        self.assertIn("s03 與 m07 使用同一筆 VIX", summary)
+        self.assertIn("獨立指標狀態：OK=1, STALE=1", summary)
+        self.assertIn("資料欄狀態：OK=2, STALE=1", summary)
+
     def test_rolling15_summary_reports_archive_coverage_without_claiming_deployment(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

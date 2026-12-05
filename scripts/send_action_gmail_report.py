@@ -31,20 +31,30 @@ def macro_lines(data, label):
     items = data.get("items") or data.get("indicators") or {}
     if not isinstance(items, dict):
         return [f"{label}：找不到可解析的指標清單。"]
+    independent = data.get("independent_indicators")
+    lines = [f"{label}：{len(items)} 個資料欄"]
+    if isinstance(independent, dict) and isinstance(independent.get("total"), int):
+        lines[0] = f"{label}：{independent['total']} 項獨立指標，{len(items)} 個資料欄"
+        if independent.get("excluded_duplicate") == "s03 (same VIX as m07)":
+            lines.append("s03 與 m07 使用同一筆 VIX，獨立指標計一次。")
+        summary = independent.get("summary")
+        if isinstance(summary, dict) and summary:
+            status_text = ", ".join(f"{status}={count}" for status, count in sorted(summary.items()) if count)
+            lines.append("獨立指標狀態：" + (status_text or "無"))
     counts = {}
-    lines = [f"{label}實際指標：{len(items)} 項"]
+    rows = []
     for key, row in items.items():
         if not isinstance(row, dict):
-            lines.append(f"- {key}: {fmt(row)}")
+            rows.append(f"- {key}: {fmt(row)}")
             continue
         status = row.get("status", "未標示")
         counts[status] = counts.get(status, 0) + 1
         value = row.get("value", row.get("raw_value"))
         date = row.get("observation_date", row.get("dataDate", "日期未提供"))
         source = row.get("source_url", row.get("source", "來源未提供"))
-        lines.append(f"- {key}: {fmt(value)} | 日期 {date} | 狀態 {status} | 來源 {source}")
-    lines.insert(1, "狀態統計：" + (", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "無"))
-    return lines
+        rows.append(f"- {key}: {fmt(value)} | 日期 {date} | 狀態 {status} | 來源 {source}")
+    lines.append("資料欄狀態：" + (", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "無"))
+    return lines + rows
 
 FAMILY_WATCHLIST = {
     "Joseph": ["VALL.L", "VWRA.L", "VT", "SOXX", "QQQ", "NVDA", "PPH", "NATO.CN", "IBKR", "SGOV"],
@@ -134,7 +144,7 @@ def make_summary(root, name):
         if not isinstance(data, dict):
             continue
         if "18_macro_verification.json" in p.name:
-            return macro_lines(data, "總經爬蟲18項")
+            return macro_lines(data, "總經預檢")
         if "V70_macro_latest.json" in p.name:
             verification = data.get("verification", {})
             lines = [f"網站建置資料：schema={data.get('schema','未標示')}；asOf={data.get('asOf','未標示')}",

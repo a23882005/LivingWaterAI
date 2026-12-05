@@ -44,6 +44,7 @@ jobs:
             """Stage original 01/06/10/11 actions in disposable private SQLite copies."""
             from contextlib import contextmanager
             from datetime import datetime,timezone
+            from decimal import Decimal,InvalidOperation
             from pathlib import Path
             import hashlib,re,secrets,sqlite3,tempfile
             from drive_live02 import checked_ledger
@@ -99,10 +100,24 @@ jobs:
                         'SELECT account_key,currency_code FROM cash_account_scope WHERE client_id=? ORDER BY account_key,currency_code LIMIT 1',(c,)).fetchone()
                     profile=db.execute(
                         "SELECT field_key FROM personal_profile_field_catalog WHERE value_type='TEXT' ORDER BY field_key LIMIT 1").fetchone()[0]
-                    x=db.execute("""SELECT p.account_key, i.ticker, i.exchange_code, i.quote_currency, p.quantity_decimal
+                    assets=db.execute("""SELECT p.account_key, i.ticker, i.exchange_code, i.quote_currency, p.quantity_decimal
                                     FROM portfolio_position p JOIN portfolio_instrument i
                                     ON i.client_id=p.client_id AND i.instrument_key=p.instrument_key
-                                    WHERE p.client_id=? AND i.ticker IS NOT NULL ORDER BY p.as_of_utc DESC LIMIT 1""",(c,)).fetchone()
+                                    WHERE p.client_id=? AND i.ticker IS NOT NULL
+                                    AND (SELECT count(*) FROM portfolio_instrument k WHERE k.client_id=i.client_id AND upper(k.ticker)=upper(i.ticker))=1
+                                    ORDER BY p.as_of_utc DESC LIMIT 100""",(c,)).fetchall()
+                    x=None
+                    for key,ticker,venue,cur,q in assets:
+                        if not isinstance(ticker,str) or not re.fullmatch(r'[A-Za-z0-9.^_-]{1,40}',ticker):
+                            continue
+                        try:
+                            quantity=Decimal(q)
+                            if not quantity.is_finite() or quantity<0:continue
+                        except (ValueError,InvalidOperation,TypeError):continue
+                        text_qty=format(quantity,'f')
+                        if re.fullmatch(r'[0-9]{1,38}(?:\.[0-9]{1,18})?',text_qty):
+                            x=(key,ticker,venue,cur,text_qty)
+                            break
                 at=datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
                 rows={
                  '01':{'interview_confirmed':True,'confirmation_reference':QA,'as_of_utc':at,
@@ -173,7 +188,7 @@ jobs:
                             print('FORMAL_MUTATION_LOCAL_ONLY',member,menu,'PASS',flush=True)
                             passes+=1
                         except Exception as e:
-                            v=str(e)
+                            v=str(e).split(':',1)[0]
                             print('FORMAL_MUTATION_LOCAL_ONLY',member,menu,'FAILED',type(e).__name__,v if v.isupper() and v.replace('_','').isalnum() and len(v)<80 else '',flush=True)
                     raw,fresh=checked_ledger(owner,token=token)
                     assert fresh['sha256Checksum']==metadata['sha256Checksum']

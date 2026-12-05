@@ -2229,3 +2229,376 @@ jobs:
             done
             rmdir "$tmp"
             echo PUBLIC_MENUS_STAGED_NO_PUBLIC_ROUTE
+
+  stage-latest-pm-releases:
+    if: github.event.head_commit.message == 'Install pinned PM releases in the private family staging runtime'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Verify and install the approved 04 13 14 packages without publishing
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          LW_DIR: ${{ vars.HOSTINGER_SITE_DIRECTORY }}
+        with:
+          host: ${{ secrets.HOSTINGER_SFTP_HOST }}
+          username: ${{ secrets.HOSTINGER_SFTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
+          port: 65002
+          envs: LW_DIR
+          command_timeout: 250s
+          script: |
+            set -eu
+            root="${LW_DIR%/}"
+            case "$root" in public_html|*/public_html) ;; *) exit 1 ;; esac
+            parent="$(dirname "$root")"
+            private="$parent/.livingwater-android-pilot"
+            dest="$private/formal-stage"
+            test -d "$dest" && test ! -L "$dest" && test ! -e "$dest/enabled"
+            umask 077
+            tmp="$(mktemp -d "$private/pm-install.XXXXXXXX")"
+            export PYTHONDONTWRITEBYTECODE=1
+            cat > "$tmp/stage_pm_releases.py" <<'LW_PM_0'
+            """Provision the PM-approved release packages on Hostinger, outside public_html.
+            Select only exact approved names and SHA-256; no Drive IDs or OAuth values logged.
+            """
+            import hashlib,importlib.util,json,os,re,stat,sys,tempfile
+            from pathlib import Path,PurePosixPath
+            from zipfile import ZipFile
+            from urllib.parse import urlencode
+            from drive_live02 import fetch,OAUTH,DRIVE
+            from existing_oauth import read_legacy_configuration
+            
+            PACKS={
+             '04':('Family_Menu04_Runtime_93433e9.zip','32f61af72e15b2198ed2c27b0425ccbef5f5e52af9c54a1b87530d8523374c41','93433e9a7dd39e3f3ccc8e46e13e92e3b8aa2c28',340),
+             'Arthur14':('Arthur_Menu14_Runtime_R5.5.4-Arthur14-v1.3.zip','7b6de9a9f6769863c622ea1701c4e6a66d689118598feb1403e5cc4984eda5f5','R5.5.4-Arthur14-v1.3',33),
+             'Family14':('Family_Menu14_13_正式共用程式_R5.5.4-Family14-v1.0.zip','ad7cf4b376141e91ff067f0d6686c8c40bc3b49a24eb326acfd750c9f032dbcd','R5.5.4-Family14-v1.0',35),
+             'W6':('W6_工程驗收完成_完整交付_20261021.zip','b9b8d6eb1718b510f82e41e925f7a9145880caa8d3fe0a2dec4320ada515796e',None,None),
+            }
+            FILE_ID=re.compile(r'[A-Za-z0-9_-]{15,140}\Z')
+            LIMIT=64*1024*1024
+            
+            def private_root(p):
+                if p.is_symlink() or not p.is_dir() or p.stat().st_mode&0o077 or p.stat().st_uid!=os.geteuid():
+                    raise PermissionError('RELEASE_STAGE_NOT_PRIVATE')
+                return p
+            
+            def approved_drive_file(name,want,token):
+                args={'q':f"name = '{name}' and trashed = false",
+                    'fields':'nextPageToken,files(id,name,size,sha256Checksum,trashed,shared,mimeType)',
+                    'pageSize':100}
+                matches={}
+                for _ in range(4):
+                    payload=json.loads(fetch(DRIVE.rstrip('/')+'?'+urlencode(args),token=token,limit=256*1024))
+                    for item in payload['files']:
+                        if (item.get('name')==name and item.get('sha256Checksum')==want
+                                and item.get('trashed') is False and item.get('shared') is False
+                                and FILE_ID.fullmatch(str(item.get('id',''))) and 0<int(item.get('size',0))<=LIMIT):
+                            matches[item['id']]=item
+                    page=payload.get('nextPageToken')
+                    if not page: break
+                    args['pageToken']=page
+                else: raise ValueError('PACKAGE_LIST_INCOMPLETE')
+                if len(matches)!=1: raise PermissionError('EXACT_PACKAGE_NOT_FOUND')
+                return next(iter(matches.values()))
+            
+            def extract_exact(zpath,folder,version,count):
+                with ZipFile(zpath) as z:
+                    names=z.namelist()
+                    if len(names)!=len(set(names)): raise ValueError('DUPLICATE_ZIP_ENTRY')
+                    manifest=json.loads(z.read('RELEASE.json'))
+                    files=manifest['files']
+                    if len(files)!=count or manifest.get('release_commit',manifest.get('version'))!=version:
+                        raise ValueError('BAD_PM_MANIFEST')
+                    inventory={i.filename:i for i in z.infolist() if not i.is_dir()}
+                    if set(inventory)!=set(files)|{'RELEASE.json'} or sum(x.file_size for x in inventory.values())>128*1024*1024:
+                        raise ValueError('PM_ARCHIVE_INVENTORY_INVALID')
+                    for name,check in files.items():
+                        path=PurePosixPath(name)
+                        if path.is_absolute() or '..' in path.parts or '\\' in name or stat.S_ISLNK(inventory[name].external_attr>>16):
+                            raise ValueError('UNSAFE_PM_ARCHIVE_ENTRY')
+                        data=z.read(name)
+                        expected=check if isinstance(check,str) else check['sha256']
+                        if hashlib.sha256(data).hexdigest()!=expected or (isinstance(check,dict) and check.get('bytes')!=len(data)):
+                            raise ValueError('PM_RELEASE_FILE_HASH_MISMATCH')
+                        target=folder.joinpath(*path.parts)
+                        target.parent.mkdir(parents=True,exist_ok=True)
+                        target.write_bytes(data)
+                    (folder/'RELEASE.json').write_bytes(z.read('RELEASE.json'))
+            
+            def run(oldroot,dest):
+                dest=private_root(dest)
+                c=read_legacy_configuration(oldroot)['google_oauth']
+                token=json.loads(fetch(OAUTH,form=dict(client_id=c['client_id'],client_secret=c['client_secret'],
+                                refresh_token=c['refresh_token'],grant_type='refresh_token')))['access_token']
+                if not isinstance(token,str) or not re.fullmatch(r'[!-~]{30,4000}',token): raise PermissionError('DRIVE_GRANT_INVALID')
+                # Stage as a single generation; if anything fails the older generation is untouched.
+                p=Path(tempfile.mkdtemp(prefix='pm-',dir=dest))
+                ok=0
+                try:
+                    for group,(name,sha,version,count) in PACKS.items():
+                        item=approved_drive_file(name,sha,token)
+                        payload=fetch(DRIVE+item['id']+'?alt=media',token=token,limit=LIMIT)
+                        if len(payload)!=int(item['size']) or hashlib.sha256(payload).hexdigest()!=sha:
+                            raise ValueError('PM_RELEASE_ARCHIVE_CHANGED')
+                        archive=p/f'{group}.zip'
+                        archive.write_bytes(payload)
+                        if version: extract_exact(archive,p/group,version,count)
+                        print('PINNED_PM_RELEASE_OK',group,count or 'mother-template')
+                        ok+=1
+                    pointer=dest/'active-pm-release'
+                    if pointer.is_symlink(): raise PermissionError('UNSAFE_RELEASE_POINTER')
+                    fd,temp=tempfile.mkstemp(prefix='.release-',dir=dest)
+                    with os.fdopen(fd,'w') as f: f.write(p.name+'\n');f.flush();os.fsync(f.fileno())
+                    os.replace(temp,pointer)
+                    print('APPROVED_PM_PACKAGES_STAGED',ok)
+                except Exception:
+                    import shutil
+                    shutil.rmtree(p)
+                    raise
+            
+            if __name__=='__main__':
+                os.umask(0o077)
+                try: run(*map(Path,sys.argv[1:3]))
+                except Exception as e:
+                    print('PM_RUNTIME_STAGE_FAILURE',type(e).__name__)
+                    sys.exit(1)
+            LW_PM_0
+            cat > "$tmp/release_routes.py" <<'LW_PM_1'
+            """Use the approved PM releases for the mobile host, not a new investment or report engine."""
+            from pathlib import Path
+            from importlib.util import spec_from_file_location,module_from_spec
+            import hashlib,json,re,stat,tempfile
+            from family_menu02 import HOUSEHOLD_NAMES
+            from stage_pm_releases import PACKS
+            
+            FAMILY=Path('系統工程')/'Family'
+            
+            def load(path,label):
+                spec=spec_from_file_location(label,path)
+                if spec is None or spec.loader is None: raise ValueError('PM_MODULE_MISSING')
+                module=module_from_spec(spec)
+                spec.loader.exec_module(module)
+                return module
+            
+            def sha(path):
+                with path.open('rb') as f:
+                    h=hashlib.sha256()
+                    for chunk in iter(lambda:f.read(512*1024),b''):h.update(chunk)
+                return h.hexdigest()
+            
+            def generation(parent):
+                marker=parent/'active-pm-release'
+                if marker.is_symlink() or not marker.is_file() or marker.stat().st_mode&0o077:
+                    raise ValueError('PM_RELEASE_PENDING')
+                name=marker.read_text().strip()
+                if not re.fullmatch(r'pm-[A-Za-z0-9_]{8}',name):
+                    raise ValueError('PM_RELEASE_POINTER_INVALID')
+                directory=parent/name
+                if directory.is_symlink() or not directory.is_dir() or stat.S_IMODE(directory.stat().st_mode)&0o077:
+                    raise ValueError('PM_RELEASE_GENERATION_INVALID')
+                return directory
+            
+            def _report_root(g,account,stage):
+                if account not in HOUSEHOLD_NAMES: raise PermissionError('FORMAL_ACCOUNT_REQUIRED')
+                group='Arthur14' if account=='AR' else 'Family14'
+                path=g/group
+                m=json.loads((path/'RELEASE.json').read_bytes())
+                version=PACKS[group][2]
+                if m.get('version')!=version:
+                    raise ValueError('REPORT_RUNTIME_WRONG_VERSION')
+                return path/stage/FAMILY,version
+            
+            def select04_from_pm(g,work,*,work_dir,fetch_drive,source_options,payload=None):
+                p=g/'04'
+                release=json.loads((p/'RELEASE.json').read_bytes())
+                if release.get('release_commit')!=PACKS['04'][2]:
+                    raise ValueError('DEPLOYMENT_PACE_RUNTIME_WRONG_VERSION')
+                entry=load(p/'menu04_release.py','apk_pm_menu04')
+                return entry.select04(work,work_dir=work_dir,fetch_drive=fetch_drive,menu04=source_options,payload=payload)
+            
+            def menu13_from_pm(g, account):
+                path,version=_report_root(g,account,'standalone13')
+                entry=load(path/'W8/menu13_report_lookup.py','apk_pm_menu13')
+                return entry.report_lookup_stage,version
+            
+            def menu14_from_pm(g, account, *, trusted_options, payload):
+                """Render/prepare only. Caller must upload and read back all original files."""
+                path,version=_report_root(g,account,'standalone14')
+                template=g/'W6.zip'
+                if not template.is_file() or template.is_symlink() or sha(template)!=PACKS['W6'][1]:
+                    raise ValueError('W6_APPROVED_TEMPLATE_REQUIRED')
+                if account!=trusted_options.get('login_account'):
+                    raise PermissionError('REPORT_WORK_ACCOUNT_MISMATCH')
+                entry=load(path/'W8/on_demand_project.py','apk_pm_menu14')
+                options=dict(trusted_options,approved_w6_archive=template)
+                reply=entry.build_project_menu(**options).select(14,payload=payload)
+                return {'pm_release':version,'work_reply':reply,'delivery_confirmed':False}
+            LW_PM_1
+            cat > "$tmp/device_binding.py" <<'LW_PM_2'
+            """One-time device approval for the private Family portal.
+            
+            The browser never displays or asks for a new code. A public PIN may request a
+            binding but never approve it: only an operator with verified household consent
+            may approve the specific pending device through the private admin command.
+            """
+            from contextlib import contextmanager
+            from pathlib import Path
+            import hashlib,os,re,secrets,sqlite3,stat,time
+            NAMES=frozenset(('Arthur','Joseph','MOU','Lilian'))
+            COOKIE=re.compile(r'[0-9a-f]{64}\Z')
+            LABEL=re.compile(r'[0-9a-f]{16}\Z')
+            
+            @contextmanager
+            def database(path,create=False):
+                path=Path(path)
+                parent=path.parent
+                owner=os.geteuid()
+                if (not path.is_absolute() or parent.is_symlink() or not parent.is_dir() or parent.stat().st_uid!=owner
+                    or stat.S_IMODE(parent.stat().st_mode)&0o077):
+                    raise PermissionError('PRIVATE_AUTH_DIRECTORY_REQUIRED')
+                if create and not path.exists():
+                    try: os.close(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600))
+                    except FileExistsError: pass
+                if path.is_symlink() or not path.is_file() or path.stat().st_uid!=owner or path.stat().st_mode & 0o077:
+                    raise PermissionError('PRIVATE_AUTH_FILE_REQUIRED')
+                conn=sqlite3.connect(path.resolve(strict=True).as_uri()+'?mode=rw',uri=True,timeout=3)
+                try:
+                    conn.row_factory=sqlite3.Row
+                    with conn:
+                        if create:
+                            conn.execute('CREATE TABLE IF NOT EXISTS pending_device (digest TEXT PRIMARY KEY,label TEXT UNIQUE NOT NULL,member TEXT NOT NULL,requested_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,approved_at INTEGER)')
+                            conn.execute('CREATE TABLE IF NOT EXISTS paired_devices (digest TEXT PRIMARY KEY,member TEXT NOT NULL,approved_at INTEGER NOT NULL,revoked_at INTEGER)')
+                            conn.execute('CREATE TABLE IF NOT EXISTS enrolled_sessions (cookie_hash TEXT PRIMARY KEY,member TEXT NOT NULL,thread_id TEXT NOT NULL,expires_at INTEGER NOT NULL,revoked_at INTEGER)')
+                        yield conn
+                finally:
+                    conn.close()
+            
+            def digest(raw):
+                return hashlib.sha256(raw.encode('ascii')).hexdigest()
+            
+            def start(path, member, *, pin_was_verified, now):
+                if member not in NAMES or pin_was_verified is not True:
+                    raise PermissionError('PIN_REQUIRED')
+                token,label=secrets.token_hex(32),secrets.token_hex(8)
+                with database(path,create=True) as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    c.execute('DELETE FROM pending_device WHERE expires_at<=?',(now,))
+                    n=c.execute('SELECT count(*) FROM pending_device WHERE member=? AND approved_at IS NULL',(member,)).fetchone()[0]
+                    if n>=4: raise PermissionError('PENDING_LIMIT')
+                    c.execute('INSERT INTO pending_device VALUES (?,?,?,?,?,NULL)',(digest(token),label,member,now,now+900))
+                return {'pending_cookie':token,'reference':label,'expires_at':now+900}
+            
+            def pending_list(path,*,now):
+                with database(path) as c:
+                    return [dict(r) for r in c.execute('SELECT label,member,requested_at FROM pending_device WHERE approved_at IS NULL AND expires_at>? ORDER BY requested_at',(now,))]
+            
+            def approve(path, reference, member, *, consent_verified, now):
+                if member not in NAMES or not isinstance(reference,str) or not LABEL.fullmatch(reference) or consent_verified is not True:
+                    raise PermissionError('VERIFIED_DEVICE_APPROVAL_REQUIRED')
+                with database(path) as c:
+                    r=c.execute('UPDATE pending_device SET approved_at=? WHERE label=? AND member=? AND approved_at IS NULL AND expires_at>?',(now,reference,member,now))
+                    if r.rowcount!=1: raise PermissionError('DEVICE_REQUEST_NOT_FOUND')
+            
+            def redeem(path,pending_cookie,member,*,now):
+                if member not in NAMES or not isinstance(pending_cookie,str) or not COOKIE.fullmatch(pending_cookie):
+                    raise PermissionError('DEVICE_REQUEST_NOT_FOUND')
+                token=secrets.token_hex(32)
+                key=digest(pending_cookie)
+                with database(path) as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    r=c.execute('SELECT approved_at FROM pending_device WHERE digest=? AND member=? AND expires_at>?',(key,member,now)).fetchone()
+                    if r is None: raise PermissionError('DEVICE_REQUEST_NOT_FOUND')
+                    if r[0] is None: return None
+                    c.execute('DELETE FROM pending_device WHERE digest=?',(key,))
+                    c.execute('INSERT INTO paired_devices VALUES (?,?,?,NULL)',(digest(token),member,now))
+                return token
+            
+            def start_session(path, pair_cookie, member, *, pin_was_verified, now):
+                if member not in NAMES or pin_was_verified is not True or not isinstance(pair_cookie,str) or not COOKIE.fullmatch(pair_cookie):
+                    raise PermissionError('APPROVED_DEVICE_REQUIRED')
+                token=secrets.token_hex(32)
+                key=digest(pair_cookie)
+                with database(path) as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    if c.execute('SELECT 1 FROM paired_devices WHERE digest=? AND member=? AND revoked_at IS NULL',(key,member)).fetchone() is None:
+                        raise PermissionError('APPROVED_DEVICE_REQUIRED')
+                    c.execute('DELETE FROM enrolled_sessions WHERE expires_at<=?',(now,))
+                    c.execute('INSERT INTO enrolled_sessions VALUES (?,?,?,?,NULL)',(digest(token),member,secrets.token_hex(16),now+30*86400))
+                return token
+            
+            if __name__=='__main__':
+                import argparse,json
+                p=argparse.ArgumentParser();p.add_argument('path',type=Path)
+                cmds=p.add_subparsers(dest='command',required=True)
+                cmds.add_parser('pending')
+                a=cmds.add_parser('approve');a.add_argument('reference');a.add_argument('member',choices=sorted(NAMES));a.add_argument('--verified-owner-consent',action='store_true',required=True)
+                ns=p.parse_args();now=int(time.time())
+                if ns.command=='pending':
+                    print(json.dumps(pending_list(ns.path,now=now)))
+                else:
+                    approve(ns.path,ns.reference,ns.member,consent_verified=ns.verified_owner_consent,now=now)
+                    print('DEVICE_BINDING_APPROVED')
+            LW_PM_2
+            cat > "$tmp/test_device_binding.py" <<'LW_PM_3'
+            import tempfile,unittest
+            from pathlib import Path
+            from device_binding import start,approve,redeem,pending_list,start_session
+            from server import lookup,revoke
+            
+            class Enrollment(unittest.TestCase):
+                def test_pin_cannot_grant_private_access(self):
+                    with tempfile.TemporaryDirectory() as t:
+                        p=Path(t)/'sessions.sqlite'
+                        with self.assertRaises(PermissionError): start(p,'Arthur',pin_was_verified=False,now=1)
+                        request=start(p,'Arthur',pin_was_verified=True,now=2)
+                        secret=request['pending_cookie']
+                        self.assertIsNone(lookup(secret,db=p,now=3))
+                        self.assertIsNone(redeem(p,secret,'Arthur',now=4))
+                        self.assertNotIn('pending_cookie',str(pending_list(p,now=4)))
+                        with self.assertRaises(PermissionError): approve(p,request['reference'],'Arthur',consent_verified=False,now=5)
+                        with self.assertRaises(PermissionError): approve(p,request['reference'],'Joseph',consent_verified=True,now=5)
+                        approve(p,request['reference'],'Arthur',consent_verified=True,now=5)
+                        with self.assertRaises(PermissionError): redeem(p,secret,'Joseph',now=6)
+                        device=redeem(p,secret,'Arthur',now=6)
+                        self.assertIsNone(lookup(device,db=p,now=6))
+                        with self.assertRaises(PermissionError):
+                            start_session(p,device,'Joseph',pin_was_verified=True,now=6)
+                        token=start_session(p,device,'Arthur',pin_was_verified=True,now=7)
+                        self.assertEqual(lookup(token,db=p,now=7)['member'],'Arthur')
+                        self.assertTrue(revoke(token,db=p,now=8))
+                        self.assertIsNone(lookup(token,db=p,now=8))
+                        token=start_session(p,device,'Arthur',pin_was_verified=True,now=9)
+                        self.assertEqual(lookup(token,db=p,now=9)['member'],'Arthur')
+                        with self.assertRaises(PermissionError): redeem(p,secret,'Arthur',now=7)
+                def test_expiry(self):
+                    with tempfile.TemporaryDirectory() as t:
+                        p=Path(t)/'sessions.sqlite'
+                        q=start(p,'MOU',pin_was_verified=True,now=1)
+                        with self.assertRaises(PermissionError): approve(p,q['reference'],'MOU',consent_verified=True,now=903)
+            LW_PM_3
+            cd "$tmp"
+            export PYTHONPATH="$(pwd):$(realpath "$dest")"
+            python3 -m unittest test_device_binding -q
+            python3 stage_pm_releases.py "$parent/.family-b07-service" "$dest"
+            python3 - "$dest" <<'PY'
+            from pathlib import Path
+            import sys
+            from release_routes import generation,menu13_from_pm,select04_from_pm
+            from stage_pm_releases import PACKS
+            g=generation(Path(sys.argv[1]))
+            for acct in ('AR','JO','MOU','LI'):
+                f,ver=menu13_from_pm(g,acct)
+                assert f.__name__=='report_lookup_stage' and ver==PACKS['Arthur14' if acct=='AR' else 'Family14'][2]
+            class Wrong:
+                number=13
+            try:
+                select04_from_pm(g,Wrong(),work_dir=g,fetch_drive=None,source_options={})
+            except ValueError as e:
+                assert str(e)=='MENU04_RELEASE_REQUIRES_OPTION_04'
+            else: raise AssertionError('unexpected operation')
+            print('PM_04_13_14_MOBILE_BINDINGS_READY_FOR_PRIVATE_INTEGRATION')
+            PY
+            cd "$dest"
+            for f in "$tmp"/*.py; do test ! -L "$dest/$(basename "$f")"; mv "$f" "$dest/"; done
+            rmdir "$tmp"
+            test ! -e "$root/livingwater-android-pilot/formal-menu.php"

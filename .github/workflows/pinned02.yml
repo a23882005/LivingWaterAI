@@ -14,7 +14,7 @@ jobs:
           persist-credentials: false
       - name: Build the synthetic probe
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           bash ci/build.sh
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm

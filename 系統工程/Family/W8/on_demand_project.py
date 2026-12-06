@@ -20,8 +20,7 @@ ROOT=Path(__file__).resolve().parent
 FAMILY_NAMES={"MOU":"mou","JO":"Joseph","AR":"Arthur","LI":"Lilian"}
 RESOURCE_KEYS={"MOU":"family.mou","JO":"family.joseph",
                "AR":"family.arthur","LI":"family.lilian"}
-ARTHUR_MENU14_RELEASE_VERSION = "R5.5.4-Arthur14-v1.3"
-FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.1"
+FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.2"
 
 
 def _load(path, name):
@@ -227,10 +226,11 @@ def build_project_menu(*, family_login, project_name, login_account,
                     "date":date,"trade_authorization":"NONE"}
         handlers["previous_report"]=previous_report_lookup
 
-        ar_report_analysis = (login_account == "AR" and (
-            trusted_analysis_source_producer is not None
-            or trusted_arthur_current_observations is not None))
-        bound_report_analysis = ar_report_analysis or trusted_member_current_observations is not None
+        bound_report_analysis = (
+            trusted_member_current_observations is not None
+            or trusted_arthur_current_observations is not None
+            or (login_account == "AR" and trusted_analysis_source_producer is not None)
+        )
         if ((trusted_w6_current_input_producer is not None or bound_report_analysis)
                 and (approved_w6_archive is not None
                      or approved_w6_renderer is not None)
@@ -285,10 +285,7 @@ def build_project_menu(*, family_login, project_name, login_account,
                     rendered,account=login_account,client_id=client_id,
                     folder_id=official_report_folder_id,
                     output_dir=report_staging_dir)
-                if trusted_member_current_observations is not None:
-                    plan["menu14_release"] = FAMILY_MENU14_RELEASE_VERSION
-                elif login_account == "AR":
-                    plan["menu14_release"] = ARTHUR_MENU14_RELEASE_VERSION
+                plan["menu14_release"] = FAMILY_MENU14_RELEASE_VERSION
                 if bound_report_analysis:
                     plan["menu14_analysis_sha256"] = sha256(
                         (ROOT / "on_demand_analysis.py").read_bytes()).hexdigest()

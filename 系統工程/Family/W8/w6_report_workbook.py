@@ -1,6 +1,7 @@
 """Menu 14: chapter workbook, saved-cell CSV export, and verified render input."""
 import csv
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
 from hashlib import sha256
 from io import BytesIO
@@ -93,21 +94,54 @@ def _rows(data, market, source):
             + [[f"views:{k}", canonical(v)] for k, v in radar["views"].items()]),
         SHEETS[17]: [["券商帳戶", "標的", "數量", "估值TWD", "行情來源", "持倉來源"]],
     }
+    details = data.get("menu14_report_details") or {}
+    planning = details.get("planning")
+    if planning:
+        rows[SHEETS[3]].extend([
+            ["申報現金折合", planning["cash_twd"], "TWD", "本輪可換算的帳列申報現金"],
+            ["規劃參考合計", planning["total_twd"], "TWD", "已估證券與可換算申報現金"],
+            ["主要待核項目", "、".join(data["missing_inputs"]), "", "本輪分析回件"],
+        ])
+    if details.get("holding_marks"):
+        rows[SHEETS[17]][0].extend(["股數日期", "收盤日期", "收盤價", "報價幣別"])
     quotes = {(r["account_key"], r["instrument_key"]): r for r in market.get("position_values_twd", [])}
     for r in source.get("actual_position_records", []):
         quote = quotes.get((r["account_key"], r["instrument_key"]))
         if quote is None and not partial:
             raise ValueError("W6_WORKBOOK_POSITION_PRICE_REQUIRED")
-        rows[SHEETS[17]].append([r["account_key"], r["ticker"], r["quantity"],
-                                str(quote["market_value_twd"]) if quote else "",
-                                quote["source_reference"] if quote else "",
-                                r.get("source_reference")])
+        row = [r["account_key"], r["ticker"], r["quantity"],
+               str(quote["market_value_twd"]) if quote else "",
+               quote["source_reference"] if quote else "", r.get("source_reference")]
+        if details.get("holding_marks"):
+            taipei = timezone(timedelta(hours=8))
+            quantity_at = datetime.fromisoformat(r["as_of_utc"]).astimezone(taipei)
+            price_at = datetime.fromisoformat(quote["price_observed_at"]).astimezone(taipei) if quote else None
+            row.extend([quantity_at.strftime("%Y/%m/%d %H:%M:%S（台灣）"),
+                        price_at.strftime("%Y/%m/%d %H:%M:%S（台灣）") if price_at else "",
+                        quote["price"] if quote else "", quote["price_currency"] if quote else ""])
+        rows[SHEETS[17]].append(row)
     for key, sheet in SECTIONS.items():
         rows[sheet] = [["項目", "內容", "來源", "其他欄位（JSON）"]] + [
             [x["heading"], x["body"], x["source_reference"],
              canonical({k: v for k, v in x.items() if k not in ("heading", "body", "source_reference")})]
             for x in report_sections[key]
         ]
+    if details:
+        for row in details.get("reported_unpriced", []):
+            rows[SHEETS[5]].append([row["label"], row["source_reference"], "本人申報，待估"])
+        prefs = details.get("presentation", {}).get("preferences", {})
+        if prefs:
+            rows[SHEETS[6]][0].extend(["本輪確認需求", "需求比例"])
+            for row in rows[SHEETS[6]][1:]:
+                pref = prefs.get(row[0], {})
+                row.extend([pref.get("label", ""), pref.get("weight", "")])
+            supplemental = [[symbol, "", "", "", pref["label"], pref["weight"]]
+                            for symbol, pref in prefs.items()
+                            if not any(row[0] == symbol for row in rows[SHEETS[6]][1:])]
+            for row in supplemental:
+                # Supplemental preferences are a separate display column and
+                # cannot become formal allocation rows.
+                rows[SHEETS[3]].append([row[0] + "本輪確認需求", row[-1], "比例", row[-2]])
     for sheet, matrix in rows.items():
         for row in matrix:
             if any(isinstance(v, str) and len(v.encode("utf-16-le")) // 2 > 32767 for v in row):
@@ -122,7 +156,7 @@ def _csv_rows(directory, i):
 
 def _read_chapters(directory, expected_digest):
     def fields(i, columns):
-        return [dict(zip(columns, row[:-1], strict=True)) for row in _csv_rows(directory, i)]
+        return [dict(zip(columns, row[:len(columns)], strict=True)) for row in _csv_rows(directory, i)]
 
     result = {key: json.loads(value) for key, value in _csv_rows(directory, 1)}
     result.update(current_total_twd=_csv_rows(directory, 3)[0][1],
@@ -152,7 +186,7 @@ def _python_formula_controls(rows):
     controls = {
         SHEETS[4]: (5, "實際試算權重", 2, Decimal("0.00000001"),
                     f"=VALUE(D{{row}})/VALUE({total_ref})"),
-        SHEETS[6]: (5, "目標試算金額TWD", 3, Decimal("0.005"),
+        SHEETS[6]: (max(5, len(rows[SHEETS[6]][0])), "目標試算金額TWD", 3, Decimal("0.005"),
                     f"=VALUE(C{{row}})*VALUE({total_ref})"),
         SHEETS[7]: (8, "漂移試算TWD", 6, Decimal("0.005"),
                     "=VALUE(B{row})-VALUE(C{row})"),

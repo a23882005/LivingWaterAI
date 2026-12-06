@@ -250,15 +250,25 @@ def _market_blocks(details):
     original = _section_items([{"heading": "Task 發布時間與市場基準", "body": baseline,
                                 "source_reference": "開啟原 Task 回件", "source_url": task["source_url"]}])
     scenario_rows = [[str(cell).replace("；", "\n") for cell in row] for row in task["scenario_rows"]]
+    missing = task.get("missing_by_page", {})
+    simulation_table = ('<div class="forecast-grid">' + _table(task["scenario_columns"], scenario_rows)
+                        + '</div>') if scenario_rows else None
     simulations = [*original,
-                   '<p>各情境列出原 Task 的研究估計機率與指數報酬範圍。</p>',
-                   '<div class="forecast-grid">' + _table(task["scenario_columns"], scenario_rows) + '</div>',
+                   *([simulation_table] if simulation_table else []),
                    *_optional_cards([("中心情境", task["central_notes"]),
                                      ("向上改判條件", task["up_conditions"]),
                                      ("向下改判條件", task["down_conditions"])])]
-    institutions = [*_optional_cards([("季度 Macro-SaFe 與五大機構", task["institution_intro"])]),
-                    COMPACT_TABLE + _table(task["institution_columns"], task["institution_rows"]) + '</div>',
+    if missing.get("scenario"):
+        simulations.append(_card("原 Task 未列", "、".join(missing["scenario"])))
+    if scenario_rows and not any(re.search(r'三年|3年|36個月', row[0]) for row in scenario_rows):
+        simulations.append(_card("未來三年", "原 Task 未發布三年情境，保留原表已發布的各項期間。"))
+    institutions = [*original,
+                    *_optional_cards([("季度 Macro-SaFe 與五大機構", task["institution_intro"])]),
+                    *([COMPACT_TABLE + _table(task["institution_columns"], task["institution_rows"]) + '</div>']
+                      if task["institution_rows"] else []),
                     *_optional_cards([("原 Task 補充", task["institution_note"])])]
+    if missing.get("institution"):
+        institutions.append(_card("原 Task 未列", "、".join(missing["institution"])))
     return [_report_block(8, title, simulations), _report_block(8, title, institutions)]
 
 
@@ -339,8 +349,8 @@ def _comparison_blocks(data, unpriced):
         planned = target.get(symbol, Decimal(0))
         if symbol.endswith("_CASH"):
             rows.append([label, "現金另列", _format_pct(planned), "現金另列"])
-        elif symbol in unpriced or not current:
-            rows.append([label, "待估值", _format_pct(planned), "待估值"])
+        elif symbol in unpriced or not current or (unpriced and symbol not in current):
+            rows.append([label, "待估值", _format_pct(planned) if symbol in target else "—", "待核對"])
         else:
             actual = current.get(symbol, Decimal(0))
             rows.append([label, _format_pct(actual), _format_pct(planned), _difference(actual, planned)])
@@ -399,8 +409,24 @@ def _planning_blocks(sections, details):
     budget_rows = [[_target_label(symbol), _format_pct(weight), _format_money(value)] for symbol, weight, value in plan["budget_rows"]]
     if budget_rows:
         budget_rows.append(["合計", "100.00%", _format_money(plan["total_twd"])])
-    annotations = [row for row in sections if "planning" not in row]
-    return [*_section_items(annotations), _card("規劃參考基數", summary),
+    execution = details.get("execution", [])
+    executed = {row["symbol"]: row for row in execution}
+    symbols = list(dict.fromkeys([row[0] for row in plan["budget_rows"]] + list(executed)))
+    execution_rows = []
+    for symbol in symbols:
+        row = executed.get(symbol, {})
+        amount = (f'{row["currency"]} {_format_money(row["amount"])}'
+                  if row.get("amount") is not None else "待正式回件")
+        execution_rows.append([_target_label(symbol), amount, row.get("schedule") or "待正式回件",
+                               row.get("source_reference", "同戶同輪 04 回件")])
+    if not execution_rows:
+        execution_rows.append(["本輪", "待正式回件", "待正式回件", "同戶同輪 04 回件"])
+    annotations = [row for row in sections if "planning" not in row and row["heading"] != "投入金額與時程"
+                   and not row["heading"].endswith(" 04 正式回件")]
+    execution_columns = ["標的／核准用途", "04 正式投入金額", "04 正式時程", "來源"]
+    return [*(_source_table(execution_columns, execution_rows[i:i + 7], 3)
+              for i in range(0, len(execution_rows), 7)),
+            *_section_items(annotations), _card("規劃參考基數", summary),
             *(_source_table(columns, cash_rows[i:i + 7], 5) for i in range(0, len(cash_rows), 7)),
             *_table_groups(["標的／核准用途", "核准比例", "規劃參考（TWD）"], budget_rows)]
 
@@ -445,17 +471,58 @@ def _menu14_blocks(data, details):
     unpriced = {row[0] for row in holdings if row[2] in (None, "")}
     unpriced.update((details.get("planning") or {}).get("unpriced_symbols", []))
     details_priced = [[symbol, quantity, _format_money(value)] for symbol, quantity, value in holdings if value not in (None, "")]
+    reported = details.get("reported_unpriced", [])
+    marks = details.get("holding_marks", [])
+    dates = lambda key: "、".join(dict.fromkeys(
+        datetime.fromisoformat(row[key]).astimezone(TAIPEI).strftime("%Y/%m/%d %H:%M") for row in marks))
+    if marks and data["current_total_twd"] is not None:
+        mark_values = f'股數日期（台灣）{dates("quantity_as_of")}；收盤價日期（台灣）{dates("price_observed_at")}。'
+        blocks[2]["parts"].insert(0, _card(
+            "僅含已估部位",
+            f'以已估證券小計 TWD {_format_money(data["current_total_twd"])} 為 100% 分母。'
+            f'依帳列股數乘以核對過的收盤價，外幣另按已核匯率折算。{mark_values}'
+            '申報現金和待估部位各自列示。'))
+    for row in reported:
+        short_date = datetime.fromisoformat(row["as_of"]).astimezone(TAIPEI).strftime("%Y/%m/%d")
+        item = {"heading": row["label"],
+                "body": f'{short_date} 本人申報約 {row["currency"]} {_format_money(row["amount"])}。'
+                        '券商和逐檔部位待核，列於估值、餅圖及規劃基數之外。',
+                "source_reference": row["source_reference"]}
+        blocks[3]["parts"].extend(_section_items([item]))
+    if unpriced:
+        blocks[3]["parts"].append(_card("待估部位", "、".join(sorted(unpriced))))
+    preferences = details.get("presentation", {}).get("preferences", {})
     blocks[3]["parts"].extend(_table_groups(["標的", "帳列數量", "估值（TWD）"], details_priced, 16))
     if unpriced:
-        coverage = _card("已估值持倉的涵蓋範圍", '待估部位為 ' + '、'.join(sorted(unpriced)) + '。')
-        blocks[2]["parts"].insert(0, coverage)
+        coverage = _card("未納入的部位", "、".join(sorted(unpriced)))
+        blocks[2]["parts"].append(coverage)
     target_rows = [[i, _target_label(row["代碼"]), _format_pct(row["權重"])]
                    for i, row in enumerate(data["target"], 1)]
+    target_columns = ["圖例", "標的／用途", "正式目標"]
+    if preferences:
+        target_columns.append("本輪確認需求")
+        for item, row in zip(target_rows, data["target"]):
+            preference = preferences.get(row["代碼"])
+            item.append((_format_pct(preference["weight"]) + " " + preference["label"]) if preference else "—")
+        target_symbols = {row["代碼"] for row in data["target"]}
+        target_rows.extend(["—", _target_label(symbol), "—", _format_pct(pref["weight"]) + " " + pref["label"]]
+                           for symbol, pref in preferences.items() if symbol not in target_symbols)
     blocks[4]["parts"] = [_card("核准目標版本", data["target_version"]),
                           '<div class="piegrid"><div>' + _pie(data["target"]) + '</div><div>' +
-                          _table(["圖例", "標的／用途", "正式目標"], target_rows) + '</div></div>']
+                          _table(target_columns, target_rows) + '</div></div>']
+    if preferences:
+        blocks[4]["parts"].extend(_section_items([{
+            "heading": "本輪確認需求", "body": "沿已核准目標計算正式比例。本輪確認需求在同表獨立列示。",
+            "source_reference": details["presentation"]["source_reference"],
+        }]))
     blocks[5]["parts"] = _comparison_blocks(data, unpriced)
     normalized_weights = {row["代碼"]: row["權重"] for row in data["target"]}
+    if "SGOV" in normalized_weights and "SGOV" in preferences:
+        pref = preferences["SGOV"]
+        blocks[6]["parts"].insert(0, _table(["SGOV 口徑", "比例"], [
+            ["正式目標", _format_pct(normalized_weights["SGOV"])],
+            [pref["label"], _format_pct(pref["weight"])],
+        ]))
     if {"SGOV_BOND", "SGOV_DRY"} <= normalized_weights.keys():
         blocks[6]["parts"].insert(0, _table(["SGOV 核准用途", "正式目標比例"],
                                    [[_target_label(key), _format_pct(normalized_weights[key])]
@@ -464,9 +531,18 @@ def _menu14_blocks(data, details):
     blocks[10]["parts"] = _planning_blocks(sections["actions"], details)
     blocks[11]["parts"] = _risk_blocks(data, sections["risks"])
     blocks[12]["parts"] = _education_blocks(data, unpriced, details.get("education"))
-    if (plan := details.get("planning")) and plan["total_twd"] is not None:
-        blocks[1]["parts"].append(_card("規劃參考合計（已估證券與已換算申報現金）",
-                                         f'TWD {_format_money(plan["total_twd"])}。'))
+    if plan := details.get("planning"):
+        blocks[1]["parts"] = [
+            _card(label, f"TWD {_format_money(plan[key])}" if plan[key] is not None else "待核對")
+            for key, label in (
+                ("priced_total_twd", "已估證券小計"), ("cash_twd", "申報現金折合"),
+                ("total_twd", "規劃參考合計"))
+        ]
+        blocks[1]["parts"].append(_card("資料日期與核准目標",
+            f'行情截止 {data["market_as_of"]}，核准目標版 {data["target_version"]}。'))
+        issues = [*sorted(unpriced), *data.get("uncomputed_inputs", [])]
+        if issues:
+            blocks[1]["parts"].insert(3, _card("主要待核項目", "、".join(dict.fromkeys(issues[:7]))))
     return [*blocks[:7], *_market_blocks(details), *_radar_blocks(data), *blocks[9:13]]
 
 
@@ -511,6 +587,7 @@ def _source_html(data,css,images,blocks):
            '<div class="note">一脈活水，流過歲月；讓資產在歲月裡生長。</div>'
            '<dl>報告版本　Family W6 v16　四戶動態資料版<br>分析時間　'+_safe(data["evaluation_at"])+
            '<br>資料日期　'+_safe(market_date)+
+           ('｜證券市值限已估部位，日期分列股數與收盤。' if partial else '')+
            '<br>目的　　教育、風險與資產配置分析；由客戶自己決定是否交易</dl></div>'
            '<div class="foot"><span>活水AI理財教練・Confidential</span><span>交易授權 NONE</span></div></section>')
     return ('<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">'
@@ -570,7 +647,8 @@ def render_current_w6(data, w6_zip, *, executable=None):
     blocks = _menu14_blocks(data, details) if details is not None else _build_blocks(data)
     try: from playwright.sync_api import sync_playwright
     except ImportError:raise RuntimeError("W6_ON_DEMAND_PLAYWRIGHT_MISSING") from None
-    executable=executable or shutil.which("chromium") or shutil.which("google-chrome")
+    executable=(executable or shutil.which("chrome-headless-shell") or shutil.which("chromium")
+                or shutil.which("google-chrome"))
     if not executable: raise RuntimeError("W6_ON_DEMAND_CHROMIUM_MISSING")
     with tempfile.TemporaryDirectory(prefix="w6-on-demand-") as folder:
         out=Path(folder)

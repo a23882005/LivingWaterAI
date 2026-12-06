@@ -8,7 +8,6 @@ from urllib.parse import urlsplit
 
 
 SCENARIO_COLUMNS = ('期間', '上行情境', '基準情境', '下行情境', '危機情境', '機率加權中心')
-TEXT_FIELDS = ('central_notes', 'up_conditions', 'down_conditions', 'institution_intro', 'institution_note')
 NUMBER = r'[+-]?\d{1,12}(?:\.\d{1,6})?'
 SCENARIO_CELL = re.compile(fr'({NUMBER})\s*%\s*[；;]\s*({NUMBER})\s*%\s*[～~]\s*({NUMBER})\s*%')
 PERCENT = re.compile(fr'({NUMBER})\s*%')
@@ -140,21 +139,48 @@ def verified_sp500_task(record, evaluated):
         if (address.scheme != 'https' or address.netloc != 'chatgpt.com'
                 or not re.fullmatch(r'/(?:g/[A-Za-z0-9_-]+/)?c/[A-Za-z0-9-]+/?', address.path)):
             raise ValueError('MENU14_TASK_SOURCE_LINK_INVALID')
+        pages = {'scenario': [], 'institution': []}
         columns = record.get('scenario_columns')
-        if columns != list(SCENARIO_COLUMNS):
-            raise ValueError('MENU14_TASK_SCENARIO_COLUMNS_INVALID')
-        scenarios = _table_cells(record.get('scenario_rows'), 3, 6)
-        _validate_scenario_rows(scenarios)
+        scenarios = record.get('scenario_rows')
+        if columns is None or scenarios is None:
+            pages['scenario'].append('四種情境的期限、機率或區間表')
+            columns, scenarios = [], []
+        else:
+            if columns != list(SCENARIO_COLUMNS):
+                raise ValueError('MENU14_TASK_SCENARIO_COLUMNS_INVALID')
+            scenarios = _table_cells(scenarios, 3, 6)
+            _validate_scenario_rows(scenarios)
         institution_columns = record.get('institution_columns')
-        institutions = _table_cells(record.get('institution_rows'), 5, 3)
-        _validate_institution_table(institution_columns, institutions, index_close, index_day)
+        institutions = record.get('institution_rows')
+        if institution_columns is None or institutions is None:
+            pages['institution'].append('五家機構點位與期限')
+            institution_columns, institutions = [], []
+        else:
+            institutions = _table_cells(institutions, 5, 3)
+            _validate_institution_table(institution_columns, institutions, index_close, index_day)
+        text_names = {'central_notes': ('scenario', '中心情境說明'),
+                      'up_conditions': ('scenario', '向上改判條件'),
+                      'down_conditions': ('scenario', '向下改判條件'),
+                      'institution_intro': ('institution', '季度 Macro-SaFe 原文'),
+                      'institution_note': ('institution', '原 Task 五家機構補充')}
+        details = {}
+        for key, (page, label) in text_names.items():
+            detail = record.get(key)
+            if detail is None:
+                pages[page].append(label)
+                details[key] = None
+            else:
+                details[key] = _text(detail)
+        missing = [*pages['scenario'], *pages['institution']]
+        issue = '本輪原 Task 缺：' + '、'.join(missing) + '。' if missing else None
         return {
             'title': _text(record.get('title'), 150), 'published_at': published.isoformat(), 'source_url': url,
             'index_date': index_day.isoformat(), 'index_close': format(index_close, 'f'),
             'scenario_columns': columns.copy(), 'scenario_rows': scenarios,
             'institution_columns': institution_columns.copy(), 'institution_rows': institutions,
-            **{field: _text(record.get(field)) for field in TEXT_FIELDS},
-        }, None
+            'missing_by_page': pages,
+            **details,
+        }, issue
     except (ValueError, TypeError, OverflowError, DecimalException):
         return None, '本輪 S&P 500 總經 Task 的發布資訊、時間或表格未通過核對。'
 
@@ -240,3 +266,64 @@ def planning_details(*, cash_reports, account_keys, rates, evaluated, positions,
         'unpriced_symbols': unpriced, 'priced_position_count': len(valuations),
         'cash_unavailable': not valid or len(valid) != len(cash_reports),
     }, observed
+
+
+def member_reporting_details(source, observations, *, evaluated):
+    """Keep separately reported exposure and presentation outside formal targets."""
+    reported = []
+    for row in observations.get('reported_unpriced_exposure', []):
+        if row.get('owner_confirmed') is not True:
+            continue
+        as_of = _moment(row.get('as_of'))
+        currency = _text(row.get('currency'), 3)
+        amount = _number(row.get('amount'))
+        if as_of > evaluated or not re.fullmatch('[A-Z]{3}', currency) or amount < 0:
+            raise ValueError('MENU14_REPORTED_EXPOSURE_INVALID')
+        reported.append({
+            'label': _text(row.get('label'), 60), 'currency': currency, 'amount': format(amount, 'f'),
+            'as_of': as_of.isoformat(), 'source_reference': _text(row.get('source_reference'), 500),
+        })
+
+    presentation = {}
+    review = observations.get('confirmed_report_preferences')
+    if review and review.get('owner_confirmed') is True:
+        if (_moment(review.get('confirmed_at')) > evaluated
+                or review.get('client_id') != source['client_id']):
+            raise PermissionError('MENU14_REPORT_PREFERENCES_BINDING_MISMATCH')
+        preferences = {}
+        for row in review.get('allocations', []):
+            symbol = _text(row.get('symbol'), 40)
+            weight = _number(row.get('weight'))
+            if symbol in preferences or not 0 <= weight <= 1:
+                raise ValueError('MENU14_REPORT_PREFERENCE_WEIGHT_INVALID')
+            preferences[symbol] = {'weight': format(weight, 'f'), 'label': _text(row.get('label'), 80)}
+        presentation = {'preferences': preferences,
+                        'source_reference': _text(review.get('source_reference'), 500)}
+
+    execution = []
+    receipt = observations.get('verified_menu04_execution')
+    round_reference = observations.get('round_reference')
+    if receipt and receipt.get('verified') is True:
+        if (not round_reference or receipt.get('round_reference') != round_reference
+                or receipt.get('client_id') != source['client_id']
+                or receipt.get('source_db_sha256') != source['source_db_sha256']
+                or _moment(receipt.get('as_of')) > evaluated):
+            raise PermissionError('MENU14_EXECUTION_RECEIPT_BINDING_MISMATCH')
+        reference = _text(receipt.get('source_reference'), 500)
+        symbols = set()
+        for row in receipt.get('rows', []):
+            symbol = _text(row.get('symbol'), 40)
+            if symbol in symbols:
+                raise ValueError('MENU14_DUPLICATE_EXECUTION_SYMBOL')
+            symbols.add(symbol)
+            amount = None if row.get('amount') is None else _number(row['amount'])
+            currency = _text(row.get('currency'), 3) if amount is not None else None
+            if amount is not None and (amount < 0 or not re.fullmatch('[A-Z]{3}', currency)):
+                raise ValueError('MENU14_EXECUTION_AMOUNT_INVALID')
+            execution.append({
+                'symbol': symbol,
+                'amount': None if amount is None else format(amount, 'f'),
+                'currency': currency, 'schedule': _text(row['schedule']) if row.get('schedule') else None,
+                'source_reference': reference,
+            })
+    return reported, presentation, execution

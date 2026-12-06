@@ -167,7 +167,7 @@ class OnDemandAnalysisProvider:
             spec.loader.exec_module(module)
             observations = self.report_observations(deepcopy(snapshot), deepcopy(options or {}))
             resources = None
-            if account in {"JO", "MOU", "LI"} and approved_w6_archive is not None:
+            if approved_w6_archive is not None:
                 spec = importlib.util.spec_from_file_location(
                     "family_menu14_w6_resources", path.with_name("menu14_w6_resources.py"))
                 resources_module = importlib.util.module_from_spec(spec)

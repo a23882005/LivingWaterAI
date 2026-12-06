@@ -34,7 +34,7 @@ const targetRows = chapters[6][1].length - 1;
 const driftRows = chapters[7][1].length - 1;
 const controls = [
   [4, 'F1', '實際試算權重', (row) => '=VALUE(D' + row + ')/VALUE(' + totalRef + ')', 2, actualRows, 0.00000001],
-  [6, 'F1', '目標試算金額TWD', (row) => '=VALUE(C' + row + ')*VALUE(' + totalRef + ')', 3, targetRows, 0.005],
+  [6, String.fromCharCode(65 + Math.max(5, chapters[6][1][0].length)) + '1', '目標試算金額TWD', (row) => '=VALUE(C' + row + ')*VALUE(' + totalRef + ')', 3, targetRows, 0.005],
   [7, 'I1', '漂移試算TWD', (row) => '=VALUE(B' + row + ')-VALUE(C' + row + ')', 6, driftRows, 0.005],
 ];
 for (const [i, colCell, label, formula, sourceCol, count] of controls) {

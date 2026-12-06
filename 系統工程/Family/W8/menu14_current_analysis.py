@@ -1,6 +1,6 @@
 """Build a member-bound Menu 14 review from verified current observations."""
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import importlib.util
@@ -16,6 +16,11 @@ CONTRACT = 'Family.W8.CurrentReportAnalysis.v1'
 SCOPE = 'PRICED_RECORDED_SECURITIES_ONLY'
 MEMBERS = {'JO': ('Joseph', 'LONG_TERM'), 'MOU': ('mou', 'MAIN'),
            'AR': ('Arthur', 'LONG_TERM'), 'LI': ('Lilian', 'LONG_TERM')}
+MEDIATEK_HISTORY_SOURCES = ['https://stockanalysis.com/quote/tpe/2454/history/',
+                           'https://www.investing.com/equities/mediatek-historical-data']
+SGOV_ISSUER_SOURCE = 'https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf'
+VT_PRICE_SOURCES = ['https://stockanalysis.com/etf/vt/history/', 'https://finance.yahoo.com/quote/VT/history/?p=VT']
+TWSE_VALUATION_SOURCE = "https://www.twse.com.tw/exchangeReport/BWIBBU_d?date=&response=html"
 W8 = Path(__file__).resolve().parent
 W5 = W8.parent / 'W5'
 
@@ -157,8 +162,11 @@ def _valuations(source, tables, quotes, instruments, rates, evaluated):
             continue
         observed = quote['observed_at']
         reference = position.get('source_reference')
-        if not _reference(reference) or _moment(position['as_of_utc']) > _moment(observed):
-            missing.append(f'收盤日有效持股紀錄（{ticker}）')
+        quantity_as_of = _moment(position['as_of_utc'])
+        latest_close_mark = quote.get('valuation_basis') == 'LATEST_CLOSED_SESSION_MARK'
+        if (not _reference(reference) or quantity_as_of > evaluated
+                or (quantity_as_of > _moment(observed) and not latest_close_mark)):
+            missing.append(f'本輪有來源可核對的持股紀錄（{ticker}）')
             continue
         fx = _fx(quote, rates, evaluated)
         if currency != 'TWD' and fx is None:
@@ -174,7 +182,9 @@ def _valuations(source, tables, quotes, instruments, rates, evaluated):
         valuations.append(dict(account_key=account, instrument_key=key, ticker=ticker,
                                market_value_twd=value['value'], data_provenance='SOURCE_BACKED',
                                source_reference=quote['source_reference'], price=_s(_number(quote['price'])),
-                               price_currency=currency, price_observed_at=observed))
+                               price_currency=currency, price_observed_at=observed,
+                               quantity_as_of=position['as_of_utc'],
+                               valuation_basis=quote.get('valuation_basis')))
         cost = records[account, key, position['as_of_utc']]
         cost_currency = cost.get('cost_currency')
         share_count = _number(position['quantity'])
@@ -325,6 +335,100 @@ def _market_day(row):
     return _moment(row['price_observed_at']).astimezone(ZoneInfo(zone)).date()
 
 
+def _observation_day(value):
+    if isinstance(value, str):
+        try:
+            day = date.fromisoformat(value)
+        except ValueError:
+            return None
+        if day.isoformat() == value:
+            return day
+    return None
+
+
+def _public_decimal(value):
+    if isinstance(value, str) and re.fullmatch(r'[0-9]+(?:\.[0-9]+)?', value):
+        return Decimal(value)
+    return None
+
+
+def _us_close_day(value, evaluated):
+    day = _observation_day(value)
+    if day and datetime.combine(day, time(16), ZoneInfo('America/New_York')) <= evaluated:
+        return day
+    return None
+
+
+def _mediatek_history_card(history, quote, valuations):
+    if (not isinstance(history, dict) or not quote or not any(row['ticker'] == '2454' for row in valuations)
+            or history.get('price_sources') != MEDIATEK_HISTORY_SOURCES):
+        return None
+    price_day = _moment(quote['observed_at']).astimezone(ZoneInfo('Asia/Taipei')).date()
+    raw_closes = history.get('close_twd')
+    if price_day != _observation_day(history.get('price_date')) or not isinstance(raw_closes, list) or len(raw_closes) != 20:
+        return None
+    closes = [_public_decimal(value) for value in raw_closes]
+    if any(value is None or value <= 0 for value in closes) or closes[-1] != _number(quote['price']):
+        return None
+    mean = sum(closes) / len(closes)
+    deviation = (closes[-1] / mean - 1) * 100
+    return _card('2454 近 20 個交易日收盤觀測',
+                 f'{price_day} 收盤新臺幣 {_money(closes[-1])} 元。近 20 個交易日未還原收盤均價 '
+                 f'{_money(mean)} 元，收盤相對均價 {deviation:+.2f}%。', '；'.join(MEDIATEK_HISTORY_SOURCES))
+
+
+def _sgov_issuer_card(observation, evaluated):
+    if not isinstance(observation, dict) or observation.get('source_reference') != SGOV_ISSUER_SOURCE:
+        return None
+    price_day = _us_close_day(observation.get('price_date'), evaluated)
+    yield_day = _observation_day(observation.get('sec_yield_date'))
+    close = _public_decimal(observation.get('close_usd'))
+    nav = _public_decimal(observation.get('nav_usd'))
+    sec_yield = _public_decimal(observation.get('sec_yield_percent'))
+    if (not price_day or not yield_day or yield_day > price_day or close is None or close <= 0
+            or nav is None or nav <= 0 or sec_yield is None or sec_yield > 100):
+        return None
+    return _card('SGOV 發行商行情與收益率',
+                 f'{price_day} 美股收盤 {_money(close)} 美元，每股淨值 {_money(nav)} 美元。'
+                 f'{yield_day} 的 30 日 SEC 收益率為 {sec_yield:.2f}%，反映近期收益的年化口徑。',
+                 SGOV_ISSUER_SOURCE, state='OBSERVED')
+
+
+def _vt_close_card(observation, evaluated):
+    if not isinstance(observation, dict) or observation.get('price_sources') != VT_PRICE_SOURCES:
+        return None
+    price_day = _us_close_day(observation.get('price_date'), evaluated)
+    close = _public_decimal(observation.get('close_usd'))
+    if not price_day or close is None or close <= 0:
+        return None
+    return _card('VT 目標標的行情', f'{price_day} 美股收盤 {_money(close)} 美元。',
+                 '；'.join(VT_PRICE_SOURCES), state='OBSERVED')
+
+
+def _public_market_details(observations, quotes, valuations, weights, evaluated):
+    # Legacy provider field is an alias of the generic market supplement.
+    detail = observations.get('market_detail', observations.get('arthur_market_detail', {}))
+    twse_quote = quotes.get(('2454', 'TWSE', 'TWD'))
+    twse = observations.get('twse_market_valuation')
+    cards = [
+        _mediatek_history_card(detail.get('mediatek_closes'), twse_quote, valuations),
+        _vt_close_card(detail.get('vt'), evaluated) if 'VT' in weights else None,
+    ]
+    if (isinstance(twse, dict) and twse_quote and twse.get('ticker') == '2454'
+            and twse.get('market') == 'TWSE' and twse.get('source_reference') == TWSE_VALUATION_SOURCE
+            and _observation_day(twse.get('price_date')) ==
+                _moment(twse_quote['observed_at']).astimezone(ZoneInfo('Asia/Taipei')).date()):
+        metrics = [(label, _public_decimal(twse.get(key))) for label, key in
+                   [('本益比', 'pe_ratio'), ('股價淨值比', 'pb_ratio'), ('股息殖利率（%）', 'dividend_yield_percent')]]
+        available = [f'{label} {value}' for label, value in metrics if value is not None]
+        if available:
+            cards.append(_card('2454 證交所當日估值',
+                               f"{twse['price_date']}，" + '、'.join(available) + '。',
+                               TWSE_VALUATION_SOURCE, state='OBSERVED'))
+    bond = _sgov_issuer_card(detail.get('sgov'), evaluated) if any(key.startswith('SGOV') for key in weights) else None
+    return [row for row in cards if row], [bond] if bond else []
+
+
 def build_current_report_inputs(snapshot, observations, *, expected_client_id, account, source, w6_resources=None):
     """Compute read-only analysis on the exact official DB and confirmed target."""
     evaluated = _verify(snapshot, observations, expected_client_id)
@@ -387,6 +491,18 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     education = report_inputs.valuation_classroom()
     report_details = {'market': sp500_task, 'market_issue': market_issue, 'planning': planning,
                       'holdings_rows': holdings_rows, 'valuation_methods': methods, 'education': education}
+    reported_unpriced, presentation, execution = report_inputs.member_reporting_details(
+        source, observations, evaluated=evaluated)
+    report_details.update(reported_unpriced=reported_unpriced, presentation=presentation,
+                          execution=execution,
+                          holding_marks=[{key: row[key] for key in
+                                          ('ticker', 'quantity_as_of', 'price_observed_at', 'price',
+                                           'price_currency', 'valuation_basis', 'source_reference')}
+                                         for row in valuations])
+    if reported_unpriced:
+        planning['unpriced_symbols'] = sorted(set(planning['unpriced_symbols'])
+                                              | {row['label'] for row in reported_unpriced})
+        missing.extend(f"{row['label']}的券商及逐檔部位" for row in reported_unpriced)
     if planning['total_twd'] is None:
         report_details['planning_issue'] = '本輪可核對的證券估值及規劃參考基數不足。'
     radar = _load('menu14_radar').build_menu14_radar(
@@ -394,6 +510,11 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     for side, title in (('current', '目前'), ('target', '目標')):
         if radar is None or radar['scope'][side]['status'] == 'UNAVAILABLE':
             missing.append(f'可計算{title}攻防的 W6 分類或估值')
+    if radar and reported_unpriced and radar['scope']['current']['status'] != 'UNAVAILABLE':
+        radar['scope']['current']['status'] = 'REFERENCE'
+        radar['scope']['current']['unpriced_symbols'] = sorted(
+            set(radar['scope']['current']['unpriced_symbols'])
+            | {row['label'] for row in reported_unpriced})
     # An unassigned SGOV holding cannot be presented as either approved role.
     unresolved = w6._unassigned_target_tickers(target['allocations'])
     macro, macro_missing = _macro_sections(observations, evaluated)
@@ -433,10 +554,11 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
                           'published_at': sp500_task['published_at'], 'table_columns': sp500_task['scenario_columns'],
                           'table_rows': sp500_task['scenario_rows'], 'central_notes': sp500_task['central_notes'],
                           'up_conditions': sp500_task['up_conditions'], 'down_conditions': sp500_task['down_conditions']})
-        institutions.append({**_card('五大機構目標', sp500_task['institution_intro'], task_link, state='OBSERVED'),
+        institutions.append({**_card('五大機構目標', sp500_task['institution_intro'] or '原回件未列季度 Macro-SaFe 文字。',
+                                     task_link, state='OBSERVED'),
                              'published_at': sp500_task['published_at'], 'table_columns': sp500_task['institution_columns'],
                              'table_rows': sp500_task['institution_rows'], 'supplement': sp500_task['institution_note']})
-    else:
+    if market_issue:
         macro_missing.append(market_issue)
     budget = []
     if planning['total_twd'] is not None:
@@ -448,16 +570,27 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     valuation_methods = [{**_card(row['symbol'], row['method'], row['source_reference'], state='OBSERVED'),
                           'as_of': row['as_of'], 'method_status': row['status'], 'section_kind': 'valuation_method'}
                          for row in methods]
+    public_valuation, public_bond = _public_market_details(observations, quotes, valuations, weights, evaluated)
+    execution_pending = sorted(
+        set(weights) - {row['symbol'] for row in execution
+                        if row['amount'] is not None and row['schedule'] is not None})
+    execution_missing = (['04 正式投入／時程（' + '、'.join(execution_pending) + '）']
+                         if execution_pending else [])
     sections = {
-        'bond': bond or [_unavailable('債券分類', '缺可核對的債券分類，保留已核准目標比例。', target_reference)],
+        'bond': bond + public_bond or [_unavailable('債券分類', '缺可核對的債券分類，保留已核准目標比例。', target_reference)],
         'market': scenarios + macro or [market_unavailable],
         'radar': [_card('比較口徑', '攻防評等沿用 W6 既有六情境規則，現況限已估的帳列持股。',
                         radar['source_reference'])] if radar else [
             _unavailable('攻防評等', '尚缺同輪資產分類或持股估值，攻防評等暫留未計算。', 'W6 評等與本輪行情')],
-        'valuation': valuation_methods + (holdings_cards or [
+        'valuation': valuation_methods + public_valuation + (holdings_cards or [
             _unavailable('持有標的估值', '缺正式同輪價格或換匯來源。', '本輪行情核對紀錄')]),
-        'actions': cash + budget + [_unavailable('投入金額與時程', '待核對券商可用資金與 04 正式資料，保留已核准配置。',
-                                         '本戶正式帳本及核准目標')],
+        'actions': cash + budget + [
+            _card(f"{row['symbol']} 04 正式回件",
+                  f"正式投入 {row['currency'] + ' ' + row['amount'] if row['amount'] is not None else '待正式回件'}。"
+                  f"時程 {row['schedule'] or '待正式回件'}。", row['source_reference'], state='OBSERVED')
+            for row in execution] + ([
+                _unavailable('投入金額與時程', execution_missing[0],
+                             '本戶正式帳本及核准目標')] if execution_missing else []),
         'risks': comparison or [_unavailable('持股集中度', '缺已估持股市值分母。', '本戶正式帳本及本輪行情')],
         'education': [{**_card('估值小教室', education['intro'], education['source_reference'], state='OBSERVED'),
                        'as_of': education['as_of'], 'source_url': education['source_url'],
@@ -472,8 +605,8 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
               'trade_action': 'NO_TRADE', 'evaluation_at': observations['evaluation_at'],
               'comparison_basis': SCOPE, 'approved_w6_section_content': sections,
               'menu14_report_details': report_details,
-              'missing_inputs': list(dict.fromkeys(missing + macro_missing + [
-                  '完整投資帳戶範圍及券商可動用資金', '04 正式投入金額與執行資料', '完整 W5／Mentor 原生分析輸入'])),
+              'missing_inputs': list(dict.fromkeys(missing + macro_missing + execution_missing + [
+                  '完整投資帳戶範圍及券商可動用資金', '完整 W5／Mentor 原生分析輸入'])),
               'missing_sections': [name for name, rows in sections.items()
                                    if all(row['data_state'] == 'NOT_CALCULATED' for row in rows)],
               'analysis_results': {'priced_recorded_holdings_subtotal_twd': _s(subtotal) if valuations else None,

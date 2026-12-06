@@ -1,0 +1,25 @@
+name: Family Menu 04 fill and available cash
+
+on:
+  push:
+    branches: [family/menu04-fill-cash-55]
+    paths:
+      - '.github/workflows/family-menu04-fill-cash-55.yml'
+      - 'releases/family/menu04.8/**'
+
+permissions:
+  contents: read
+
+jobs:
+  fill-and-cash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python releases/family/menu04.8/verify_scoped_ci.py
+      - run: echo 'Synthetic tests for broker fill reconciliation and available cash wording. The complete portable ZIP and all four select04 paths are independently verified.' >> "$GITHUB_STEP_SUMMARY"

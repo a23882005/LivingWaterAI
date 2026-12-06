@@ -1,0 +1,54 @@
+name: Family Menu 03 public repair verification
+
+on:
+  push:
+    branches:
+      - ci/menu03-public-repair-20261206
+    paths:
+      - '.github/workflows/family-menu03-public-repair.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PUBLIC_COMMIT: d15bb20227b8f7a71bf847bd7fc9b4ba7e650ef3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d15bb20227b8f7a71bf847bd7fc9b4ba7e650ef3
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install public test dependencies
+        run: python -m pip install openpyxl==3.1.5 jsonschema==4.23.0
+      - name: Verify and archive the already-published repair
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PUBLIC_COMMIT"
+          mkdir -p evidence
+          printf '%s\n' "$PUBLIC_COMMIT" > evidence/SOURCE_COMMIT
+          git archive --format=zip --output=evidence/menu03-public-core.zip "$PUBLIC_COMMIT" -- \
+            '系統工程/Family/W8/family03_confirmation.py' \
+            '系統工程/Family/W8/docs03_receipt_entry.py' \
+            '系統工程/Family/W8/conversation_entry.py' \
+            '系統工程/Family/W8/on_demand_project.py' \
+            '系統工程/Family/W8/tests/test_docs03_writeback.py' \
+            '系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work3/engine.py' \
+            '系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work4/engine.py'
+          sha256sum evidence/menu03-public-core.zip > evidence/SHA256SUMS.txt
+          python -m unittest discover -s '系統工程/Family/W8/tests' \
+            -p test_docs03_writeback.py -v 2>&1 | tee evidence/menu03-regression.log
+      - name: Save public source and verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: menu03-public-core-d15bb20
+          path: evidence/
+          if-no-files-found: warn

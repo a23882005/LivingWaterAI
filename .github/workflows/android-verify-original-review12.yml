@@ -34,11 +34,12 @@ jobs:
             tmp="$(mktemp -d "$private/original-draft12.XXXXXXXX")"
             trap 'rm -rf -- "$tmp"' EXIT
             export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp:$dest" LW_DEST="$dest"
-            report_python=''
-            for p in python3.12 python3.11 python3.10 /opt/alt/python312/bin/python3 /opt/alt/python311/bin/python3 /opt/alt/python310/bin/python3; do
-              if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; assert sys.version_info >= (3,10)' >/dev/null 2>&1; then report_python="$p"; break; fi
-            done
-            test -n "$report_python"
+            test -f "$dest/report-deps/python-path" && test ! -L "$dest/report-deps/python-path"
+            IFS= read -r report_python < "$dest/report-deps/python-path"
+            test -x "$report_python"
+            test -x "$dest/approved-03-writer" && test ! -L "$dest/approved-03-writer"
+            export PYTHONPATH="$tmp:$dest:$dest/report-deps/pkg"
+            export CODEX_PRIMARY_RUNTIME_PYTHON="$report_python" CODEX_PRIMARY_RUNTIME_NODE="$dest/approved-03-writer"
             cat > "$tmp/server.py" <<'LW_REVIEW_0'
             """Same-origin family portal backend. The app never supplies a household or file ID here."""
             import hashlib, json, os, re, sqlite3, stat, sys, time
@@ -301,6 +302,10 @@ jobs:
                         return None
                     # Original W8 still owns dates, price/FX coverage, draft fingerprints,
                     # confirmed intent, and all decisions about eligibility to adopt.
+                    # A ledger-bound archive alone cannot establish the current draft.
+                    # Do not consume unattached allocation or framework artifacts from it.
+                    raw.pop('adjusted_allocation',None)
+                    raw.pop('framework_recheck',None)
                     return raw
                 return read_source
             

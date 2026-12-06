@@ -179,9 +179,9 @@ jobs:
                     if menu=='12':
                         try:
                             if review_reader is None:
-                                from review12 import answer_is_valid,review12
+                                from review12 import answer_is_valid,action_is_valid,review12
                                 criteria=req.get('criteria')
-                                if criteria is not None and not answer_is_valid(criteria):
+                                if criteria is not None and not (answer_is_valid(criteria) or action_is_valid(criteria)):
                                     return 400,{'error':'INVALID_FORMAL_REVIEW_ANSWER'}
                                 result=review12(config,session['member'],criteria)
                             else:
@@ -266,7 +266,9 @@ jobs:
             from report14 import joseph_target,SelectedReport
             
             OK={'REVIEW_TARGET_READY','INITIAL_03_REQUIRED','REVIEW_ANSWER_CONFLICT','REVIEW_DRAFT_UNAVAILABLE',
-                'REVIEW_ROUND_NOT_FOUND','REVIEW_SOURCE_PENDING'}
+                'REVIEW_ROUND_NOT_FOUND','REVIEW_SOURCE_PENDING','REVIEW_CONFIRMATION_UNAVAILABLE',
+                'REVIEW_PREVIEW_CONFIRMED','REVIEW_CONFIRMATION_MISMATCH','REVIEW_RECONFIRM_REQUIRED','REVIEW_SAVED','REVIEW_ADOPTED',
+                'REVIEW_ALREADY_ADOPTED','REVIEW_SAVE_UNAVAILABLE','REVIEW_ADOPTION_UNAVAILABLE','REVIEW_STAGED_NOT_SAVED'}
             REVIEW_ID=re.compile(r'[0-9a-f]{32}\Z')
             
             def answer_is_valid(payload):
@@ -275,6 +277,52 @@ jobs:
                     and type(payload['revision']) is int and 0<=payload['revision']<=2
                     and payload['question'] in ('changes','retained') and isinstance(payload['answer'],str)
                     and 0<len(payload['answer'].strip())<=4000)
+            
+            CONFIRMATION_FIELDS={'review_id','target_fingerprint','suggestion_version','content_fingerprint','snapshot_sha256'}
+            HEX=re.compile('[0-9a-f]{64}')
+            
+            def action_is_valid(payload):
+                if not isinstance(payload,dict):return False
+                if not isinstance(payload.get('review_id'),str) or not REVIEW_ID.fullmatch(payload['review_id']):return False
+                action=payload.get('action')
+                if action=='save_review':return set(payload)=={'action','review_id'}
+                return (action in ('confirm_preview','adopt_preview') and set(payload)=={'action',*CONFIRMATION_FIELDS}
+                        and type(payload['suggestion_version']) is int and payload['suggestion_version']>0
+                        and all(isinstance(payload[k],str) and HEX.fullmatch(payload[k])
+                                for k in ('target_fingerprint','content_fingerprint','snapshot_sha256')))
+            
+            def write_review_candidate(config,owner,token,source,runtime,result,requested_action):
+                from direct_drive_save import DriveOnly,save_checked
+                staged=result.get('business_result')
+                if not isinstance(staged,dict) or staged.get('status')!='STORED':raise ValueError('REVIEW_CANDIDATE_NOT_STORED')
+                old=result.get('writeback_plan') or {}
+                candidate=Path(old['candidate']['path'])
+                if candidate.is_symlink() or candidate.resolve().parent!=source.parent.resolve():
+                    raise PermissionError('REVIEW_CANDIDATE_PATH_MISMATCH')
+                from hashlib import sha256
+                if sha256(candidate.read_bytes()).hexdigest()!=old['candidate']['sha256']:
+                    raise ValueError('REVIEW_CANDIDATE_HASH_MISMATCH')
+                if not (config/'drive-save-enabled').is_file():
+                    return {'status':'REVIEW_STAGED_NOT_SAVED','text':'候選資料已備妥，未更新正式帳本。'}
+                from mutation_backend import R161
+                if (runtime/'R161.sha256').read_text().strip()!=R161:
+                    raise PermissionError('ORIGINAL_WRITER_NOT_INSTALLED')
+                mod=load(runtime/'系統工程/Family/W8/on_demand_drive_io.py','apk_review12_drive_original')
+                auth=mod.Binding(owner['account'],owner['client_id'],owner['official_drive_file_id'],
+                                 'mou' if owner['member']=='MOU' else owner['member'])
+                transport=mod.OnDemandWriteback(auth,lambda:owner['account'])
+                # Recreate the same original plan, using the Drive-only policy the user chose.
+                # Never accept a plan, SQL check or candidate path from the phone.
+                plan=transport.prepare(source,candidate)
+                if (plan['source']['sha256']!=old['source']['sha256']
+                        or plan['candidate']['sha256']!=old['candidate']['sha256']):
+                    raise ValueError('REVIEW_CANDIDATE_REBIND_MISMATCH')
+                checks=staged.get('readback_checks')
+                if not checks:raise ValueError('REVIEW_CANDIDATE_RECEIPT_MISSING')
+                saved=save_checked(transport,plan,checks,DriveOnly(owner,token),source.parent)
+                if saved.get('status')!='PERSISTED_REMOTE_VERIFIED':raise RuntimeError('REVIEW_WRITE_STATUS_UNCONFIRMED')
+                return {'status':'REVIEW_ADOPTED' if requested_action=='adopt_preview' else 'REVIEW_SAVED',
+                        'text':'已寫回本戶正式帳本並核對收據。'}
             
             def review_view(result,release):
                 status=result.get('status')
@@ -285,12 +333,17 @@ jobs:
                 draft=result.get('draft')
                 if isinstance(draft,dict):
                     out['draft']={k:draft[k] for k in ('review_id','revision','next_question','stage')}
+                for k in ('save_action','adopt_action'):
+                    action=result.get(k)
+                    if action_is_valid(action):out[k]=action
+                action=(result.get('confirmation') or {}).get('action')
+                if action_is_valid(action):out['confirm_action']=action
                 return out
             
             
             def review12(config, member, payload=None, *, grant=token_for_formal02, read=checked_ledger,
-                         private_release=generation, approved_joseph=joseph_target, loader=load, draft_dir=None):
-                if payload is not None and not answer_is_valid(payload):raise ValueError('INVALID_FORMAL_REVIEW_ANSWER')
+                         private_release=generation, approved_joseph=joseph_target, loader=load, draft_dir=None, proof_runtime=None):
+                if payload is not None and not (answer_is_valid(payload) or action_is_valid(payload)):raise ValueError('INVALID_FORMAL_REVIEW_ANSWER')
                 owner=identity(config,member)
                 token=grant(config.parent.parent/'.family-b07-service',owner)
                 raw,meta=read(owner,token=token)
@@ -315,7 +368,33 @@ jobs:
                     if draft.is_symlink() or not draft.is_dir() or stat.S_IMODE(draft.stat().st_mode)&0o077:
                         raise PermissionError('FORMAL_REVIEW_DRAFT_DIRECTORY_NOT_PRIVATE')
                     opts['family12_draft_dir']=draft
+                    record_runtime=proof_runtime if proof_runtime is not None else config/'review-r161-core'
+                    if proof_runtime is not None or (config/'review-save-enabled').is_file():
+                        from mutation_backend import R161
+                        if (record_runtime.is_symlink() or (record_runtime/'R161.sha256').read_text().strip()!=R161
+                            or (record_runtime/'R161.profile').read_text().strip()!='core'):
+                            raise PermissionError('FORMAL_REVIEW_WRITER_RELEASE_MISMATCH')
+                        opts['mutation_staging_dir']=tmp
+                        original_load=runtime._load
+                        def load_writer_fallback(filename,label):
+                            # Standalone review package uses the verified shared W8 writer.
+                            if Path(filename)==path/'W8/on_demand_mutations.py':
+                                return load(record_runtime/'系統工程/Family/W8/on_demand_mutations.py',label)
+                            return original_load(filename,label)
+                        runtime._load=load_writer_fallback
                     result=runtime.build_project_menu(**opts).select(12,payload=payload or {})['result']
+                    if result.get('status')=='DB_WRITEBACK_REQUIRED':
+                        if proof_runtime is not None:
+                            from hashlib import sha256
+                            business=result.get('business_result') or {}
+                            candidate=Path(result['writeback_plan']['candidate']['path'])
+                            if (business.get('status')!='STORED' or not business.get('readback_checks')
+                                or candidate.resolve().parent!=db.parent.resolve()
+                                or sha256(candidate.read_bytes()).hexdigest()!=result['writeback_plan']['candidate']['sha256']):
+                                raise ValueError('REVIEW_PROOF_CANDIDATE_INVALID')
+                            result={'status':'REVIEW_STAGED_NOT_SAVED','text':'隔離驗證未寫入 Drive。'}
+                        else:
+                            result=write_review_candidate(config,owner,token,db,record_runtime,result,payload['action'])
                     return review_view(result,version)
             LW_REVIEW_1
             cat > "$tmp/menu03_runtime.py" <<'LW_REVIEW_2'
@@ -396,7 +475,8 @@ jobs:
                         if trial:raise
                 raise RuntimeError('R161_DOWNLOAD_FAILED')
             
-            def provision(config,dest):
+            def provision(config,dest,*,profile="target"):
+                if profile not in ("target","core"):raise ValueError("R161_PROFILE_INVALID")
                 owner=identity(config,'Arthur')
                 tok=token_for_formal02(config.parent.parent/'.family-b07-service',owner)
                 name,checksum=RELEASE
@@ -409,7 +489,7 @@ jobs:
                     names=set()
                     total=0
                     for info in f.infolist():
-                        if info.is_dir() or not info.filename.startswith('runtime/target/'):continue
+                        if info.is_dir() or not info.filename.startswith('runtime/'+profile+'/'):continue
                         path=PurePosixPath(info.filename)
                         total+=info.file_size
                         if path in names or '..' in path.parts or '\\' in info.filename or stat.S_ISLNK(info.external_attr>>16) or total>55*1024*1024:
@@ -421,6 +501,7 @@ jobs:
                         entries+=1
                 if not entries:raise ValueError('R161_PACKAGE_EMPTY')
                 (dest/'R161.sha256').write_text(checksum)
+                if profile=='core':(dest/'R161.profile').write_text('core')
             
             class Work:
                 number=3
@@ -556,20 +637,141 @@ jobs:
                         raise ValueError('ORIGINAL_03_CHANGED_OUTSIDE_TEST')
                     return 'HOME_CANDIDATE_RESUME_VERIFIED_NO_DRIVE_WRITE'
             LW_REVIEW_2
+            cat > "$tmp/direct_drive_save.py" <<'LW_DRIVE_WRITE'
+            """Android-only Drive transport for W8. Uses the original preparation/verification."""
+            import hashlib,json,secrets,re
+            from pathlib import Path
+            from urllib.parse import urlencode
+            from drive_live02 import DRIVE,MAX_DB,NoRedirect
+            from urllib.request import Request,build_opener
+            UPLOAD='https://www.googleapis.com/upload/drive/v3/files/'
+            def ident(value):
+                if not isinstance(value,str) or not re.fullmatch(r'[A-Za-z0-9_-]{15,140}',value):
+                    raise ValueError('DRIVE_BOUND_ID_REQUIRED')
+                return value
+            def request(url,*,token,method='GET',body=None,mime=None,limit=MAX_DB):
+                headers={'Authorization':'Bearer '+token}
+                if mime:headers['Content-Type']=mime
+                with build_opener(NoRedirect()).open(Request(url,data=body,method=method,headers=headers),timeout=24) as response:
+                    value=response.read(limit+1)
+                    if len(value)>limit:raise ValueError('DRIVE_RESPONSE_TOO_LARGE')
+                    return value
+            
+            
+            class DriveOnly:
+                def __init__(self,owner,token,*,call=request):
+                    self.owner=owner
+                    self.token=token
+                    self.fid=ident(owner['official_drive_file_id'])
+                    self.call=call
+            
+                def rpc(self,url,method='GET',body=None,mime=None,limit=MAX_DB):
+                    return self.call(url,token=self.token,method=method,body=body,mime=mime,limit=limit)
+            
+                def obj(self,url,method='GET',body=None):
+                    return json.loads(self.rpc(url,method,
+                        json.dumps(body).encode() if body is not None else None,
+                        'application/json' if body is not None else None,limit=65536))
+            
+                def meta(self,fid):
+                    fields='id,name,parents,trashed,shared,mimeType,size,sha256Checksum,version,capabilities(canEdit,canDownload,canCopy)'
+                    return self.obj(DRIVE+ident(fid)+'?'+urlencode({'fields':fields,'supportsAllDrives':'true'}))
+            
+                def check_source(self,m):
+                    if (m.get('id')!=self.fid or m.get('name')!=self.owner['official_drive_file_name']
+                        or m.get('trashed') is not False or not all(m.get('capabilities',{}).get(k) is True for k in ('canEdit','canDownload','canCopy'))):
+                        raise PermissionError('DRIVE_ORIGINAL_WRITE_PERMISSION_OR_SCOPE')
+                    return m
+            
+                def read(self,fid,path,*,backup_parent=None):
+                    first=self.meta(fid)
+                    if (first.get('id')!=fid or first.get('trashed') is not False
+                        or first.get('capabilities',{}).get('canDownload') is not True):
+                        raise PermissionError('DRIVE_READBACK_SCOPE')
+                    if fid==self.fid:self.check_source(first)
+                    elif first.get('parents')!=[backup_parent] or first.get('shared') is not False:
+                        raise PermissionError('DRIVE_BACKUP_SCOPE')
+                    b=self.rpc(DRIVE+fid+'?alt=media&supportsAllDrives=true')
+                    if (first!=self.meta(fid) or hashlib.sha256(b).hexdigest()!=first.get('sha256Checksum')
+                        or len(b)!=int(first.get('size',-1))):
+                        raise RuntimeError('DRIVE_READBACK_CHANGED')
+                    path.write_bytes(b)
+                    return first
+            
+                def backup(self,source_sha,*,suffix=".bak.db"):
+                    m=self.check_source(self.meta(self.fid))
+                    if m.get('sha256Checksum')!=source_sha:
+                        raise RuntimeError('DRIVE_SOURCE_CHANGED_BEFORE_BACKUP')
+                    # Keep a backup in the ledger's private directory, or the owner-authorized TEMP if needed.
+                    parents=m.get('parents',[])
+                    preferred=parents[0] if len(parents)==1 else None
+                    folder=None
+                    for candidate in (preferred,self.owner.get('private_backup_folder_id')):
+                        if not candidate:continue
+                        details=self.meta(candidate)
+                        if (details.get('id')==candidate and details.get('shared') is False and details.get('trashed') is False
+                           and details.get('mimeType')=='application/vnd.google-apps.folder'):
+                            folder=candidate
+                            break
+                    if folder is None:raise PermissionError('DRIVE_PRIVATE_BACKUP_FOLDER_NOT_VERIFIED')
+                    response=self.obj(DRIVE+self.fid+'/copy?fields=id,parents,shared&supportsAllDrives=true','POST',
+                        {'name':m['name']+'.before-mobile-'+secrets.token_hex(6)+suffix,'parents':[folder]})
+                    fid=ident(response.get('id'))
+                    record=self.meta(fid)
+                    parents=record.get('parents',[])
+                    if fid==self.fid or record.get('shared') is not False or parents!=[folder]:
+                        raise PermissionError('DRIVE_BACKUP_PRIVATE_COPY_UNVERIFIED')
+                    return fid,parents[0]
+            
+                def update(self,pending,path):
+                    if pending!=dict(fileId=self.fid,file_uri=str(path),mime_type='application/vnd.sqlite3'):
+                        raise PermissionError('DRIVE_ORIGINAL_WRITE_SCOPE_CHANGED')
+                    u=UPLOAD+self.fid+'?uploadType=media&fields=id&supportsAllDrives=true'
+                    result=json.loads(self.rpc(u,'PATCH',path.read_bytes(),'application/vnd.sqlite3',limit=65536))
+                    if result.get('id')!=self.fid:raise RuntimeError('DRIVE_ORIGINAL_ID_NOT_CONFIRMED')
+            
+            def save(original,plan,receipt,drive,scratch):
+                if receipt.get('file_id')!=drive.fid:raise PermissionError('DRIVE_ORIGINAL_WRITE_SCOPE_CHANGED')
+                checks=[('SELECT fingerprint FROM _family_io_receipts WHERE subject=? AND request_id=?',
+                         ['account:'+plan['account'],receipt['request_id']],[(receipt['fingerprint'],)])]
+                return save_checked(original,plan,checks,drive,scratch)
+            
+            def save_checked(original,plan,checks,drive,scratch):
+                if plan.get('file_id')!=drive.fid or not checks:
+                    raise PermissionError('DRIVE_ORIGINAL_WRITE_SCOPE_CHANGED')
+                source=scratch/'check-drive-before.db';old=scratch/'check-drive-backup.db'
+                after=scratch/'check-drive-after.db';candidate=Path(plan['candidate']['path'])
+                bid,parent=drive.backup(plan['source']['sha256'])
+                drive.read(drive.fid,source);drive.read(bid,old,backup_parent=parent)
+                ready=original.authorize_update(plan,source,old,bid,candidate_file_uri=str(candidate),local_upload_supported=True)
+                if ready.get('status')!='READY_NOT_PERSISTED':raise ValueError('ORIGINAL_WRITE_NOT_READY')
+                # Preserve the existing original preflight. Between channels the last successful save wins.
+                try:drive.update(ready['update_file_args'],candidate)
+                except (OSError,ValueError,RuntimeError):
+                    pass
+                try:
+                    drive.read(drive.fid,after)
+                    return original.verify_readback(plan,after,drive.fid,checks)
+                except (OSError,ValueError,RuntimeError) as error:
+                    raise RuntimeError('DRIVE_WRITE_STATUS_UNCONFIRMED') from error
+            LW_DRIVE_WRITE
             "$report_python" - <<'LW_REVIEW_TEST'
             import hashlib,os
             from pathlib import Path
             from mutation_backend import copier
             from review12 import review12
+            from menu03_runtime import provision
             root=Path(os.environ['LW_DEST'])
             temporary=Path(os.environ['PYTHONPATH'].split(':',1)[0])/'draft-only'
+            core=temporary.parent/'review-r161-core'
+            provision(root,core,profile='core')
             for member in ('Arthur','Joseph','MOU','Lilian'):
                 phase='read_source'
                 try:
                     with copier(root,member) as (_,_,meta,source):
                         before=meta['sha256Checksum']
                     phase='initial_draft'
-                    r=review12(root,member,draft_dir=temporary)
+                    r=review12(root,member,draft_dir=temporary,proof_runtime=core)
                     assert r['status']=='REVIEW_TARGET_READY'
                     original=r['draft']
                     assert original['revision']==0
@@ -577,11 +779,15 @@ jobs:
                     for step,answer in enumerate(('僅隔離測試，不調整','僅隔離測試，保留原配置'),start=1):
                         d=r['draft']
                         body={'review_id':d['review_id'],'revision':d['revision'],'question':d['next_question']['key'],'answer':answer}
-                        r=review12(root,member,body,draft_dir=temporary)
+                        r=review12(root,member,body,draft_dir=temporary,proof_runtime=core)
                         assert r['draft']['revision']==step
                         assert r['draft']['review_id']==original['review_id']
-                    reopened=review12(root,member,draft_dir=temporary)
+                    reopened=review12(root,member,draft_dir=temporary,proof_runtime=core)
                     assert reopened['draft']['revision']==2 and reopened['draft']['next_question'] is None
+                    phase='save_candidate'
+                    assert reopened.get('save_action',{}).get('action')=='save_review'
+                    candidate=review12(root,member,reopened['save_action'],draft_dir=temporary,proof_runtime=core)
+                    assert candidate['status']=='REVIEW_STAGED_NOT_SAVED'
                     with copier(root,member) as (_,_,meta,source):
                         assert meta['sha256Checksum']==before==hashlib.sha256(source.read_bytes()).hexdigest()
                 except Exception as e:
@@ -590,7 +796,9 @@ jobs:
                 print('ANDROID_REVIEW12_TWO_ANSWERS_REOPENED',member,flush=True)
             LW_REVIEW_TEST
             test ! -e "$dest/enabled" && test ! -e "$dest/drive-save-enabled"
-            for n in server.py review12.py menu03_runtime.py; do
+            test ! -e "$dest/review-r161-core" && test ! -L "$dest/review-r161-core"
+            mv "$tmp/review-r161-core" "$dest/review-r161-core"
+            for n in server.py review12.py menu03_runtime.py direct_drive_save.py; do
               test ! -L "$dest/$n" && test ! -d "$dest/$n"
               mv "$tmp/$n" "$dest/$n"
             done

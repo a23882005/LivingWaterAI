@@ -88,6 +88,22 @@ class Docs03WritebackTests(unittest.TestCase):
     def land_receipt(self):
         self.recover.return_value = {"status": "PERSISTED_REMOTE_VERIFIED", **self.key}
 
+    def test_confirmation_waits_for_sources_then_recovers_one_receipt(self):
+        self.select.side_effect = [
+            {"status": "FAMILY03_CONFIRMATION_PENDING", "result": {"缺項": ["正式 B 表的核准綁定"]}},
+            self.staged,
+        ]
+        self.assertEqual(self.turn("confirm", self.payload)["status"], "FAMILY03_CONFIRMATION_PENDING")
+        self.prepare.assert_not_called()
+        self.assertEqual(self.turn("confirm-again", self.payload)["status"], "DOCS03_BACKUP_REQUIRED")
+        self.land_receipt()
+        received = self.turn("check-receipt")
+        self.assertEqual(received["status"], "PERSISTED_REMOTE_VERIFIED")
+        self.assertEqual(received["result"]["request_id"], self.key["request_id"])
+        self.assertEqual(self.turn("replay", self.payload), received)
+        self.assertEqual(self.select.call_count, 2)
+        self.prepare.assert_called_once()
+
     def test_concurrent_resumes_issue_only_one_update(self):
         self.assertEqual(self.turn("first", self.payload)["status"], "DOCS03_BACKUP_REQUIRED")
         self.allow_update()
@@ -1107,18 +1123,34 @@ class Docs03NativeHostTests(unittest.TestCase):
         original_count = 0 if from_document else 1
         copyfile(source, backup)
         payload = {"action": "confirm_account", "owner_confirmed": True,
-                   "revision": preview["revision"], "source_sha256": preview["帳本摘要"],
-                   "mentor_result": {
-                       "work6_snapshot_id": "fixture-confirmation", "loop_status": "FINAL_TARGET_CONFIRMED",
-                       "identity": {"client_id": auth.client_id}, "route": {"decision": "C_ONLY"},
-                       "final_target_engine_result": {"formal_output_eligibility": {"eligible": True, "scope": "FULL"}},
-                       "final_target": {"value_state": "KNOWN", "snapshot": {
-                           "positions": positions, "confirmation_status": "CONFIRMED"}}}}
+                   "revision": preview["revision"], "source_sha256": preview["帳本摘要"]}
         project = docs03._load_module("on_demand_project")
         load = project._load
-        with patch.object(project, "_load", side_effect=lambda path, name:
-                          SimpleNamespace(menu_handler=lambda *_a, **_kw: lambda _data: preview)
-                          if path.name == "family03_plans.py" else load(path, name)):
+
+        def load_for_writeback_test(path, name):
+            module = load(path, name)
+            if path.name == "family03_plans.py":
+                return SimpleNamespace(menu_handler=lambda *_a, **_kw: lambda _data: preview)
+            if path.name != "family03_confirmation.py":
+                return module
+
+            # These tests isolate receipt delivery from the C engine. The
+            # caller still supplies only the four public confirmation fields.
+            def confirm(*, preview, payload, client_id, file_id, source_provider, validator, writer):
+                if payload["revision"] != preview["revision"]:
+                    raise ValueError("方案或帳本已有更新")
+                result = {
+                    "work6_snapshot_id": "fixture-confirmation", "loop_status": "FINAL_TARGET_CONFIRMED",
+                    "identity": {"client_id": client_id}, "route": {"decision": "C_ONLY"},
+                    "final_target_engine_result": {"formal_output_eligibility": {"eligible": True, "scope": "FULL"}},
+                    "final_target": {"value_state": "KNOWN", "snapshot": {
+                        "positions": positions, "confirmation_status": "CONFIRMED"}},
+                }
+                return writer(validator(preview, {**payload, "mentor_result": result}, client_id))
+
+            return SimpleNamespace(confirm=confirm)
+
+        with patch.object(project, "_load", side_effect=load_for_writeback_test):
             menu = project.build_project_menu(family_login=auth, project_name="Joseph",
                 login_account="JO", client_id=auth.client_id, family_alias="Joseph",
                 downloaded_db_path=source, official_drive_file_id="ledger-id",
@@ -1136,11 +1168,12 @@ class Docs03NativeHostTests(unittest.TestCase):
                     build_original_menu=build, mutation_staging_dir=root)
 
         def turn(message, data=None, saved_backup=None):
-            if combined:
-                return docs03.run_project_docs03_native_turn(**args, message_id=message, payload=data,
-                                                            verified_account_backup=saved_backup)
-            return docs03.run_project_docs03(**args, message_id=message, payload=data,
-                                             native_writeback=True, verified_backup=saved_backup)
+            with patch.object(project, "_load", side_effect=load_for_writeback_test):
+                if combined:
+                    return docs03.run_project_docs03_native_turn(**args, message_id=message, payload=data,
+                                                                verified_account_backup=saved_backup)
+                return docs03.run_project_docs03(**args, message_id=message, payload=data,
+                                                 native_writeback=True, verified_backup=saved_backup)
 
         if case == "stale confirmation":
             with self.assertRaisesRegex(ValueError, "方案或帳本已有更新"):

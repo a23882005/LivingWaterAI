@@ -622,7 +622,7 @@ def run_project_docs03(*, auth, document_id, document, project_id,
                        backup_original=None, replace_original=None,
                        native_writeback=False, verified_backup=None,
                        progress_file_id=None, download_progress=None, build_original_menu=None,
-                       write_slot=None):
+                       write_slot=None, family03_confirmation_source_provider=None):
     """Connect 03 to same-account Drive callbacks supplied by the trusted host.
 
     backup_original(file_id) returns a newly saved backup's ID and download path.
@@ -704,7 +704,9 @@ def run_project_docs03(*, auth, document_id, document, project_id,
             progress = {"family03_progress_path": downloaded_progress()} if check_progress else {}
             menu = _load_module("on_demand_project").build_project_menu(
                 family_login=login, project_name=project_name,
-                mutation_staging_dir=mutation_staging_dir, **sources, **progress)
+                mutation_staging_dir=mutation_staging_dir,
+                family03_confirmation_source_provider=family03_confirmation_source_provider,
+                **sources, **progress)
         else:
             menu = build_original_menu(login)
         return ConfirmationMenu(menu) if managed or native_writeback else menu
@@ -901,13 +903,16 @@ def run_project_docs03_native_turn(*, auth, document_id, document, project_id,
                                    official_drive_file_id, progress_file_id,
                                    download_original, download_progress, build_original_menu,
                                    mutation_staging_dir, payload=None,
-                                   verified_account_backup=None, verified_progress_backup=None):
+                                   verified_account_backup=None, verified_progress_backup=None,
+                                   family03_confirmation_source_provider=None):
     """Wire both Menu 03 paths to the same trusted host and original menu.
 
     The host supplies stable IDs and its per-conversation workspace, not values
     parsed from chat. Download callbacks return the actual Drive ID and local
     path. build_original_menu(login, workbook_path, ledger_path) uses the
-    already selected household version. Only the routed path consumes a backup.
+    already selected household version. For account confirmation it also
+    accepts the trusted family03_confirmation_source_provider keyword.
+    Only the routed path consumes a backup.
     """
     if (getattr(auth, "user_id", None), getattr(auth, "client_id", None)) != (login_account, client_id):
         raise PermissionError("DOCS03_PROJECT_ACCOUNT_MISMATCH")
@@ -947,7 +952,11 @@ def run_project_docs03_native_turn(*, auth, document_id, document, project_id,
 
     def account_menu(login):
         ledger = current_ledger()
-        return build_original_menu(login, current_workbook(progress_file_id)[1], ledger)
+        workbook = current_workbook(progress_file_id)[1]
+        if family03_confirmation_source_provider is None:
+            return build_original_menu(login, workbook, ledger)
+        return build_original_menu(login, workbook, ledger,
+            family03_confirmation_source_provider=family03_confirmation_source_provider)
 
     def progress_turn(mid, data):
         return run_project_docs03_progress(

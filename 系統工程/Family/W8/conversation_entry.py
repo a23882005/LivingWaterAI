@@ -286,7 +286,7 @@ class ConversationEntry:
             return {"status": "AWAIT_ORIGINAL_RESULT", "request_id":key}
         if not isinstance(result, dict):
             raise ValueError("INVALID_MENU_RESPONSE")
-        phase = "done"
+        phase = "running" if tracked_confirmation and result.get("status") == "FAMILY03_CONFIRMATION_PENDING" else "done"
         if result.get("status") == "DB_WRITEBACK_REQUIRED":
             if not (result.get("result") or {}).get("receipt_key"):
                 raise RuntimeError("STAGED_WRITE_MISSING_RECEIPT_KEY")

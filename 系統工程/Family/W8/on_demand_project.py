@@ -199,7 +199,7 @@ def build_project_menu(*, family_login, project_name, login_account,
                        trusted_member_w6_receiver=None,
                        trusted_public_fetcher=None, trusted_account_change=None,
                        family03_market_reader=None, family03_approved_target_source=None,
-                       family03_progress_path=None):
+                       family03_progress_path=None, family03_confirmation_source_provider=None):
     """Return the existing W7 menu without using a permanent Python host."""
     if trusted_member_w6_receiver is not None and (
             not callable(trusted_member_w6_receiver)
@@ -325,7 +325,11 @@ def build_project_menu(*, family_login, project_name, login_account,
                 if preview["status"] != "FAMILY03_ACCOUNT_PREVIEW":
                     return preview
                 target = _load(ROOT/"family03_target.py", "family03_full_target")
-                result = target_writer(target.confirmed_request(preview, payload, client_id))
+                confirmation = _load(ROOT/"family03_confirmation.py", "family03_confirmation")
+                result = confirmation.confirm(
+                    preview=preview, payload=payload, client_id=client_id,
+                    file_id=official_drive_file_id, source_provider=family03_confirmation_source_provider,
+                    validator=target.confirmed_request, writer=target_writer)
                 if result.get("status") == "STAGED_NOT_PERSISTED":
                     return {**result, "family03_progress_revision": preview["進度檔摘要"]}
                 return result

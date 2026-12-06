@@ -28,6 +28,7 @@ WORK3_VERSION = "C-W3-v1.0.1"
 WORK2_VERSION = "C-W2-v1.0.1"
 WORK1_CONTRACT_VERSION = "C-W1-v1.0.1"
 CURRENT_B_SOT_SHA256 = "8eece2cc81be46bd41bc20cad7b7bc7c7c6375555861d2e0a8e7014d7e664cbb"
+APPROVED_B_SOT_SHA256 = {CURRENT_B_SOT_SHA256, "9786adce11c32ab4092cbfee654f0ed393e5e2084b554769b8ed7c3a7737941b"}
 CURRENT_B_DRIVE_FILE_ID = "1vbaPznrzrDwZ17AeLXSLJErMrXwxPl1-"
 B_SOURCE_ID = "SRC_B_WORKBOOK"
 MODULE_NAME = "C_WORK3_PERFORMANCE_RISK"
@@ -364,7 +365,7 @@ def _validate_benchmark(benchmark: Mapping[str, Any], issues: List[Dict[str, Any
     br = benchmark.get("benchmark_reference") or {}
     if br.get("drive_file_id") != CURRENT_B_DRIVE_FILE_ID:
         fail("C_SOURCE_SOT_MISMATCH", "benchmark.benchmark_reference.drive_file_id", "B formal Drive SOT identity mismatch.")
-    if br.get("file_fingerprint_sha256") != CURRENT_B_SOT_SHA256:
+    if br.get("file_fingerprint_sha256") not in APPROVED_B_SOT_SHA256:
         fail("C_SOURCE_FINGERPRINT_MISMATCH", "benchmark.benchmark_reference.file_fingerprint_sha256", "B formal SOT fingerprint mismatch.")
     if (benchmark.get("formal_output_eligibility") or {}).get("scope") == "NONE":
         fail("C_FORMAL_OUTPUT_BLOCKED", "benchmark.formal_output_eligibility", "Work2 benchmark snapshot has no formal output eligibility.")

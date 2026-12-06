@@ -255,9 +255,9 @@
   },
   {
     "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work3/engine.py",
-    "sha256": "9338e74ae45bece8c428425f29fa23e763b9d93a5358c1e40fa7b984cff41f8d",
-    "sha": "4ace43110bb42e4b072c30ed3f1deb4b82e9fcd5",
-    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+    "sha256": "806902c7d35c394c082beb024376d9045ccb6d8369ae62f96b6e85b7c0c89803",
+    "sha": "f54f0a8673a1e9a4589fdfba9ebabf1823795216",
+    "reason": "核對共用選單03現行41筆B表指紋，保留舊版既有來源資格"
   },
   {
     "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work4/__init__.py",
@@ -267,9 +267,9 @@
   },
   {
     "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work4/engine.py",
-    "sha256": "3d08eb18d956c5155b69d90b835e4b795fbad9c7d13e130e7388e6608245e796",
-    "sha": "907bfb3fea7dd941f9d81392abef60c6177a57cc",
-    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+    "sha256": "83c76470d1c520cdef24bb65ee331d963d4121a5585e41551e8d00bd88609fff",
+    "sha": "c6df47b4f9ec51bc52a9f2a504c6f37104dd4603",
+    "reason": "核對共用選單03現行41筆B表指紋，保留舊版既有來源資格"
   },
   {
     "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work5/core_engine.py",

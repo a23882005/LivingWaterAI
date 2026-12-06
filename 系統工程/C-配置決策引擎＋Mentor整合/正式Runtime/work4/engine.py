@@ -21,6 +21,7 @@ WORK1_CONTRACT_VERSION = "C-W1-v1.0.1"
 MODULE_NAME = "lookthrough_exposure_result"
 CURRENT_B_DRIVE_FILE_ID = "1vbaPznrzrDwZ17AeLXSLJErMrXwxPl1-"
 CURRENT_B_SOT_SHA256 = "8eece2cc81be46bd41bc20cad7b7bc7c7c6375555861d2e0a8e7014d7e664cbb"
+APPROVED_B_SOT_SHA256 = {CURRENT_B_SOT_SHA256, "9786adce11c32ab4092cbfee654f0ed393e5e2084b554769b8ed7c3a7737941b"}
 B_SOURCE_ID = "SRC_B_WORKBOOK"
 WEIGHT_TOLERANCE = 1e-9
 CONSERVATION_TOLERANCE = 0.005  # 50bp; accommodates official rounded buckets such as 100.04%.
@@ -144,7 +145,7 @@ def _validate_benchmark(benchmark: Mapping[str, Any], issues: List[Dict[str, Any
         issues.append(_issue("C_SCHEMA_TYPE_INVALID", "BLOCKING", "benchmark.benchmark_reference",
                              "Benchmark reference must be an object.", blocking=True))
         return False
-    if ref.get("drive_file_id") != CURRENT_B_DRIVE_FILE_ID or ref.get("file_fingerprint_sha256") != CURRENT_B_SOT_SHA256:
+    if ref.get("drive_file_id") != CURRENT_B_DRIVE_FILE_ID or ref.get("file_fingerprint_sha256") not in APPROVED_B_SOT_SHA256:
         issues.append(_issue("C_BENCHMARK_REFERENCE_MISMATCH", "BLOCKING", "benchmark.benchmark_reference",
                              "B benchmark File ID/fingerprint does not match the Work4 bound formal SOT.",
                              blocking=True, source_reference_ids=ref.get("source_reference_ids", [])))

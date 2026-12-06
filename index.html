@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Offline 02</title><pre id="result"></pre><script src="pyodide.js"></script><script>
+(async()=>{const out=document.getElementById("result");try{
+ const py=await loadPyodide({indexURL:new URL(".",location.href).href,stdout:s=>out.textContent+=s});
+ await py.loadPackage("sqlite3");
+ for(const name of ["family_conversation_lease.py","family_menu02.py","probe.py"]){
+  const r=await fetch(name);if(!r.ok)throw Error(name);
+  py.FS.writeFile("/home/pyodide/"+name,await r.text());
+ }
+ py.runPython("import probe");
+ document.title="PASS";
+}catch(e){out.textContent=String(e);document.title="FAIL"}})();
+</script>

@@ -1,0 +1,33 @@
+name: Isolated pinned 02 Android device acceptance
+on:
+  push:
+    branches: [dot/isolated-pinned02-device-ci]
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the synthetic probe
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          bash ci/build.sh
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash ci/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinned02-device-evidence
+          path: evidence/
+          retention-days: 3

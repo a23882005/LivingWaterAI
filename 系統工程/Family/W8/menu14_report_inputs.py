@@ -221,6 +221,36 @@ def _cash_rate(currency, cash_as_of, rates, evaluated):
     return rate, as_of.isoformat(), _text(row.get('source_reference'), 600)
 
 
+def resolve_report_cash(cash_reports, confirmed_scopes):
+    """Exclude historical cash aliases backed by the owner's existing decision."""
+    if not confirmed_scopes or not isinstance(cash_reports, list):
+        return cash_reports, []
+    keyed = {(row['account_key'], row['currency']): row for row in cash_reports}
+    excluded, evidence = set(), []
+    for scope in confirmed_scopes:
+        if scope.get('owner_confirmed') is not True:
+            continue
+        currency = _text(scope.get('currency'), 3)
+        reference = _text(scope.get('source_reference'), 500)
+        canonical_key = (_text(scope.get('account_key'), 180), currency)
+        included = keyed.get(canonical_key)
+        if included is None:
+            continue
+        for old in scope.get('earlier_aliases', []):
+            key = (_text(old.get('account_key'), 180), currency)
+            previous = keyed.get(key)
+            if previous is None or previous['as_of_utc'] != old.get('as_of_utc'):
+                continue
+            if (key == canonical_key or key in excluded or included.get('reported_cash_minor') is None
+                    or previous.get('reported_cash_minor') != included['reported_cash_minor']
+                    or _moment(previous['as_of_utc']) >= _moment(included['as_of_utc'])):
+                raise ValueError('MENU14_CASH_ALIAS_EVIDENCE_MISMATCH')
+            excluded.add(key)
+            evidence.append({'currency': currency, 'kept_at': included['as_of_utc'],
+                             'excluded_at': previous['as_of_utc'], 'source_reference': reference})
+    return [row for row in cash_reports if (row['account_key'], row['currency']) not in excluded], evidence
+
+
 def planning_details(*, cash_reports, account_keys, rates, evaluated, positions, valuations, subtotal, weights):
     """Calculate report-only allocation references, keeping both the cash and FX evidence."""
     if not isinstance(cash_reports, list):

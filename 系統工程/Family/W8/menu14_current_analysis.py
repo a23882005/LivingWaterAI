@@ -482,8 +482,10 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     weights = _weight_map(target, w6._display_key)
     account_keys = {row['account_key'] for row in tables.get('portfolio_account', [])
                     if row.get('client_id', expected_client_id) == expected_client_id}
+    report_cash, cash_alias_evidence = report_inputs.resolve_report_cash(
+        source.get('current_cash_by_account_currency'), observations.get('confirmed_report_cash_scopes'))
     planning, reported_cash = report_inputs.planning_details(
-        cash_reports=source.get('current_cash_by_account_currency'), account_keys=account_keys, rates=rates,
+        cash_reports=report_cash, account_keys=account_keys, rates=rates,
         evaluated=evaluated, positions=positions, valuations=valuations, subtotal=subtotal, weights=weights)
     values = {(row['account_key'], row['instrument_key']): row['market_value_twd'] for row in valuations}
     holdings_rows = [[row.get('ticker') or row['instrument_key'], str(row['quantity']),
@@ -566,6 +568,9 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
                            f"已估證券 {_money(Decimal(planning['priced_total_twd']))} 元，參考基數 "
                            f"{_money(Decimal(planning['total_twd']))} 元。",
                            '本戶正式帳本及核准目標'), 'planning': planning}]
+    cash.extend(_card('同筆現金只計一次', f"{row['currency']} 採較新核准來源，"
+                      f"現金日期 {row['kept_at']}，較早同筆日期 {row['excluded_at']}。",
+                      row['source_reference'], state='OBSERVED') for row in cash_alias_evidence)
     market_unavailable = _unavailable('本輪可驗市場觀測', '缺附同輪原件的市場觀測，未評定市場情境。', '本輪來源紀錄')
     valuation_methods = [{**_card(row['symbol'], row['method'], row['source_reference'], state='OBSERVED'),
                           'as_of': row['as_of'], 'method_status': row['status'], 'section_kind': 'valuation_method'}

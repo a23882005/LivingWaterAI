@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parent
 FAMILY_NAMES={"MOU":"mou","JO":"Joseph","AR":"Arthur","LI":"Lilian"}
 RESOURCE_KEYS={"MOU":"family.mou","JO":"family.joseph",
                "AR":"family.arthur","LI":"family.lilian"}
-FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.2"
+FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.2.1"
 
 
 def _load(path, name):

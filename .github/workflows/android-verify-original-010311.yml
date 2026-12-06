@@ -842,10 +842,11 @@ jobs:
               test ! -e "$dest/menu03-r161" && test ! -L "$dest/menu03-r161"
               mv "$tmp/menu03-r161" "$dest/menu03-r161"
             fi
-            for n in server.py record_route.py menu03_runtime.py direct_drive_save.py formal-menu.php approved-03-writer; do
+            # Shared server, Menu 03 runtime and Drive transport are staged only by the integrated workflow.
+            for n in record_route.py formal-menu.php approved-03-writer; do
               test ! -L "$dest/$n" && test ! -d "$dest/$n"
             done
-            for n in server.py record_route.py menu03_runtime.py direct_drive_save.py formal-menu.php approved-03-writer; do
+            for n in record_route.py formal-menu.php approved-03-writer; do
               mv "$tmp/$n" "$dest/$n"
             done
             echo ANDROID_ORIGINAL_010311_STAGED_NO_DRIVE_MODIFICATIONS

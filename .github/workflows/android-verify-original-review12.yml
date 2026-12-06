@@ -8,7 +8,7 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Verify original draft for each household
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
@@ -20,7 +20,7 @@ jobs:
           password: ${{ secrets.HOSTINGER_SFTP_PASSWORD }}
           port: 65002
           envs: LW_DIR
-          command_timeout: 4m
+          command_timeout: 7m
           script: |
             set -eu
             root="${LW_DIR%/}"
@@ -257,7 +257,7 @@ jobs:
             LW_REVIEW_0
             cat > "$tmp/review12.py" <<'LW_REVIEW_1'
             """Read the original holdings-review entry for the current household only."""
-            import re,stat,tempfile
+            import json,re,sqlite3,stat,tempfile
             from pathlib import Path
             from drive_live02 import checked_ledger
             from existing_oauth import token_for_formal02
@@ -280,6 +280,38 @@ jobs:
             
             CONFIRMATION_FIELDS={'review_id','target_fingerprint','suggestion_version','content_fingerprint','snapshot_sha256'}
             HEX=re.compile('[0-9a-f]{64}')
+            
+            def review_valuation_provider(config, owner, ledger_sha):
+                """Read only the locally provisioned PM source for this exact ledger snapshot."""
+                def read_source(snapshot):
+                    account=owner['account']
+                    if (not re.fullmatch(r'[A-Z]{2}',account) or not HEX.fullmatch(ledger_sha)
+                            or snapshot.get('client_id')!=owner['client_id']
+                            or snapshot.get('source_sha256')!=ledger_sha):
+                        return None
+                    folder=config/'review12-sources'
+                    candidate=folder/f'{account}-{ledger_sha}.json'
+                    if (folder.is_symlink() or not folder.is_dir() or folder.stat().st_mode&0o077
+                            or candidate.is_symlink() or not candidate.is_file()
+                            or candidate.stat().st_mode&0o077 or candidate.stat().st_size>2_000_000):
+                        return None
+                    raw=json.loads(candidate.read_bytes())
+                    if (not isinstance(raw,dict) or raw.get('client_id')!=owner['client_id']
+                            or raw.get('source_db_sha256')!=ledger_sha):
+                        return None
+                    # Original W8 still owns dates, price/FX coverage, draft fingerprints,
+                    # confirmed intent, and all decisions about eligibility to adopt.
+                    return raw
+                return read_source
+            
+            def check_candidate_fields(candidate, checks):
+                """Prove the original receipt is present, without writing to Drive."""
+                with sqlite3.connect(candidate.resolve().as_uri()+'?mode=ro',uri=True) as db:
+                    db.execute('PRAGMA query_only=ON')
+                    for sql,params,rows in checks:
+                        if (not sql.lstrip().upper().startswith('SELECT ')
+                                or db.execute(sql,params).fetchall()!=[tuple(row) for row in rows]):
+                            raise ValueError('REVIEW_PROOF_FIELD_MISMATCH')
             
             def action_is_valid(payload):
                 if not isinstance(payload,dict):return False
@@ -361,7 +393,8 @@ jobs:
                     opts={'family_login':work,'project_name':member,'login_account':owner['account'],
                           'client_id':owner['client_id'],'family_alias':'mou' if member=='MOU' else member,
                           'downloaded_db_path':db,'official_drive_file_id':fid,
-                          'verified_drive_sha256':sha,'family12_downloaded_file_id':fid}
+                          'verified_drive_sha256':sha,'family12_downloaded_file_id':fid,
+                          'family12_valuation_provider':review_valuation_provider(config,owner,sha)}
                     if member=='Joseph':opts['family12_approved_target_source']=approved_joseph(tmp,token)
                     draft=draft_dir if draft_dir is not None else config/'review12-drafts'
                     draft.mkdir(mode=0o700,exist_ok=True)
@@ -392,6 +425,7 @@ jobs:
                                 or candidate.resolve().parent!=db.parent.resolve()
                                 or sha256(candidate.read_bytes()).hexdigest()!=result['writeback_plan']['candidate']['sha256']):
                                 raise ValueError('REVIEW_PROOF_CANDIDATE_INVALID')
+                            check_candidate_fields(candidate,business['readback_checks'])
                             result={'status':'REVIEW_STAGED_NOT_SAVED','text':'隔離驗證未寫入 Drive。'}
                         else:
                             result=write_review_candidate(config,owner,token,db,record_runtime,result,payload['action'])
@@ -760,16 +794,29 @@ jobs:
             from pathlib import Path
             from mutation_backend import copier
             from review12 import review12
-            from menu03_runtime import provision
+            from menu03_runtime import provision,run03
             root=Path(os.environ['LW_DEST'])
             temporary=Path(os.environ['PYTHONPATH'].split(':',1)[0])/'draft-only'
             core=temporary.parent/'review-r161-core'
             provision(root,core,profile='core')
+            assert not (root/'enabled').exists() and not (root/'drive-save-enabled').exists()
             for member in ('Arthur','Joseph','MOU','Lilian'):
                 phase='read_source'
                 try:
                     with copier(root,member) as (_,_,meta,source):
                         before=meta['sha256Checksum']
+                    phase='original03_same_host'
+                    q=run03(root,root/'menu03-r161',member,ui=True)
+                    assert q['status']=='FAMILY03_QUESTION' and q.get('選項')
+                    try:
+                        preview=run03(root,root/'menu03-r161',member,ui=True,selection={'action':'account_preview'})
+                    except ValueError as exc:
+                        if str(exc) not in ('請先指定本人的股票方案','尚缺已確認的全帳戶配置，請先由原流程建立資產框架','最新全帳戶配置仍待確認或補齊'):
+                            raise
+                        print('ANDROID_ORIGINAL03_PREVIEW_PREREQUISITE',member,flush=True)
+                    else:
+                        assert preview.get('status') in ('FAMILY03_ACCOUNT_PREVIEW','FAMILY03_SOURCE_REQUIRED')
+                        print('ANDROID_ORIGINAL03_PREVIEW',member,preview['status'],flush=True)
                     phase='initial_draft'
                     r=review12(root,member,draft_dir=temporary,proof_runtime=core)
                     assert r['status']=='REVIEW_TARGET_READY'
@@ -796,8 +843,14 @@ jobs:
                 print('ANDROID_REVIEW12_TWO_ANSWERS_REOPENED',member,flush=True)
             LW_REVIEW_TEST
             test ! -e "$dest/enabled" && test ! -e "$dest/drive-save-enabled"
-            test ! -e "$dest/review-r161-core" && test ! -L "$dest/review-r161-core"
-            mv "$tmp/review-r161-core" "$dest/review-r161-core"
+            test ! -L "$dest/review-r161-core"
+            if test -d "$dest/review-r161-core"; then
+              cmp "$tmp/review-r161-core/R161.sha256" "$dest/review-r161-core/R161.sha256"
+              cmp "$tmp/review-r161-core/R161.profile" "$dest/review-r161-core/R161.profile"
+            else
+              test ! -e "$dest/review-r161-core"
+              mv "$tmp/review-r161-core" "$dest/review-r161-core"
+            fi
             for n in server.py review12.py menu03_runtime.py direct_drive_save.py; do
               test ! -L "$dest/$n" && test ! -d "$dest/$n"
               mv "$tmp/$n" "$dest/$n"

@@ -262,5 +262,10 @@ def build_w6_current_data(source, market, engine):
                    positions_unvalued_count=len(keys-set(lookup)),
                    report_content_state="CURRENT_ANALYSIS_PARTIAL",
                    formal_output_eligible=False)
+    if member_partial and "menu14_report_details" in engine:
+        details = engine["menu14_report_details"]
+        if not isinstance(details, dict):
+            raise ValueError("W6_MEMBER_REPORT_DETAILS_INVALID")
+        out["menu14_report_details"] = details
     out["digest"]=_sha(out)
     return out

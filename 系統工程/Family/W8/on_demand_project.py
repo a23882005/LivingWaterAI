@@ -21,7 +21,7 @@ FAMILY_NAMES={"MOU":"mou","JO":"Joseph","AR":"Arthur","LI":"Lilian"}
 RESOURCE_KEYS={"MOU":"family.mou","JO":"family.joseph",
                "AR":"family.arthur","LI":"family.lilian"}
 ARTHUR_MENU14_RELEASE_VERSION = "R5.5.4-Arthur14-v1.3"
-FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.0"
+FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.1"
 
 
 def _load(path, name):
@@ -270,7 +270,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                     def same_snapshot_report_inputs(formal_source, options):
                         return report_analysis.report_inputs(
                             snapshot, options, expected_client_id=client_id,
-                            account=login_account, formal_source=formal_source)
+                            account=login_account, formal_source=formal_source,
+                            approved_w6_archive=report_w6_archive)
 
                     active_renderer = report_module.OnDemandW6Renderer(
                         same_snapshot_report_inputs, report_w6_renderer,

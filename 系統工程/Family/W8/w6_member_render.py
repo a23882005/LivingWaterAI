@@ -15,7 +15,10 @@ import re
 import shutil
 import tempfile
 import zipfile
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
+from urllib.parse import urlsplit
 
 W6_ZIP_SHA256 = "b9b8d6eb1718b510f82e41e925f7a9145880caa8d3fe0a2dec4320ada515796e"
 CHAPTERS = ["目錄", "重點摘要", "目前實際配置詳細餅圖", "目前實際配置條狀圖與統計",
@@ -25,6 +28,11 @@ CHAPTERS = ["目錄", "重點摘要", "目前實際配置詳細餅圖", "目前�
 COLORS = ("#245C50", "#D9AD55", "#446F7D", "#C98A57", "#617B56", "#8A7DA7", "#8BA5BB", "#B56958")
 CONTENTS = {7:"bond", 8:"market", 9:"radar", 10:"valuation", 11:"actions",
             12:"risks", 13:"education", 14:"institutions"}
+TAIPEI = timezone(timedelta(hours=8))
+RADAR_KEYS = ("current_defense", "current_attack", "target_defense", "target_attack")
+RADAR_NAMES = ("目前防禦", "目前攻擊", "目標防禦", "目標攻擊")
+RADAR_AXES = ("牛市初期", "牛市中期", "牛市末期", "正常修正", "景氣衰退", "金融危機")
+COMPACT_TABLE = '<div class="review-compact">'
 
 
 def _safe(text):
@@ -81,19 +89,20 @@ def _pie(rows):
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 530 540">'+''.join(chunks)+'</svg>'
 
 
-def _radar_panels(radar, *, paginate=False):
+def _radar_panels(radar, *, paginate=False, allow_partial=False):
     """Existing W6 ordinal 1-6 scores, never impute missing C output."""
     if (not isinstance(radar,dict) or not radar.get("source_reference")
             or radar.get("data_provenance")!="SOURCE_BACKED"):
         raise ValueError("W6_CANONICAL_FOUR_RADAR_REQUIRED")
-    keys=("current_defense","current_attack","target_defense","target_attack")
-    names=("目前防禦","目前攻擊","目標防禦","目標攻擊")
-    axes=("牛市初期","牛市中期","牛市末期","正常修正","景氣衰退","金融危機")
     views=radar.get("views",{})
-    if set(views)!=set(keys):
+    allowed_views = (set(RADAR_KEYS), set(RADAR_KEYS[:2]), set(RADAR_KEYS[2:]), set()) if allow_partial else (set(RADAR_KEYS),)
+    if set(views) not in allowed_views or tuple(radar.get("scenario_order", RADAR_AXES)) != RADAR_AXES:
         raise ValueError("W6_FOUR_RADAR_INCOMPLETE")
     result=[]
-    for key,label in zip(keys,names):
+    for key,label in zip(RADAR_KEYS,RADAR_NAMES):
+        if key not in views:
+            result.append(_card(label,"本輪未取得可計算評等。"))
+            continue
         vals=views[key].get("levels")
         if not isinstance(vals,list) or len(vals)!=6 or any(type(n)!=int or n<1 or n>6 for n in vals):
             raise ValueError("W6_RADAR_SCORES_INVALID")
@@ -104,11 +113,13 @@ def _radar_panels(radar, *, paginate=False):
         outline=' '.join(f"{x:.1f},{y:.1f}" for x,y in pts)
         pieces=[f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="#bfcfc3" />',
                 f'<polygon points="{outline}" fill="{color}" fill-opacity="0.22" stroke="{color}" stroke-width="3"/>']
-        for ang,axis in zip(a,axes):
+        for ang,axis in zip(a,RADAR_AXES):
             x,y=cx+(R+36)*math.cos(ang),cy+(R+36)*math.sin(ang)
             pieces.append(f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="middle" font-size="14">{axis}</text>')
+        caption = ("六級評等，評估資產攻防。" if allow_partial
+                   else "六級評等，非報酬預測；來源：" + _safe(radar["source_reference"]))
         result.append('<article><h3>'+_safe(label)+'</h3><svg viewBox="0 0 450 380">'+''.join(pieces)+'</svg>'+
-                      '<small>六級評等，非報酬預測；來源：'+_safe(radar["source_reference"])+"</small></article>")
+                      '<small>'+caption+"</small></article>")
     def grid(cards):
         return '<div class="grid radar">'+''.join(cards)+'</div>'
     return [grid(result[:2]), grid(result[2:])] if paginate else grid(result)
@@ -119,9 +130,35 @@ def _section_items(items):
     for item in items:
         title=_safe(item.get("heading"))
         body=_safe(item.get("body"))
-        src=_safe(item.get("source_reference"))
+        source = item.get("source_reference")
+        src = _link(source, item["source_url"]) if item.get("source_url") else _safe(source)
         output.append("<article><h3>"+title+"</h3><p>"+body+"</p><small>來源："+src+"</small></article>")
     return output
+
+
+def _link(label, url):
+    if isinstance(url, str):
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            return _safe(label)
+        if parts.scheme == "https" and parts.hostname and not parts.username and not parts.password:
+            return f'<a href="{_safe(url)}">{_safe(label)}</a>'
+    return _safe(label)
+
+
+def _source_table(columns, rows, source_column):
+    """Render text cells with an optional clickable HTTPS source cell."""
+    table = _table(columns, rows)
+    for source in set(row[source_column] for row in rows if row[source_column]):
+        link = _link("查看來源", source)
+        if link.startswith("<a "):
+            table = table.replace(f"<td>{_safe(source)}</td>", f"<td>{link}</td>")
+    return COMPACT_TABLE + table + "</div>"
+
+
+def _table_groups(columns, rows, limit=10):
+    return [COMPACT_TABLE + _table(columns, rows[i:i + limit]) + "</div>" for i in range(0, len(rows), limit)]
 
 
 def _verified_sections(current):
@@ -136,7 +173,7 @@ def _verified_sections(current):
     return sections
 
 
-def _build_blocks(data):
+def _build_blocks(data, *, omit_radar=False):
     sections=_verified_sections(data)
     actual=data["actual"];target=data["target"];drift=data["drift"]
     partial=data.get("report_content_state")=="CURRENT_ANALYSIS_PARTIAL"
@@ -186,10 +223,251 @@ def _build_blocks(data):
         parts[6].append('<div class="note">藍＝目前、金＝目標；差額＝目前－目標。逐檔呈現，無「其他」合併。</div>')
     for number,name in CONTENTS.items():
         parts[number]=_section_items(sections[name])
-    if data.get("approved_radar") is not None or not partial:
+    if not omit_radar and (data.get("approved_radar") is not None or not partial):
         panels=_radar_panels(data.get("approved_radar"),paginate=partial)
         parts[9][:0]=panels if partial else [panels]
     return [{"chapter":i,"title":CHAPTERS[i-1],"parts":parts[i]} for i in range(1,15)]
+
+
+def _report_block(chapter, title, parts, *, toc_title=None):
+    return {"chapter": chapter, "title": title, "parts": parts, "toc_title": toc_title or title}
+
+
+def _optional_cards(rows):
+    return [_card(title, body) for title, body in rows if body]
+
+
+def _market_blocks(details):
+    title = "S&P 500 市場情境"
+    task = details.get("market")
+    if not task:
+        reason = details.get("market_issue") or "本輪未取得可驗證的已發布總經 Task。"
+        return [_report_block(8, title, [_card("原 Task 來源", reason)]),
+                _report_block(8, title, [_card("季度 Macro-SaFe 與五大機構", reason)])]
+    published = datetime.fromisoformat(task["published_at"]).astimezone(TAIPEI).strftime("%Y/%m/%d %H:%M")
+    baseline = (f'{task["title"]}，{published}（台灣時間）。'
+                f'S&P 500 於 {task["index_date"]} 收 {_format_money(task["index_close"])} 點。')
+    original = _section_items([{"heading": "Task 發布時間與市場基準", "body": baseline,
+                                "source_reference": "開啟原 Task 回件", "source_url": task["source_url"]}])
+    scenario_rows = [[str(cell).replace("；", "\n") for cell in row] for row in task["scenario_rows"]]
+    simulations = [*original,
+                   '<p>各情境列出原 Task 的研究估計機率與指數報酬範圍。</p>',
+                   '<div class="forecast-grid">' + _table(task["scenario_columns"], scenario_rows) + '</div>',
+                   *_optional_cards([("中心情境", task["central_notes"]),
+                                     ("向上改判條件", task["up_conditions"]),
+                                     ("向下改判條件", task["down_conditions"])])]
+    institutions = [*_optional_cards([("季度 Macro-SaFe 與五大機構", task["institution_intro"])]),
+                    COMPACT_TABLE + _table(task["institution_columns"], task["institution_rows"]) + '</div>',
+                    *_optional_cards([("原 Task 補充", task["institution_note"])])]
+    return [_report_block(8, title, simulations), _report_block(8, title, institutions)]
+
+
+def _scope_text(scope, *, initial):
+    if scope.get("status") in (None, "UNAVAILABLE"):
+        text = "本輪資料不足，評等未計算。"
+    elif initial:
+        text = (f'本輪納入 {scope["assessed_position_count"]} 筆已評估持倉。'
+                f'已核估值持倉共 {scope["priced_position_count"]} 筆。評等計算基數為 TWD {_format_money(scope["basis_twd"])}。')
+        if scope.get("cash_twd") is not None:
+            text += f'計算基數含已換算的申報現金 TWD {_format_money(scope["cash_twd"])}。'
+    else:
+        text = "本輪按本戶核准目標權重計算。"
+    if scope.get("status") == "REFERENCE":
+        text += "本頁分數為參考評等，涵蓋範圍及分類來源如下。"
+    if initial and scope.get("cash_unavailable"):
+        text += "部分申報現金仍待核對。"
+        if currencies := scope.get("excluded_cash_currencies"):
+            text += f'待核現金幣別為 {"、".join(currencies)}。'
+    for field, label in (("unpriced_symbols", "待估部位"), ("unclassified_symbols", "待確認分類")):
+        if scope.get(field):
+            text += f'{label}為 {"、".join(scope[field])}。'
+    return text
+
+
+def _radar_blocks(data):
+    radar = data.get("approved_radar") or {"views": {}, "source_reference": "本輪攻防評等狀態", "data_provenance": "SOURCE_BACKED"}
+    views = radar["views"]
+    current_grid, target_grid = _radar_panels(radar, paginate=True, allow_partial=True)
+    scope = radar.get("scope", {})
+    current_scope = scope.get("current", {})
+    target_scope = scope.get("target", {})
+    current_basis = {"heading": "目前攻防計算範圍", "body": _scope_text(current_scope, initial=True),
+                     "source_reference": radar["source_reference"]}
+    current_parts = [current_grid, *_section_items([current_basis]),
+                     _card("讀圖方式", "圖由內到外為 1 至 6 級，按部位權重加總。資產攻防評等與匯率風險分開看。")]
+    levels = [[f'{level} 級' for level in views[key]["levels"]] if key in views else ["未計算"] * len(RADAR_AXES)
+              for key in RADAR_KEYS]
+    comparison = _table(["市場情境", *RADAR_NAMES],
+                        [[axis, *scores] for axis, scores in zip(RADAR_AXES, zip(*levels))])
+    target_parts = [target_grid, _card("核准目標評等範圍", _scope_text(target_scope, initial=False)),
+                    COMPACT_TABLE + comparison + '</div>']
+    assumptions = {}
+    for entry in [*current_scope.get("assumed_classes", []), *target_scope.get("assumed_classes", [])]:
+        assumptions[(entry["symbol"], entry["class_id"], entry["source_reference"])] = entry.get("basis") or "商品或公司分類"
+    if assumptions:
+        rows = [[symbol, class_id, basis, source] for (symbol, class_id, source), basis in sorted(assumptions.items())]
+        columns = ["標的", "W6 類別", "對應依據", "來源"]
+        target_parts.extend('<div class="radar-classifications"><h3>暫列的資產分類及依據</h3>' +
+                            _source_table(columns, rows[i:i + 7], 3) + '</div>' for i in range(0, len(rows), 7))
+    return [_report_block(9, "目前攻防", current_parts, toc_title="目前與目標攻防"),
+            _report_block(9, "目標攻防", target_parts)]
+
+
+def _target_label(symbol):
+    labels = {"SGOV_BOND": "SGOV｜正式債券桶", "SGOV_DRY": "SGOV｜股票買點彈藥", "TWD_CASH": "台幣現金"}
+    return labels.get(symbol, symbol)
+
+
+def _difference(actual, target):
+    shown_actual, shown_target = ((value * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                                  for value in (actual, target))
+    difference = shown_actual - shown_target
+    if not difference:
+        return "持平（0.00 個百分點）"
+    return f'{"多配" if difference > 0 else "少配"} {abs(difference):.2f} 個百分點'
+
+
+def _comparison_blocks(data, unpriced):
+    target = {row["代碼"]: Decimal(row["權重"]) for row in data["target"]}
+    current = {row["代碼"]: Decimal(row["權重"]) for row in data["actual"] if row["權重"] != ""}
+    combined_sgov = {"SGOV_BOND", "SGOV_DRY"} <= target.keys()
+    if combined_sgov and "SGOV" not in target:
+        target["SGOV"] = target.pop("SGOV_BOND") + target.pop("SGOV_DRY")
+    rows = []
+    for symbol in sorted(target.keys() | current.keys() | unpriced):
+        label = "SGOV（兩用途合計）" if combined_sgov and symbol == "SGOV" else _target_label(symbol)
+        planned = target.get(symbol, Decimal(0))
+        if symbol.endswith("_CASH"):
+            rows.append([label, "現金另列", _format_pct(planned), "現金另列"])
+        elif symbol in unpriced or not current:
+            rows.append([label, "待估值", _format_pct(planned), "待估值"])
+        else:
+            actual = current.get(symbol, Decimal(0))
+            rows.append([label, _format_pct(actual), _format_pct(planned), _difference(actual, planned)])
+    scope = _card("比例差異（已估證券範圍）", "以表中的目前比例減去核准比例。申報現金與未估部位各自列示。")
+    return [scope, *_table_groups(["標的", "已估證券比例", "正式目標比例", "差異"], rows)]
+
+
+def _valuation_blocks(sections, methods, holdings):
+    parts = []
+    if methods:
+        parts.append(_card("原 W6 逐檔基本面估值方法", "以下沿用原報告的估值檢查項目。持股市值按同輪已核收盤價、數量及匯率列示。"))
+        rows = [[row["symbol"], row["method"], row["as_of"], row["source_reference"], row["status"]] for row in methods]
+        columns = ["標的", "估值方法與關注項目", "日期／版本", "來源", "原資料狀態"]
+        parts.extend(_source_table(columns, rows[i:i + 6], 3) for i in range(0, len(rows), 6))
+    # The analyzer records the valuation and book P&L separately. Keep the
+    # evidence from both entries when placing them under the same holding.
+    grouped = {}
+    for index, row in enumerate(sections):
+        if methods and row.get("section_kind") == "valuation_method":
+            continue
+        match = re.fullmatch(r"(\S+) (持股估值|帳列未實現損益)", row["heading"])
+        key = (match[1], row.get("source_url")) if match else index
+        if key not in grouped:
+            grouped[key] = dict(row)
+            continue
+        previous = grouped[key]
+        previous["body"] += ' ' + row["body"]
+        previous["source_reference"] = '；'.join(dict.fromkeys(
+            value.strip() for entry in (previous["source_reference"], row["source_reference"])
+            for value in entry.split('；') if value.strip()))
+    parts.extend(_section_items(grouped.values()))
+    pending = [[symbol, quantity, "待核對"] for symbol, quantity, value in holdings if value in (None, "")]
+    return [*parts, *_table_groups(["待估標的", "帳列數量", "行情日期及估值"], pending)]
+
+
+def _planning_blocks(sections, details):
+    plan = details.get("planning")
+    if not plan:
+        note = details.get("planning_issue")
+        return [*_section_items(sections), *_optional_cards([("規劃參考金額", note)])]
+    if plan["total_twd"] is None:
+        summary = details.get("planning_issue") or "本輪資料不足，規劃參考金額未計算。"
+    else:
+        summary = (f'已估證券 TWD {_format_money(plan["priced_total_twd"])} ＋ '
+                   f'已換算申報現金 TWD {_format_money(plan["cash_twd"])} ＝ TWD {_format_money(plan["total_twd"])}。'
+                   f'涵蓋 {plan["priced_position_count"]} 筆已估部位及表列申報現金。')
+    if plan.get("unpriced_symbols"):
+        summary += '待估部位為 ' + '、'.join(plan["unpriced_symbols"]) + '。'
+    if plan.get("cash_unavailable"):
+        summary += "部分申報現金缺乏可核換算資料，另列待核對。"
+    cash_rows = [[currency, _format_money(amount), rate,
+                  datetime.fromisoformat(as_of).astimezone(TAIPEI).strftime("%Y/%m/%d %H:%M") if as_of else "台幣原幣",
+                  _format_money(converted), reference]
+                 for currency, amount, rate, as_of, converted, reference in plan["cash_rows"]]
+    columns = ["現金幣別", "申報現金", "折台幣匯率", "匯率日期（台灣）", "現金折台幣", "來源"]
+    budget_rows = [[_target_label(symbol), _format_pct(weight), _format_money(value)] for symbol, weight, value in plan["budget_rows"]]
+    if budget_rows:
+        budget_rows.append(["合計", "100.00%", _format_money(plan["total_twd"])])
+    annotations = [row for row in sections if "planning" not in row]
+    return [*_section_items(annotations), _card("規劃參考基數", summary),
+            *(_source_table(columns, cash_rows[i:i + 7], 5) for i in range(0, len(cash_rows), 7)),
+            *_table_groups(["標的／核准用途", "核准比例", "規劃參考（TWD）"], budget_rows)]
+
+
+def _education_blocks(data, unpriced, education):
+    covered = "同輪已核估值的帳列持股。"
+    if unpriced:
+        covered += '待估部位為 ' + '、'.join(sorted(unpriced)) + '。'
+    denominators = [
+        ["目前持股比例", f'已估證券小計 TWD {_format_money(data["current_total_twd"])}', covered],
+        ["核准目標比例", "正式目標權重合計 100%", f'核准目標 {data["target_version"]} 的全部標的'],
+    ]
+    parts = []
+    if education:
+        parts = [f'<p>{_safe(education["intro"])}</p>',
+                 COMPACT_TABLE + _table(["指標", "怎麼算", "怎麼讀"], education["indicators"]) + '</div>',
+                 _card("ETF 預估本益比怎麼算", education["example"])]
+    parts.append('<h3>這份報告的兩種配置比例</h3>' + _table(["比例", "分母", "涵蓋範圍"], denominators))
+    if education:
+        parts.extend(_section_items([{"heading": "延伸閱讀", "body": education["as_of"],
+                                     "source_reference": education["source_reference"], "source_url": education.get("source_url")}]))
+    return parts
+
+
+def _risk_blocks(data, rows):
+    frequency = {row["symbol"]: row["review_frequency"] for row in rows if row.get("symbol") and row.get("review_frequency")}
+    concentration = [[row["代碼"], _format_pct(row["權重"]), frequency.get(row["代碼"], "待確認")]
+                     for row in data["actual"] if row["權重"] != ""]
+    if not concentration:
+        return _section_items(rows)
+    notes = [row for row in rows if row["heading"] != "已估紀錄持倉集中度"]
+    return [_card("持倉集中度", "以下比例以已估證券小計為分母。"),
+            *_table_groups(["標的", "占已估部位比例", "檢視頻率"], concentration, 19),
+            *_section_items(notes)]
+
+
+def _menu14_blocks(data, details):
+    """Assemble the approved report from the chapter workbook's readback data."""
+    blocks = _build_blocks(data, omit_radar=True)
+    sections = data["verified_sections"]
+    holdings = details.get("holdings_rows", [])
+    unpriced = {row[0] for row in holdings if row[2] in (None, "")}
+    unpriced.update((details.get("planning") or {}).get("unpriced_symbols", []))
+    details_priced = [[symbol, quantity, _format_money(value)] for symbol, quantity, value in holdings if value not in (None, "")]
+    blocks[3]["parts"].extend(_table_groups(["標的", "帳列數量", "估值（TWD）"], details_priced, 16))
+    if unpriced:
+        coverage = _card("已估值持倉的涵蓋範圍", '待估部位為 ' + '、'.join(sorted(unpriced)) + '。')
+        blocks[2]["parts"].insert(0, coverage)
+    target_rows = [[i, _target_label(row["代碼"]), _format_pct(row["權重"])]
+                   for i, row in enumerate(data["target"], 1)]
+    blocks[4]["parts"] = [_card("核准目標版本", data["target_version"]),
+                          '<div class="piegrid"><div>' + _pie(data["target"]) + '</div><div>' +
+                          _table(["圖例", "標的／用途", "正式目標"], target_rows) + '</div></div>']
+    blocks[5]["parts"] = _comparison_blocks(data, unpriced)
+    normalized_weights = {row["代碼"]: row["權重"] for row in data["target"]}
+    if {"SGOV_BOND", "SGOV_DRY"} <= normalized_weights.keys():
+        blocks[6]["parts"].insert(0, _table(["SGOV 核准用途", "正式目標比例"],
+                                   [[_target_label(key), _format_pct(normalized_weights[key])]
+                                    for key in ("SGOV_BOND", "SGOV_DRY")]))
+    blocks[9]["parts"] = _valuation_blocks(sections["valuation"], details.get("valuation_methods", []), holdings)
+    blocks[10]["parts"] = _planning_blocks(sections["actions"], details)
+    blocks[11]["parts"] = _risk_blocks(data, sections["risks"])
+    blocks[12]["parts"] = _education_blocks(data, unpriced, details.get("education"))
+    if (plan := details.get("planning")) and plan["total_twd"] is not None:
+        blocks[1]["parts"].append(_card("規劃參考合計（已估證券與已換算申報現金）",
+                                         f'TWD {_format_money(plan["total_twd"])}。'))
+    return [*blocks[:7], *_market_blocks(details), *_radar_blocks(data), *blocks[9:13]]
 
 
 def _extract_approved(w6_zip):
@@ -212,6 +490,14 @@ def _source_html(data,css,images,blocks):
         css=css.replace("assets/"+name, "data:"+mime+";base64,"+base64.b64encode(byte).decode())
     css=re.sub(r"@font-face\{[^}]+\}","",css)  # do not redistribute fonts
     css=css.replace("font:21px Report,", "font:21px ")
+    if "menu14_report_details" in data:
+        css += (".forecast-grid table{font-size:15px;table-layout:fixed}"
+                ".forecast-grid th,.forecast-grid td{padding:9px 6px;white-space:pre-line}"
+                ".review-compact th,.review-compact td{padding:6px 9px;overflow-wrap:anywhere}"
+                ".radar-classifications th:first-child,.radar-classifications td:first-child{white-space:nowrap}"
+                ".grid.radar{grid-template-columns:repeat(2,minmax(0,1fr))}"
+                ".grid.radar article{min-width:0;overflow-wrap:anywhere}"
+                ".grid.radar svg{display:block;width:100%;height:auto}")
     person=_safe(data["member_alias"])
     identity=_safe(data["run_id"])
     partial=data.get("report_content_state")=="CURRENT_ANALYSIS_PARTIAL"
@@ -239,20 +525,18 @@ def _source_html(data,css,images,blocks):
 # title passed from the authenticated caller rather than hard-coded Joseph.
 PAGINATION_SCRIPT="""({client}) => {
  const blocks=JSON.parse(document.getElementById('blocks').textContent),root=document.getElementById('pages');let pages=[];
- function make(b){let p=document.createElement('section');p.className='page';p.dataset.chapter=b.chapter;p.innerHTML='<div class="mast"></div><div class="content"><h1>'+b.title+'</h1><div class="parts"></div></div><div class="foot"><span>'+client+'・活水AI理財教練・W6 v16</span><span class="num"></span></div>';root.append(p);pages.push(p);return p;}
+ function make(b){let p=document.createElement('section');p.className='page';p.dataset.chapter=b.chapter;p.dataset.title=b.title;p.innerHTML='<div class="mast"></div><div class="content"><h1></h1><div class="parts"></div></div><div class="foot"><span></span><span class="num"></span></div>';p.querySelector('h1').textContent=b.title;p.querySelector('.foot span').textContent=client+'・活水AI理財教練・W6 v16';root.append(p);pages.push(p);return p;}
  for(const b of blocks){let p=make(b);for(const part of b.parts){let el=document.createElement('div');el.className='part';el.innerHTML=part;p.querySelector('.parts').append(el);if(el.getBoundingClientRect().bottom>p.getBoundingClientRect().top+1390&&p.querySelector('.parts').children.length>1){el.remove();p=make(b);p.querySelector('.parts').append(el);}}}
- const chapters=[];for(let i=0;i<pages.length;i++){let p=pages[i];p.id='page-'+(i+1);p.querySelector('.num').textContent=(i+1)+' / '+pages.length;let ch=chapters.find(x=>x.chapter===Number(p.dataset.chapter));if(!ch){ch={chapter:Number(p.dataset.chapter),start:i+1,end:i+1,title:blocks.find(x=>x.chapter===Number(p.dataset.chapter)).title};chapters.push(ch);}ch.end=i+1;}
+ const chapters=[];for(let i=0;i<pages.length;i++){let p=pages[i];p.id='page-'+(i+1);p.querySelector('.num').textContent=(i+1)+' / '+pages.length;let ch=chapters.find(x=>x.chapter===Number(p.dataset.chapter));if(!ch){const first=blocks.find(x=>x.chapter===Number(p.dataset.chapter));ch={chapter:Number(p.dataset.chapter),start:i+1,end:i+1,title:first.toc_title||first.title};chapters.push(ch);}ch.end=i+1;}
  document.querySelector('#toc').innerHTML=chapters.filter(c=>c.chapter!==1).map(c=>'<div class="tocrow"><a href="#page-'+c.start+'">'+String(c.chapter).padStart(2,'0')+'　'+c.title+'</a><span>'+c.start+(c.end===c.start?'':'–'+c.end)+'</span></div>').join('');
- document.getElementById('blocks').remove();return {chapters,numbered_pages:pages.length,physical_pages:pages.length+1};
+ document.getElementById('blocks').remove();return {chapters,page_titles:pages.map(p=>p.dataset.title),numbered_pages:pages.length,physical_pages:pages.length+1};
 }"""
 
 
 def _reader(mother,client,result,pngs):
     s=mother.replace("{{CLIENT_NAME}}",client).replace("{{REPORT_TITLE}}","正式配置報告・W6 v16")
     physical=result["physical_pages"]
-    titles=["封面"]+[
-        next((x["title"] for x in result["chapters"] if x["start"]<=i<=x["end"]),"")
-        for i in range(1,result["numbered_pages"]+1)]
+    titles=["封面", *result["page_titles"]]
     s=re.sub(r"const FILES=.*?;",f"const FILES=Array.from({{length:{physical}}},(_,i)=>`pages/CR-IMG-${{String(i+1).padStart(3,'0')}}.png`);",s,count=1)
     s=re.sub(r"const PAGE_TITLES=\[[\s\S]*?\];",lambda _:"const PAGE_TITLES="+json.dumps(titles,ensure_ascii=False)+";",s,count=1)
     s=s.replace("const BODY_TOTAL=19;",f"const BODY_TOTAL={result['numbered_pages']};")
@@ -282,7 +566,8 @@ def render_current_w6(data, w6_zip, *, executable=None):
     if data.get("member_alias") not in ("mou","Joseph","Arthur","Lilian"):
         raise PermissionError("W6_MEMBER_REQUIRED")
     css,mother,images=_extract_approved(w6_zip)
-    blocks=_build_blocks(data)
+    details = data.get("menu14_report_details")
+    blocks = _menu14_blocks(data, details) if details is not None else _build_blocks(data)
     try: from playwright.sync_api import sync_playwright
     except ImportError:raise RuntimeError("W6_ON_DEMAND_PLAYWRIGHT_MISSING") from None
     executable=executable or shutil.which("chromium") or shutil.which("google-chrome")
@@ -296,8 +581,12 @@ def render_current_w6(data, w6_zip, *, executable=None):
             page=browser.new_page(viewport={"width":1135,"height":1600},device_scale_factor=1)
             page.set_content((out/"report.html").read_text(encoding="utf-8"),wait_until="load");page.evaluate("document.fonts.ready")
             result=page.evaluate(PAGINATION_SCRIPT,{"client":data["member_alias"]})
-            if result["physical_pages"]>45 or len(result["chapters"])!=14:
+            expected = list(dict.fromkeys(block["chapter"] for block in blocks))
+            actual = [chapter["chapter"] for chapter in result["chapters"]]
+            if result["physical_pages"]>45 or actual != expected:
                 raise ValueError("W6_PAGE_MAP_INVALID")
+            if details is not None and result["page_titles"].count("S&P 500 市場情境") != 2:
+                raise ValueError("W6_MARKET_TWO_PAGE_LAYOUT_REQUIRED")
             qa=page.evaluate("""() => ({broken:[...document.images].filter(x=>!x.complete||!x.naturalWidth).length,
                overflow:[...document.querySelectorAll('.page')].flatMap(p=>[...p.querySelectorAll('.part')]
                  .map((x,index)=>({chapter:p.dataset.chapter,index,

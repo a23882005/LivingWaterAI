@@ -9,10 +9,25 @@ import re
 RULES = Path(__file__).resolve().parents[1] / "W6" / "runtime"
 MATRIX_NAME = "W6_17類六情境攻防評等_v1.0.json"
 MATRIX_SHA256 = "82cb6087226f669f0ef5b13d1284ee1ebec36cf4497f5af3772a48befce7f11b"
+CASH_SYMBOL = re.compile(r"[A-Z]{3}_CASH")
+TENORS = {"none", "short", "medium", "long"}
 
 
-def build_report_radar(actual, target, engine):
-    """Calculate scores only from source-backed asset classes for this run."""
+def _load_matrix():
+    matrix_bytes = (RULES / MATRIX_NAME).read_bytes()
+    if sha256(matrix_bytes).hexdigest() != MATRIX_SHA256:
+        raise ValueError("W6_REPORT_RADAR_RULE_TABLE_CHANGED")
+    return json.loads(matrix_bytes)
+
+
+def valid_asset_classes():
+    return {row["id"] for row in _load_matrix()["rows"]}
+
+
+def build_report_radar(actual, target, engine, *, target_only=False, current_only=False):
+    """Calculate the full report by default, or one explicitly selected side."""
+    if target_only and current_only:
+        raise ValueError("W6_REPORT_RADAR_SIDE_CONFLICT")
     classifications = engine.get("report_asset_classifications")
     binding = ("client_id", "source_db_sha256", "run_id")
     if not isinstance(classifications, dict):
@@ -25,17 +40,19 @@ def build_report_radar(actual, target, engine):
             or not isinstance(class_rows, dict)):
         raise ValueError("W6_REPORT_RADAR_CLASSIFICATION_SOURCE_INVALID")
 
-    matrix_bytes = (RULES / MATRIX_NAME).read_bytes()
-    if sha256(matrix_bytes).hexdigest() != MATRIX_SHA256:
-        raise ValueError("W6_REPORT_RADAR_RULE_TABLE_CHANGED")
-    matrix = json.loads(matrix_bytes)
+    matrix = _load_matrix()
     valid_classes = {row["id"] for row in matrix["rows"]}
     holdings = {}
-    for name, rows in (("current", actual), ("target", target)):
+    sides = (("current", actual), ("target", target))
+    if current_only:
+        sides = sides[:1]
+    elif target_only:
+        sides = sides[1:]
+    for name, rows in sides:
         holdings[name] = []
         for row in rows:
             symbol = row["代碼"]
-            if re.fullmatch(r"[A-Z]{3}_CASH", symbol):
+            if CASH_SYMBOL.fullmatch(symbol):
                 asset_class, tenor = "CASH", "none"
             else:
                 classification = class_rows.get(symbol)

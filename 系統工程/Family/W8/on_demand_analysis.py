@@ -150,7 +150,7 @@ class OnDemandAnalysisProvider:
         return deepcopy(request), runner, metadata
 
     def report_inputs(self, snapshot, options=None, *, expected_client_id=None,
-                      account=None, formal_source=None):
+                      account=None, formal_source=None, approved_w6_archive=None):
         """Use approved same-run W5 evidence or bound present-data analysis."""
         if self.report_observations is not None:
             self._check_snapshot(snapshot)
@@ -166,6 +166,17 @@ class OnDemandAnalysisProvider:
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             observations = self.report_observations(deepcopy(snapshot), deepcopy(options or {}))
+            resources = None
+            if account in {"JO", "MOU", "LI"} and approved_w6_archive is not None:
+                spec = importlib.util.spec_from_file_location(
+                    "family_menu14_w6_resources", path.with_name("menu14_w6_resources.py"))
+                resources_module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(resources_module)
+                resources = resources_module.load_w6_resources(approved_w6_archive)
+            if resources is not None:
+                return module.build_current_report_inputs(
+                    snapshot, observations, expected_client_id=expected_client_id,
+                    account=account, source=formal_source, w6_resources=resources)
             return module.build_current_report_inputs(
                 snapshot, observations, expected_client_id=expected_client_id,
                 account=account, source=formal_source)

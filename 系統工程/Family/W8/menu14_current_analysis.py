@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 
@@ -280,21 +281,43 @@ def _known_classes(observations):
             and _reference(row.get('source_reference'))}
 
 
-def _radar(valuations, positions, amounts, weights, classes, binding):
-    if not amounts or len(valuations) != len(positions):
-        return None
-    total = sum(amounts.values())
-    if total <= 0:
-        return None
-    actual = [{'代碼': code, '權重': _s(value / total)} for code, value in amounts.items() if value > 0]
-    targets = [{'代碼': code, '權重': _s(weight)} for code, weight in weights.items() if weight > 0]
-    needed = {row['代碼'] for row in actual + targets if not re.fullmatch(r'[A-Z]{3}_CASH', row['代碼'])}
-    if not needed or not needed <= classes.keys():
-        return None
-    source = '；'.join(sorted({classes[code]['source_reference'] for code in needed}))
-    return _load('w6_report_radar').build_report_radar(actual, targets, {
-        **binding, 'report_asset_classifications': {**binding, 'assets': classes,
-            'data_provenance': 'SOURCE_BACKED', 'source_reference': source}})
+def _w6_reference_data(resources, observations, instruments, quotes, allocations):
+    if resources is None:
+        return _known_classes(observations), []
+    if not isinstance(resources, dict):
+        raise ValueError('MENU14_W6_RESOURCES_INVALID')
+    markets = defaultdict(set)
+    for ticker, market, _ in instruments.values():
+        markets[ticker].add(market)
+    for row in allocations:
+        if row['instrument_key'] not in instruments and _reference(row.get('ticker')):
+            markets[row['ticker']].add(None)
+    verified_lse = set()
+    for (ticker, market, _), quote in quotes.items():
+        if market is not None:
+            continue
+        for source in re.split(r'[；;]', quote['source_reference']):
+            source = source.strip()
+            if not source.startswith('https://www.londonstockexchange.com/'):
+                continue
+            url = urlsplit(source)
+            path = url.path.casefold()
+            if (url.scheme == 'https' and url.hostname == 'www.londonstockexchange.com'
+                    and path.startswith(f'/en/quote/etps/{ticker.casefold()}/')):
+                verified_lse.add(ticker)
+
+    def applies(ticker, row):
+        venue = row.get('market')
+        return ticker in markets and (not venue or markets[ticker] == {venue}
+                                      or (venue == 'LSEETF' and markets[ticker] == {None}
+                                          and ticker in verified_lse))
+
+    classes = {ticker: row for ticker, row in resources['classifications'].items() if applies(ticker, row)}
+    classes.update(_known_classes(observations))
+    methods = [{key: row[key] for key in ('symbol', 'method', 'as_of', 'source_reference', 'status')}
+               for row in resources['valuation_methods']
+               if applies(row['ticker'], row)]
+    return classes, methods
 
 
 def _market_day(row):
@@ -302,7 +325,7 @@ def _market_day(row):
     return _moment(row['price_observed_at']).astimezone(ZoneInfo(zone)).date()
 
 
-def build_current_report_inputs(snapshot, observations, *, expected_client_id, account, source):
+def build_current_report_inputs(snapshot, observations, *, expected_client_id, account, source, w6_resources=None):
     """Compute read-only analysis on the exact official DB and confirmed target."""
     evaluated = _verify(snapshot, observations, expected_client_id)
     if account not in MEMBERS:
@@ -319,18 +342,27 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     tables = snapshot['tables']
     positions = source['actual_position_records']
     relevant_keys = {row['instrument_key'] for row in target['allocations'] + positions}
-    instruments = {row['instrument_key']: (row.get('ticker'), row.get('exchange_code'), row.get('quote_currency'))
-                   for row in tables.get('portfolio_instrument', []) if row['instrument_key'] in relevant_keys
-                   and row.get('identity_state') == 'KNOWN' and _reference(row.get('ticker'))
-                   and _reference(row.get('quote_currency'))}
+    known_instruments = {
+        row['instrument_key']: (row.get('ticker'), row.get('exchange_code'), row.get('quote_currency'))
+        for row in tables.get('portfolio_instrument', []) if row['instrument_key'] in relevant_keys
+        and row.get('identity_state') == 'KNOWN' and _reference(row.get('ticker'))
+    }
+    instruments = {key: row for key, row in known_instruments.items() if _reference(row[2])}
     quotes = _quotes(observations, set(instruments.values()), evaluated)
     rates = observations.get('fx_to_twd', {})
     if not isinstance(rates, dict):
         raise ValueError('MENU14_FX_MAP_REQUIRED')
     valuations, profit, missing = _valuations(source, tables, quotes, instruments, rates, evaluated)
+    classes, methods = _w6_reference_data(
+        w6_resources, observations, known_instruments, quotes, target['allocations'])
+    report_inputs = _load('menu14_report_inputs')
+    sp500_task, market_issue = report_inputs.verified_sp500_task(observations.get('sp500_task'), evaluated)
+    report_observations = {**observations, 'sp500_task': sp500_task}
     binding = dict(client_id=expected_client_id, source_db_sha256=snapshot['source_sha256'],
                    formal_source_sha256=source['digest'], member_alias=alias,
-                   run_id=account.lower() + '-menu14-' + _digest([source['digest'], observations])[:28])
+                   run_id=account.lower() + '-menu14-' + _digest([
+                       'Family.W8.Menu14ReportDetails.v1', source['digest'], report_observations,
+                       market_issue, classes, methods])[:28])
     latest = max((row['price_observed_at'] for row in valuations), key=_moment, default=None)
     market = {**binding, 'data_provenance': 'SOURCE_BACKED', 'verified': bool(valuations),
               'market_as_of': latest or observations['evaluation_at'],
@@ -344,10 +376,24 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
         amounts[w6._display_key(row)] += _number(row['market_value_twd'])
     subtotal = sum(amounts.values(), Decimal(0))
     weights = _weight_map(target, w6._display_key)
-    classes = _known_classes(observations)
-    radar = _radar(valuations, positions, amounts, weights, classes, binding)
-    if radar is None:
-        missing.append('全部持有與目標標的的 W6 攻防分類或估值')
+    account_keys = {row['account_key'] for row in tables.get('portfolio_account', [])
+                    if row.get('client_id', expected_client_id) == expected_client_id}
+    planning, reported_cash = report_inputs.planning_details(
+        cash_reports=source.get('current_cash_by_account_currency'), account_keys=account_keys, rates=rates,
+        evaluated=evaluated, positions=positions, valuations=valuations, subtotal=subtotal, weights=weights)
+    values = {(row['account_key'], row['instrument_key']): row['market_value_twd'] for row in valuations}
+    holdings_rows = [[row.get('ticker') or row['instrument_key'], str(row['quantity']),
+                      values.get((row['account_key'], row['instrument_key']), '')] for row in positions]
+    education = report_inputs.valuation_classroom()
+    report_details = {'market': sp500_task, 'market_issue': market_issue, 'planning': planning,
+                      'holdings_rows': holdings_rows, 'valuation_methods': methods, 'education': education}
+    if planning['total_twd'] is None:
+        report_details['planning_issue'] = '本輪可核對的證券估值及規劃參考基數不足。'
+    radar = _load('menu14_radar').build_menu14_radar(
+        valuations, positions, amounts, weights, classes, binding, planning=planning)
+    for side, title in (('current', '目前'), ('target', '目標')):
+        if radar is None or radar['scope'][side]['status'] == 'UNAVAILABLE':
+            missing.append(f'可計算{title}攻防的 W6 分類或估值')
     # An unassigned SGOV holding cannot be presented as either approved role.
     unresolved = w6._unassigned_target_tickers(target['allocations'])
     macro, macro_missing = _macro_sections(observations, evaluated)
@@ -376,30 +422,56 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
                   f'本戶核准目標比例 {_percent(weights[w6._display_key(row)])}。',
                   f'{target_reference}；{classes[w6._display_key(row)]["source_reference"]}')
             for row in bond_targets]
-    cash = [_card('帳列申報現金', f"{row['currency']} {_money(_number(row['reported_cash_minor']) / 100)}，"
-                 '帳列現金分開觀察，可動用券商餘額仍待核對。', row['source_reference'], state='OBSERVED')
-            for row in source['current_cash_by_account_currency'] if row.get('reported_cash_minor') is not None
-            and _reference(row.get('source_reference')) and _moment(row['as_of_utc']) <= evaluated]
+    cash = [_card('帳列申報現金', f'{currency} {_money(amount)}，'
+                  '帳列現金分開觀察，可動用券商餘額仍待核對。', reference, state='OBSERVED')
+            for currency, amount, reference in reported_cash]
+    scenarios, institutions = [], []
+    if sp500_task:
+        task_link = sp500_task['source_url']
+        scenarios.append({**_card('S&P 500 情境', f"{sp500_task['index_date']} 指數基準 {sp500_task['index_close']} 點。",
+                                  task_link, state='OBSERVED'),
+                          'published_at': sp500_task['published_at'], 'table_columns': sp500_task['scenario_columns'],
+                          'table_rows': sp500_task['scenario_rows'], 'central_notes': sp500_task['central_notes'],
+                          'up_conditions': sp500_task['up_conditions'], 'down_conditions': sp500_task['down_conditions']})
+        institutions.append({**_card('五大機構目標', sp500_task['institution_intro'], task_link, state='OBSERVED'),
+                             'published_at': sp500_task['published_at'], 'table_columns': sp500_task['institution_columns'],
+                             'table_rows': sp500_task['institution_rows'], 'supplement': sp500_task['institution_note']})
+    else:
+        macro_missing.append(market_issue)
+    budget = []
+    if planning['total_twd'] is not None:
+        budget = [{**_card('規劃參考基數及各標的金額',
+                           f"已估證券 {_money(Decimal(planning['priced_total_twd']))} 元，參考基數 "
+                           f"{_money(Decimal(planning['total_twd']))} 元。",
+                           '本戶正式帳本及核准目標'), 'planning': planning}]
     market_unavailable = _unavailable('本輪可驗市場觀測', '缺附同輪原件的市場觀測，未評定市場情境。', '本輪來源紀錄')
+    valuation_methods = [{**_card(row['symbol'], row['method'], row['source_reference'], state='OBSERVED'),
+                          'as_of': row['as_of'], 'method_status': row['status'], 'section_kind': 'valuation_method'}
+                         for row in methods]
     sections = {
         'bond': bond or [_unavailable('債券分類', '缺可核對的債券分類，保留已核准目標比例。', target_reference)],
-        'market': macro or [market_unavailable],
+        'market': scenarios + macro or [market_unavailable],
         'radar': [_card('比較口徑', '攻防評等沿用 W6 既有六情境規則，現況限已估的帳列持股。',
                         radar['source_reference'])] if radar else [
             _unavailable('攻防評等', '尚缺同輪資產分類或持股估值，攻防評等暫留未計算。', 'W6 評等與本輪行情')],
-        'valuation': holdings_cards or [
-            _unavailable('持有標的估值', '缺正式同輪價格或換匯來源。', '本輪行情核對紀錄')],
-        'actions': cash + [_unavailable('投入金額與時程', '待核對券商可用資金與 04 正式資料，保留已核准配置。',
+        'valuation': valuation_methods + (holdings_cards or [
+            _unavailable('持有標的估值', '缺正式同輪價格或換匯來源。', '本輪行情核對紀錄')]),
+        'actions': cash + budget + [_unavailable('投入金額與時程', '待核對券商可用資金與 04 正式資料，保留已核准配置。',
                                          '本戶正式帳本及核准目標')],
         'risks': comparison or [_unavailable('持股集中度', '缺已估持股市值分母。', '本戶正式帳本及本輪行情')],
-        'education': [_card('比例、金額與帳戶範圍', '現況權重以本次已估持股小計為分母。核准目標比例沿用現行版本。',
+        'education': [{**_card('估值小教室', education['intro'], education['source_reference'], state='OBSERVED'),
+                       'as_of': education['as_of'], 'source_url': education['source_url'],
+                       'table_columns': ['指標', '怎麼算', '怎麼讀'], 'table_rows': education['indicators'],
+                       'example': education['example']},
+                      _card('比例、金額與帳戶範圍', '現況權重以本次已估持股小計為分母。核准目標比例沿用現行版本。',
                             '本次報告計算基礎')],
-        'institutions': macro[:3] or [market_unavailable],
+        'institutions': institutions or macro[:3] or [market_unavailable],
     }
     engine = {**binding, 'schema_version': CONTRACT, 'analysis_contract': CONTRACT,
               'status': 'PARTIAL', 'data_provenance': 'SOURCE_BACKED', 'trade_authorization': 'NONE',
               'trade_action': 'NO_TRADE', 'evaluation_at': observations['evaluation_at'],
               'comparison_basis': SCOPE, 'approved_w6_section_content': sections,
+              'menu14_report_details': report_details,
               'missing_inputs': list(dict.fromkeys(missing + macro_missing + [
                   '完整投資帳戶範圍及券商可動用資金', '04 正式投入金額與執行資料', '完整 W5／Mentor 原生分析輸入'])),
               'missing_sections': [name for name, rows in sections.items()

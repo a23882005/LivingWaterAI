@@ -1,0 +1,29 @@
+name: Family Menu 04 order receipt
+
+on:
+  push:
+    branches: [family/menu04-order-receipt-55]
+    paths:
+      - '.github/workflows/family-menu04-order-receipt-55.yml'
+      - 'releases/family/menu04.7/**'
+  pull_request:
+    paths:
+      - '.github/workflows/family-menu04-order-receipt-55.yml'
+      - 'releases/family/menu04.7/**'
+
+permissions:
+  contents: read
+
+jobs:
+  order-receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python releases/family/menu04.7/verify_scoped_ci.py
+      - run: echo 'Synthetic tests for the broker receipt and owner timestamp layers. Original select04 and the portable release ZIP are verified separately.' >> "$GITHUB_STEP_SUMMARY"

@@ -205,7 +205,10 @@ def _cash_observation(row, account_keys, duplicate_keys, evaluated):
     if (account not in account_keys or (account, currency) in duplicate_keys or not re.fullmatch(r'[A-Z]{3}', currency)
             or type(minor) is not int or cash_as_of > evaluated):
         raise ValueError('MENU14_CASH_SCOPE_OR_VALUE_INVALID')
-    return currency, Decimal(minor) / 100, cash_as_of.isoformat(), source
+    digits = row.get('minor_digits')
+    if type(digits) is not int or digits < 0:
+        raise ValueError('MENU14_CASH_CURRENCY_DIGITS_REQUIRED')
+    return currency, Decimal(minor).scaleb(-digits), cash_as_of.isoformat(), source
 
 
 def _cash_rate(currency, cash_as_of, rates, evaluated):
@@ -258,7 +261,7 @@ def planning_details(*, cash_reports, account_keys, rates, evaluated, positions,
     cash_keys = [(row.get('account_key'), row.get('currency')) for row in cash_reports if isinstance(row, dict)
                  and isinstance(row.get('account_key'), str) and isinstance(row.get('currency'), str)]
     duplicate_keys = {key for key, count in Counter(cash_keys).items() if count > 1}
-    observed, valid = [], []
+    observed, valid, issues = [], [], []
     for row in cash_reports:
         try:
             currency, amount, cash_as_of, source = _cash_observation(row, account_keys, duplicate_keys, evaluated)
@@ -268,8 +271,12 @@ def planning_details(*, cash_reports, account_keys, rates, evaluated, positions,
             converted = amount * rate
             converted.quantize(CENT, rounding=ROUND_HALF_UP)
             valid.append((currency, amount, rate, as_of, converted, source))
-        except (ValueError, TypeError, OverflowError, DecimalException):
-            continue
+        except (ValueError, TypeError, OverflowError, DecimalException) as error:
+            currency = row.get('currency', '') if isinstance(row, dict) else ''
+            reason = ('缺正式幣別小數位' if str(error) == 'MENU14_CASH_CURRENCY_DIGITS_REQUIRED'
+                      else '缺截點內可核匯率' if str(error).startswith('MENU14_CASH_FX_')
+                      else '本輪帳列餘額待核')
+            issues.append(f'{currency} {reason}'.strip())
 
     cash_values = [row[4] for row in valid]
     exact_cash = sum(cash_values, Decimal(0))
@@ -295,6 +302,7 @@ def planning_details(*, cash_reports, account_keys, rates, evaluated, positions,
                         for (symbol, weight), amount in zip(weights.items(), budgets)] if show_plan else [],
         'unpriced_symbols': unpriced, 'priced_position_count': len(valuations),
         'cash_unavailable': not valid or len(valid) != len(cash_reports),
+        'cash_issues': sorted(set(issues)),
     }, observed
 
 

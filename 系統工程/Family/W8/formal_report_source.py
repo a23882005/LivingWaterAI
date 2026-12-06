@@ -141,28 +141,36 @@ def _actual_user_evidence(tables):
     return actual,hypothetical
 
 
-def _latest_cash_by_account(tables):
-    """Select one latest dated cash observation per account/currency; never sum history."""
-    latest={}
-    for row in tables.get("cash_balance_snapshot", []):
-        key=(row["account_key"], row["currency_code"])
-        order=(str(row.get("as_of_utc","")), int(row.get("version") or 0),
-               str(row.get("cash_snapshot_id","")))
-        if key not in latest or order>latest[key][0]:
-            latest[key]=(order,row)
-    result=[]
-    for (account, currency), (_, row) in sorted(latest.items()):
-        result.append({
-            "account_key":account, "currency":currency,
-            "as_of_utc":row.get("as_of_utc"),
-            "reported_cash_minor":row.get("reported_cash_minor"),
-            "reported_cash_basis":row.get("reported_cash_basis"),
-            "normalized_settled_minor":row.get("normalized_settled_minor"),
-            "pending_payable_minor":row.get("pending_payable_minor"),
-            "reserved_minor":row.get("reserved_minor"),
-            "data_state":row.get("data_state","UNKNOWN"),
-            "source_reference":row.get("source_reference")})
-    return result
+def _cash_history(tables):
+    digits = {row["currency_code"]: row["minor_digits"]
+              for row in tables.get("currency_registry", [])
+              if row.get("data_state") == "VERIFIED"
+              and type(row.get("minor_digits")) is int and row["minor_digits"] >= 0}
+    fields = ("as_of_utc", "version", "cash_snapshot_id", "reported_cash_minor",
+              "reported_cash_basis", "normalized_settled_minor", "pending_payable_minor",
+              "reserved_minor", "data_state", "source_reference")
+    return [{**{key: row.get(key) for key in fields}, "account_key": row["account_key"],
+             "currency": row["currency_code"], "minor_digits": digits.get(row["currency_code"])}
+            for row in tables.get("cash_balance_snapshot", [])]
+
+
+def cash_at(source, cutoff=None):
+    """Select by actual timestamp within the report round, before taking the latest row."""
+    history = source.get("cash_reports", source.get("current_cash_by_account_currency", []))
+    keys, latest = set(), {}
+    for row in history:
+        key = row["account_key"], row["currency"]
+        keys.add(key)
+        try:
+            stamp = datetime.fromisoformat(row["as_of_utc"].replace("Z", "+00:00"))
+            if stamp.utcoffset() is None or (cutoff is not None and stamp > cutoff):
+                continue
+        except (AttributeError, TypeError, ValueError):
+            continue
+        rank = stamp, int(row.get("version") or 0), row.get("cash_snapshot_id") or ""
+        if key not in latest or rank > latest[key][0]:
+            latest[key] = rank, row
+    return [pair[1] for _, pair in sorted(latest.items())], sorted(keys - latest.keys())
 
 
 def _confirmed_target_details(tables):
@@ -269,20 +277,16 @@ def build_report_source(snapshot, *, account, expected_client_id, file_id=None,
             and not any(row["target_key"] == "LONG_TERM" for row in versions)):
         target_details.append(_document_details(approved_document_target(snapshot)))
     available=bool(target_details)
-    latest_cash=_latest_cash_by_account(tables)
-    snapshot_cash=tables.get("cash_balance_snapshot",[])
-    # Report cash amount as reported. Never equate it to settled, free-to-buy cash.
-    cash=[{"account_key":x["account_key"],"currency":x["currency_code"],
-           "as_of_utc":x["as_of_utc"],"reported_cash_minor":x.get("reported_cash_minor"),
-           "normalized_settled_minor":x.get("normalized_settled_minor"),
-           "reserved_minor":x.get("reserved_minor"),"source_reference":x.get("source_reference")}
-          for x in snapshot_cash]
+    # The analysis selects the round's cash from this readonly history.
+    cash=_cash_history(tables)
+    latest_cash, _ = cash_at({"cash_reports": cash})
     source={"schema_version":"Family.W8.FormalReportSource.v1",
             "client_id":expected_client_id,"member_alias":family[account],
             "source_db_sha256":snapshot.get("source_sha256"),
             "snapshot_payload_sha256":snapshot.get("payload_digest"),
             "report_scope":"AUTHENTICATED_HISTORICAL_OR_REPORTED_INPUT",
             "actual_position_records":positions,
+            "portfolio_account_keys":sorted({row["account_key"] for row in tables.get("portfolio_account", [])}),
             "actual_user_evidence":actual,
             "hypothetical_evidence_separate":hypothetical,
             "cash_reports":cash,

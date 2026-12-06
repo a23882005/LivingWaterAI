@@ -465,7 +465,7 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     binding = dict(client_id=expected_client_id, source_db_sha256=snapshot['source_sha256'],
                    formal_source_sha256=source['digest'], member_alias=alias,
                    run_id=account.lower() + '-menu14-' + _digest([
-                       'Family.W8.Menu14ReportDetails.v1', source['digest'], report_observations,
+                       'Family.W8.Menu14ReportDetails.v2', source['digest'], report_observations,
                        market_issue, classes, methods])[:28])
     latest = max((row['price_observed_at'] for row in valuations), key=_moment, default=None)
     market = {**binding, 'data_provenance': 'SOURCE_BACKED', 'verified': bool(valuations),
@@ -482,11 +482,20 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     weights = _weight_map(target, w6._display_key)
     account_keys = {row['account_key'] for row in tables.get('portfolio_account', [])
                     if row.get('client_id', expected_client_id) == expected_client_id}
+    cash_rows, no_round_balance = _load('formal_report_source').cash_at(source, evaluated)
     report_cash, cash_alias_evidence = report_inputs.resolve_report_cash(
-        source.get('current_cash_by_account_currency'), observations.get('confirmed_report_cash_scopes'))
+        cash_rows, observations.get('confirmed_report_cash_scopes'))
+    excluded_aliases = ({(r['account_key'], r['currency']) for r in cash_rows}
+                        - {(r['account_key'], r['currency']) for r in report_cash})
+    market['excluded_report_cash_aliases'] = [list(key) for key in sorted(excluded_aliases)]
+    market['confirmed_report_pool'] = observations.get('confirmed_report_pool')
     planning, reported_cash = report_inputs.planning_details(
         cash_reports=report_cash, account_keys=account_keys, rates=rates,
         evaluated=evaluated, positions=positions, valuations=valuations, subtotal=subtotal, weights=weights)
+    if no_round_balance:
+        planning['cash_unavailable'] = True
+        planning['cash_issues'] = sorted(set(planning['cash_issues']) | {
+            f'{currency} 本輪有效餘額待核' for _, currency in no_round_balance})
     values = {(row['account_key'], row['instrument_key']): row['market_value_twd'] for row in valuations}
     holdings_rows = [[row.get('ticker') or row['instrument_key'], str(row['quantity']),
                       values.get((row['account_key'], row['instrument_key']), '')] for row in positions]
@@ -517,20 +526,12 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
         radar['scope']['current']['unpriced_symbols'] = sorted(
             set(radar['scope']['current']['unpriced_symbols'])
             | {row['label'] for row in reported_unpriced})
-    # An unassigned SGOV holding cannot be presented as either approved role.
-    unresolved = w6._unassigned_target_tickers(target['allocations'])
     macro, macro_missing = _macro_sections(observations, evaluated)
-    comparison = []
-    if subtotal > 0:
-        for code, amount in sorted(amounts.items(), key=lambda row: -row[1]):
-            weight = amount / subtotal
-            body = f'{code} 占已估持股小計 {_percent(weight)}。'
-            if code in unresolved:
-                body += '核准配置依角色分列，帳列持股尚無可核角色分拆，本欄只列已估權重。'
-            else:
-                goal = weights.get(code, Decimal(0))
-                body += f'核准目標 {_percent(goal)}，相差 {(weight-goal)*100:+.2f} 個百分點。'
-            comparison.append(_card('已估紀錄持倉集中度', body, target_reference))
+    comparison = [_card('已估紀錄持倉集中度',
+                        f'{code} 占已估持股小計 {_percent(amount / subtotal)}。'
+                        '與核准配置的差異列於配置漂移表。',
+                        target_reference)
+                  for code, amount in sorted(amounts.items(), key=lambda row: -row[1])] if subtotal else []
     holdings_cards = [_card(f'{row["ticker"]} 持股估值',
         f'{_market_day(row)} 收盤 {row["price_currency"]} {row["price"]}。'
         f'帳本持股依原 W5 估值公式折合新臺幣 {_money(_number(row["market_value_twd"]))} 元。',
@@ -610,7 +611,7 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
               'trade_action': 'NO_TRADE', 'evaluation_at': observations['evaluation_at'],
               'comparison_basis': SCOPE, 'approved_w6_section_content': sections,
               'menu14_report_details': report_details,
-              'missing_inputs': list(dict.fromkeys(missing + macro_missing + execution_missing + [
+              'missing_inputs': list(dict.fromkeys(missing + planning['cash_issues'] + macro_missing + execution_missing + [
                   '完整投資帳戶範圍及券商可動用資金', '完整 W5／Mentor 原生分析輸入'])),
               'missing_sections': [name for name, rows in sections.items()
                                    if all(row['data_state'] == 'NOT_CALCULATED' for row in rows)],

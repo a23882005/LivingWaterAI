@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parent
 FAMILY_NAMES={"MOU":"mou","JO":"Joseph","AR":"Arthur","LI":"Lilian"}
 RESOURCE_KEYS={"MOU":"family.mou","JO":"family.joseph",
                "AR":"family.arthur","LI":"family.lilian"}
-FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.2.1"
+FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.2.2"
 
 
 def _load(path, name):
@@ -281,6 +281,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                         approved_document_target=approved_document_target)
                     active_renderer = renderer
                 rendered = active_renderer(source, payload)
+                rendered = {**rendered, "analysis_version":
+                            rendered["analysis_version"] + "+" + FAMILY_MENU14_RELEASE_VERSION}
                 plan=delivery_module.prepare_report_delivery(
                     rendered,account=login_account,client_id=client_id,
                     folder_id=official_report_folder_id,

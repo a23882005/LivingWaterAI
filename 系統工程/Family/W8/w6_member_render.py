@@ -175,7 +175,7 @@ def _verified_sections(current):
 
 def _build_blocks(data, *, omit_radar=False):
     sections=_verified_sections(data)
-    actual=data["actual"];target=data["target"];drift=data["drift"]
+    actual=data["actual"];target=data["target"]
     partial=data.get("report_content_state")=="CURRENT_ANALYSIS_PARTIAL"
     if len(CHAPTERS)!=14 or len(actual)>100 or len(target)>100:
         raise ValueError("W6_UNSUPPORTED_REPORT_SIZE")
@@ -190,6 +190,8 @@ def _build_blocks(data, *, omit_radar=False):
               _card("行情資料日期", "未取得同輪可核行情" if data.get("market_as_of_kind")=="NO_VERIFIED_QUOTE"
                     else data["market_as_of"]),
               _card("本人正式來源", "客戶別"+data["member_alias"]+"；DB摘要已綁定，完整來源存本輪檔案紀錄。")]
+    if data.get("cash_issues"):
+        parts[2].append(_card("本輪現金待核原因", "、".join(data["cash_issues"])))
     charted=[row for row in actual if row["權重"] != ""]
     parts[3]=['<div class="piegrid"><div>'+_pie(charted)+'</div><div>'+_table(
         ["編號","代碼／標的","目前比例","新台幣市值"],[[i+1,row["代碼"],_format_pct(row["權重"]),_format_money(row["市值TWD"])] for i,row in enumerate(actual)])+'</div></div>']
@@ -201,26 +203,7 @@ def _build_blocks(data, *, omit_radar=False):
         parts[3]=parts[4]=[_card("帳本證券配置", "本輪無可用的市值權重。")]
     parts[5]=['<div class="piegrid"><div>'+_pie(target)+'</div><div>'+_table(
         ["編號","代碼／標的","目標比例","目標金額（新台幣）"],[[i+1,row["代碼"],_format_pct(row["權重"]),_format_money(row["市值TWD"])] for i,row in enumerate(target)])+'</div></div>']
-    if partial:
-        parts[6].append(_card("配置比較範圍", "已估值帳本證券比例和本人核准目標比例並列。"
-                              "百分點僅為該已估值證券範圍的參考差，完整投資池金額差保留未計算。"))
-        parts[6].extend(_table(["標的","已估值證券比例","正式目標比例","參考差（百分點）"],
-                    [[row["標的"],_format_pct(row["實際權重"]),_format_pct(row["目標權重"]),
-                      _format_money(row["差異百分點"])] for row in drift[i:i+9]])
-                    for i in range(0,len(drift),9))
-    for i in range(0,0 if partial else len(drift),9):
-        dual=[]
-        for row in drift[i:i+9]:
-            cp=_format_pct(row["實際權重"]);tp=_format_pct(row["目標權重"])
-            current_width=min(100.,float(row["實際權重"])*100)
-            target_width=min(100.,float(row["目標權重"])*100)
-            dual.append('<div class="barrow"><span>'+_safe(row["標的"])+
-                '</span><div><small>目前 '+cp+'</small><i style="height:11px;background:#64899B;width:'+str(current_width)+
-                '%"></i><small>目標 '+tp+'</small><i style="height:11px;background:#D99042;width:'+str(target_width)+
-                '%"></i></div><b>NT$'+_format_money(row["差異TWD"])+"</b></div>")
-        parts[6].append('<div class="bars">'+''.join(dual)+'</div>')
-    if not partial:
-        parts[6].append('<div class="note">藍＝目前、金＝目標；差額＝目前－目標。逐檔呈現，無「其他」合併。</div>')
+    parts[6] = _comparison_blocks(data)
     for number,name in CONTENTS.items():
         parts[number]=_section_items(sections[name])
     if not omit_radar and (data.get("approved_radar") is not None or not partial):
@@ -328,34 +311,39 @@ def _target_label(symbol):
     return labels.get(symbol, symbol)
 
 
-def _difference(actual, target):
-    shown_actual, shown_target = ((value * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                                  for value in (actual, target))
-    difference = shown_actual - shown_target
+def _drift_status(row):
+    raw = row["差異百分點"]
+    if raw == "":
+        return row["比較狀態"]
+    difference = Decimal(raw)
     if not difference:
         return "持平（0.00 個百分點）"
     return f'{"多配" if difference > 0 else "少配"} {abs(difference):.2f} 個百分點'
 
 
-def _comparison_blocks(data, unpriced):
-    target = {row["代碼"]: Decimal(row["權重"]) for row in data["target"]}
-    current = {row["代碼"]: Decimal(row["權重"]) for row in data["actual"] if row["權重"] != ""}
-    combined_sgov = {"SGOV_BOND", "SGOV_DRY"} <= target.keys()
-    if combined_sgov and "SGOV" not in target:
-        target["SGOV"] = target.pop("SGOV_BOND") + target.pop("SGOV_DRY")
+def _comparison_blocks(data):
+    scope = data["drift_scope"]
+    basis = ("已核同一目標投資池，百分點為本輪差異。"
+             if scope["comparable"] else "比例分開列示，不可直接比較。整戶漂移待核。")
+    if scope["total_twd"]:
+        basis += f'目前比例分母 TWD {_format_money(scope["total_twd"])}。'
+    if scope["excluded"]:
+        basis += "本輪排除 " + "、".join(scope["excluded"]) + "。"
+    if scope["source_reference"]:
+        basis += f'同池依據為 {scope["source_reference"]}。'
+    def drift_percent(value):
+        if value == "":
+            return "—"
+        percentage = (Decimal(value) * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return f"{percentage}%"
+
     rows = []
-    for symbol in sorted(target.keys() | current.keys() | unpriced):
-        label = "SGOV（兩用途合計）" if combined_sgov and symbol == "SGOV" else _target_label(symbol)
-        planned = target.get(symbol, Decimal(0))
-        if symbol.endswith("_CASH"):
-            rows.append([label, "現金另列", _format_pct(planned), "現金另列"])
-        elif symbol in unpriced or not current or (unpriced and symbol not in current):
-            rows.append([label, "待估值", _format_pct(planned) if symbol in target else "—", "待核對"])
-        else:
-            actual = current.get(symbol, Decimal(0))
-            rows.append([label, _format_pct(actual), _format_pct(planned), _difference(actual, planned)])
-    scope = _card("比例差異（已估證券範圍）", "以表中的目前比例減去核准比例。申報現金與未估部位各自列示。")
-    return [scope, *_table_groups(["標的", "已估證券比例", "正式目標比例", "差異"], rows)]
+    for row in data["drift"]:
+        code = row["標的"]
+        label = "SGOV（兩用途合計）" if row["列型"] == "合計" else _target_label(code)
+        rows.append([label, drift_percent(row["實際權重"]), drift_percent(row["目標權重"]), _drift_status(row)])
+    return [_card("配置漂移比較口徑", basis),
+            *_table_groups(["標的", "本輪目前比例", "正式目標比例", "差異"], rows)]
 
 
 def _valuation_blocks(sections, methods, holdings):
@@ -400,7 +388,9 @@ def _planning_blocks(sections, details):
     if plan.get("unpriced_symbols"):
         summary += '待估部位為 ' + '、'.join(plan["unpriced_symbols"]) + '。'
     if plan.get("cash_unavailable"):
-        summary += "部分申報現金缺乏可核換算資料，另列待核對。"
+        reasons = plan.get("cash_issues")
+        summary += ("本輪現金待核原因為 " + "、".join(reasons) + "。"
+                    if reasons else "本輪申報現金待核對。")
     cash_rows = [[currency, _format_money(amount), rate,
                   datetime.fromisoformat(as_of).astimezone(TAIPEI).strftime("%Y/%m/%d %H:%M") if as_of else "台幣原幣",
                   _format_money(converted), reference]
@@ -515,7 +505,6 @@ def _menu14_blocks(data, details):
             "heading": "本輪確認需求", "body": "沿已核准目標計算正式比例。本輪確認需求在同表獨立列示。",
             "source_reference": details["presentation"]["source_reference"],
         }]))
-    blocks[5]["parts"] = _comparison_blocks(data, unpriced)
     normalized_weights = {row["代碼"]: row["權重"] for row in data["target"]}
     if "SGOV" in normalized_weights and "SGOV" in preferences:
         pref = preferences["SGOV"]

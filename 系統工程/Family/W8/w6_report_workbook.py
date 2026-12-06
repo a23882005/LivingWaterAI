@@ -27,7 +27,8 @@ SHEETS = (
 SECTIONS = dict(zip(("bond", "market", "radar", "valuation", "actions", "risks",
                     "education", "institutions"), SHEETS[8:16]))
 ALLOC = ("代碼", "顯示名稱", "權重", "市值TWD")
-DRIFT = ("標的", "實際金額TWD", "目標金額TWD", "實際權重", "目標權重", "差異百分點", "差異TWD")
+DRIFT = ("標的", "實際金額TWD", "目標金額TWD", "實際權重", "目標權重", "差異百分點", "差異TWD",
+         "比較狀態", "列型", "實際比例分母TWD", "排除項")
 PARTS = {"current_total_twd", "actual", "target", "drift", "approved_radar", "verified_sections"}
 
 
@@ -96,6 +97,8 @@ def _rows(data, market, source):
     }
     details = data.get("menu14_report_details") or {}
     planning = details.get("planning")
+    if data.get("cash_issues"):
+        rows[SHEETS[3]].append(["本輪現金待核原因", "、".join(data["cash_issues"]), "", "本輪分析回件"])
     if planning:
         rows[SHEETS[3]].extend([
             ["申報現金折合", planning["cash_twd"], "TWD", "本輪可換算的帳列申報現金"],
@@ -188,7 +191,7 @@ def _python_formula_controls(rows):
                     f"=VALUE(D{{row}})/VALUE({total_ref})"),
         SHEETS[6]: (max(5, len(rows[SHEETS[6]][0])), "目標試算金額TWD", 3, Decimal("0.005"),
                     f"=VALUE(C{{row}})*VALUE({total_ref})"),
-        SHEETS[7]: (8, "漂移試算TWD", 6, Decimal("0.005"),
+        SHEETS[7]: (max(8, len(rows[SHEETS[7]][0])), "漂移試算TWD", 6, Decimal("0.005"),
                     "=VALUE(B{row})-VALUE(C{row})"),
     }
     result = {}

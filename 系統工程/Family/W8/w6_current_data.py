@@ -4,7 +4,7 @@ This is a DATA adapter, not a replacement for W6 v16's accepted 14-chapter
 HTML/PDF/XLSX renderer. It requires current source-backed valuations and a
 verified W5/Mentor same-run output. It never reads old Joseph report_data.
 """
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from datetime import datetime, timezone
 from hashlib import sha256
 import importlib.util
@@ -49,9 +49,118 @@ def _display_key(row):
     return ticker
 
 
-def _unassigned_target_tickers(allocations):
-    return {row["ticker"] for row in allocations
-            if row.get("ticker") and _display_key(row) != row["ticker"]}
+def _load_sibling(name):
+    spec = importlib.util.spec_from_file_location("family_w8_" + name, Path(__file__).with_name(name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _cash_values(scopes, cash, fx, evaluated, *, verified_amount):
+    helpers = _load_sibling("menu14_report_inputs")
+    rows, values, pending = {(r["account_key"], r["currency"]): r for r in cash}, {}, []
+    for account, currency in sorted(scopes):
+        row = rows.get((account, currency))
+        try:
+            if not row or (verified_amount and row.get("data_state") != "VERIFIED"):
+                raise ValueError("本輪餘額待核")
+            _, amount, as_of, _ = helpers._cash_observation(row, {account}, set(), evaluated)
+            rate, _, _ = helpers._cash_rate(currency, as_of, fx, evaluated)
+            if amount < 0:
+                raise ValueError("現金淨值口徑待核")
+        except (ValueError, TypeError, OverflowError, InvalidOperation) as error:
+            code = str(error)
+            why = ("缺正式幣別小數位" if code == "MENU14_CASH_CURRENCY_DIGITS_REQUIRED"
+                   else "缺截點內可核匯率" if code.startswith("MENU14_CASH_FX_") else "本輪有效餘額待核")
+            pending.append(f"{currency} {why}")
+            continue
+        code = currency + "_CASH"
+        values[code] = values.get(code, Decimal(0)) + amount * rate
+    return values, sorted(set(pending))
+
+
+def _confirmed_pool(proof, source, target, evaluated):
+    if not isinstance(proof, dict) or proof.get("owner_confirmed") is not True:
+        return None
+    accounts = proof.get("account_keys")
+    cash = proof.get("cash_accounts")
+    reference = proof.get("source_reference")
+    if (proof.get("target_key") != target["target_key"] or proof.get("target_version") != target["version_no"]
+            or not isinstance(reference, str) or not reference.strip()
+            or not isinstance(accounts, list) or not accounts
+            or any(not isinstance(account, str) for account in accounts)
+            or len(set(accounts)) != len(accounts)
+            or not set(accounts) <= set(source.get("portfolio_account_keys", []))
+            or not isinstance(cash, list)):
+        return None
+    scope = set()
+    for row in cash:
+        if (not isinstance(row, dict) or row.get("account_key") not in accounts
+                or not isinstance(row.get("currency"), str) or len(row["currency"]) != 3
+                or not row["currency"].isascii() or not row["currency"].isalpha()
+                or not row["currency"].isupper()):
+            return None
+        scope.add((row["account_key"], row["currency"]))
+    if len(scope) != len(cash):
+        return None
+    try:
+        if _utc(proof.get("confirmed_at")) > evaluated:
+            return None
+    except ValueError:
+        return None
+    return set(accounts), scope, reference
+
+
+_SGOV_ROLES = {"SGOV_BOND", "SGOV_DRY"}
+
+
+def _drift_rows(amounts, targets, total, comparable, unpriced, excluded):
+    """Use one comparison row set for Excel, CSV, HTML and PDF."""
+    roles = _SGOV_ROLES & (amounts.keys() | targets.keys() | unpriced)
+    combined = bool(roles and ("SGOV" in amounts or "SGOV" in targets or "SGOV" in unpriced))
+    symbols = set(amounts) | set(targets) | unpriced
+    if combined:
+        symbols -= _SGOV_ROLES
+    rows = []
+    excluded_text = "、".join(excluded)
+    display_total = str(total) if total > 0 else ""
+
+    def append(code, keys, kind):
+        value = sum((amounts[k] for k in keys if k in amounts), Decimal(0))
+        exact = not keys & unpriced
+        stated = any(k in amounts for k in keys)
+        goal = sum((targets[k] for k in keys if k in targets), Decimal(0))
+        detail = kind == "角色明細"
+        known_current = exact and (stated or (comparable and not detail))
+        weight = value / total if known_current and total > 0 else None
+        comparable_row = comparable and exact and not detail
+        status = ("尚有未分配" if detail and stated else "未分配" if detail
+                  else "同口徑" if comparable_row else "待估值" if not exact else "整戶漂移待核")
+        target_amount = total * goal if comparable_row else None
+        difference = ""
+        if comparable_row:
+            displayed = [(ratio * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                         for ratio in (weight, goal)]
+            difference = str(displayed[0] - displayed[1])
+        rows.append({
+            "標的": code, "實際金額TWD": str(value) if known_current else "",
+            "目標金額TWD": str(target_amount) if target_amount is not None else "",
+            "實際權重": str(weight) if weight is not None else "",
+            "目標權重": (str(goal) if not detail or any(k in targets for k in keys) else ""),
+            "差異百分點": difference,
+            "差異TWD": str(value - target_amount) if target_amount is not None else "",
+            "比較狀態": status, "列型": kind, "實際比例分母TWD": display_total, "排除項": excluded_text,
+        })
+
+    for code in sorted(symbols):
+        if combined and code == "SGOV":
+            append(code, _SGOV_ROLES | {"SGOV"}, "合計")
+            for role in sorted(roles):
+                append(role, {role}, "角色明細")
+        else:
+            append(code, {code}, "部位")
+    return rows
+
 
 def build_w6_current_data(source, market, engine):
     """Input from official_family_entry.checked_renderer's authorized source.
@@ -146,9 +255,10 @@ def build_w6_current_data(source, market, engine):
             raise ValueError("W6_AMBIGUOUS_SYMBOL_LABEL")
         current[code]["市值TWD"]+=lookup[key]
 
-    # Cash inside the explicitly included investment pool is valued, but its
-    # reported amount does not establish deployable/settled funds.
-    cash=source.get("current_cash_by_account_currency",[])
+    # The existing pie keeps its original basis. Drift has a separate pool.
+    cash, cash_outside_cutoff = _load_sibling("formal_report_source").cash_at(source, evaluated)
+    cash_aliases = {tuple(key) for key in market.get("excluded_report_cash_aliases", [])}
+    cash = [row for row in cash if (row["account_key"], row["currency"]) not in cash_aliases]
     scoped=market.get("included_cash_accounts")
     fx=market.get("fx_to_twd")
     if not isinstance(scoped,list) or not isinstance(fx,dict):
@@ -159,31 +269,14 @@ def build_w6_current_data(source, market, engine):
         raise ValueError("W6_PARTIAL_SECURITIES_BASIS_REQUIRED")
     if len(scopes)!=sum(bool(x.get("included") is True) for x in scoped if isinstance(x,dict)):
         raise ValueError("W6_DUPLICATE_CASH_SCOPE")
-    source_cash={(row["account_key"],row["currency"]):row for row in cash}
-    if not scopes.issubset(source_cash):
-        raise ValueError("W6_CASH_SCOPE_MISSING")
-    for account,currency in sorted(scopes):
-        row=source_cash[(account,currency)]
-        if row.get("data_state")!="VERIFIED":
-            raise ValueError("W6_LATEST_CASH_NOT_VERIFIED")
-        amount=_number(row.get("reported_cash_minor"),"W6_CASH_UNKNOWN")/Decimal(100)
-        if currency=="TWD":
-            rate=Decimal(1)
-        else:
-            evidence=fx.get(currency)
-            if (not isinstance(evidence,dict) or not evidence.get("source_reference")
-                    or evidence.get("verified") is not True):
-                raise ValueError("W6_FX_UNVERIFIED")
-            rate=_number(evidence.get("rate"),"W6_FX_INVALID")
-            if _utc(evidence.get("as_of"))>evaluated:
-                raise ValueError("W6_FUTURE_FX")
-        code=currency+"_CASH"
+    full_cash, full_cash_missing = _cash_values(scopes, cash, fx, evaluated, verified_amount=True)
+    for code, amount in full_cash.items():
         if code not in current:
-            current[code]={"代碼":code,"顯示名稱":currency+"現金","市值TWD":Decimal(0)}
-        current[code]["市值TWD"]+=amount*rate
+            current[code]={"代碼":code,"顯示名稱":code.split("_")[0]+"現金","市值TWD":Decimal(0)}
+        current[code]["市值TWD"]+=amount
 
     total=sum((row["市值TWD"] for row in current.values()),Decimal(0))
-    if total<=0 and not partial:
+    if total<=0 and not partial and not full_cash_missing:
         raise ValueError("W6_INVESTMENT_POOL_EMPTY")
     actual=[{"代碼":code,"顯示名稱":row["顯示名稱"],
              "市值TWD":str(row["市值TWD"]),
@@ -200,32 +293,53 @@ def build_w6_current_data(source, market, engine):
             raise ValueError("W6_TARGET_IDENTITY_MISSING")
         target_rows.append({"代碼":code,"顯示名稱":row.get("label") or code,
                             "權重":str(Decimal(units)/Decimal(1000000)),
-                            "市值TWD":"" if partial else str(total*Decimal(units)/Decimal(1000000))})
+                            "市值TWD":"" if partial or full_cash_missing else str(total*Decimal(units)/Decimal(1000000))})
     if len({x["代碼"] for x in target_rows})!=len(target_rows):
         raise ValueError("W6_DUPLICATE_TARGET_SYMBOL")
-    target_map={x["代碼"]:x for x in target_rows}
-    unassigned_role_symbols=_unassigned_target_tickers(allocations)
-    drift=[]
-    for code in sorted(set(current)|set(target_map)):
-        if partial:
-            priced=current.get(code)
-            known_weight=priced["市值TWD"]/total if priced is not None and total else None
-            target_weight=(None if code in unassigned_role_symbols else
-                           Decimal(target_map[code]["權重"]) if code in target_map else Decimal(0))
-            drift.append({"標的":code,"實際金額TWD":str(priced["市值TWD"]) if priced is not None else "",
-                          "目標金額TWD":"","差異TWD":"",
-                          "實際權重":str(known_weight) if known_weight is not None else "",
-                          "目標權重":str(target_weight) if target_weight is not None else "",
-                          "差異百分點":str((known_weight-target_weight)*100)
-                          if known_weight is not None and target_weight is not None else ""})
-            continue
-        cv=current.get(code,{}).get("市值TWD",Decimal(0))
-        tv=Decimal(target_map[code]["市值TWD"]) if code in target_map else Decimal(0)
-        drift.append({"標的":code,"實際金額TWD":str(cv),"目標金額TWD":str(tv),
-                      "差異TWD":str(cv-tv),
-                      "實際權重":str(cv/total),
-                      "目標權重":str(tv/total),
-                      "差異百分點":str((cv-tv)*Decimal(100)/total)})
+    targets = {row["代碼"]: Decimal(row["權重"]) for row in target_rows}
+    pool = _confirmed_pool(market.get("confirmed_report_pool"), source, target[0], evaluated) if partial else None
+    account_scope, relevant_cash, pool_reference = pool or (None, scopes, "")
+    amounts, unpriced, excluded = {}, set(), []
+    for row in positions:
+        code = _display_key(row) or row["instrument_key"]
+        key = row["account_key"], row["instrument_key"]
+        if account_scope is not None and key[0] not in account_scope:
+            excluded.append(f"{code}（目標池之外）")
+        elif key in lookup:
+            amounts[code] = amounts.get(code, Decimal(0)) + lookup[key]
+        elif _number(row["quantity"], "W6_INVALID_QUANTITY") > 0:
+            unpriced.add(code)
+    unpriced.update(row["label"] for row in engine.get("menu14_report_details", {}).get("reported_unpriced", []))
+
+    cash_seen = {(row["account_key"], row["currency"]) for row in cash
+                 if type(row.get("reported_cash_minor")) is not int or row["reported_cash_minor"] != 0}
+    cash_seen.update(cash_outside_cutoff)
+    target_has_cash = any(code.endswith("_CASH") for code in targets)
+    if partial and pool:
+        drift_cash, pending_cash = _cash_values(relevant_cash, cash, fx, evaluated, verified_amount=False)
+    else:
+        drift_cash, pending_cash = full_cash, full_cash_missing
+    for code, amount in drift_cash.items():
+        amounts[code] = amounts.get(code, Decimal(0)) + amount
+
+    outside_cash = cash_seen - relevant_cash
+    aligned = not outside_cash and bool(pool or scopes or not target_has_cash)
+    if outside_cash:
+        excluded.extend(f"{currency} 現金（池外或待核）" for currency in sorted({c for _, c in outside_cash}))
+    if target_has_cash and not aligned:
+        excluded.append("正式目標含現金，當輪同池現金範圍待核")
+    excluded.extend(f"{symbol}（未估值）" for symbol in sorted(unpriced))
+    excluded.extend(pending_cash)
+    drift_total = sum(amounts.values(), Decimal(0))
+    comparable = aligned and not unpriced and not pending_cash and drift_total > 0
+    excluded = sorted(set(excluded))
+    drift = _drift_rows(amounts, targets, drift_total, comparable, unpriced, excluded)
+    drift_scope = {
+        "comparable": comparable,
+        "basis": "已核同一目標投資池" if aligned else "目前僅列可核範圍",
+        "total_twd": str(drift_total) if drift_total else "",
+        "excluded": excluded, "source_reference": pool_reference,
+    }
     approved_radar = engine.get("approved_report_radar")
     if approved_radar is None and not partial and "report_asset_classifications" in engine:
         spec = importlib.util.spec_from_file_location("family_w8_w6_report_radar",
@@ -241,7 +355,7 @@ def build_w6_current_data(source, market, engine):
         "run_id":engine["run_id"],"market_as_of":market["market_as_of"],
         "evaluation_at":engine["evaluation_at"],
         "current_total_twd":str(total) if not partial or lookup else "","actual":actual,
-        "target":target_rows,"drift":drift,
+        "target":target_rows,"drift":drift,"drift_scope":drift_scope,
         "engine_result_sha256":_sha(engine),
         "approved_radar":approved_radar,
         "verified_sections":engine.get("approved_w6_section_content"),
@@ -267,5 +381,7 @@ def build_w6_current_data(source, market, engine):
         if not isinstance(details, dict):
             raise ValueError("W6_MEMBER_REPORT_DETAILS_INVALID")
         out["menu14_report_details"] = details
+    if full_cash_missing:
+        out["cash_issues"] = full_cash_missing
     out["digest"]=_sha(out)
     return out

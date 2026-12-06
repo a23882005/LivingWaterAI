@@ -12,5 +12,5 @@ SHA-256：`96bf76ca60735663f2338f9b70cc040b4204a9608f5adb65c8e9065685a8316d`
 
 ## 專案入口補充備份（ZIP 之外）
 
-- [instruction/](instruction/)：Arthur R5.5.4 指示閱讀版與完整加密原件。
+- [instruction/](instruction/)：Arthur R5.5.4 指示完整原文，直接開啟。
 - [source/](source/)：MOU 專案 Sources 八檔清冊及兩張原始畫面。

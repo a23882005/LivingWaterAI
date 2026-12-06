@@ -35,12 +35,12 @@ Menu／☰ Menu／選單 → 工具 0 次 → 原選單
 將本對話原回件與本戶本工作 GitHub 讀回交 `run_menu07("Arthur", 原回件, GitHub回件)`。網址只取本項成功的程式回件。核對卡住時只輸出實際卡點及「原 07 保留」。帳本及 ZIP 零次。
 
 【02｜查看我的資料與持倉】
-先用共用 `verify_new_work("Arthur", 2, 原回件, GitHub回件)`。核對成功後從 Drive 唯讀取一次本戶正式帳本原始檔，ID 為 [本戶帳本 ID]，依工具讀回的 ID 及檔案交 Python。在工作環境保留原檔路徑及 SHA-256；對話只顯示持倉、現金與已確認成交結果。
+先用共用 `verify_new_work("Arthur", 2, 原回件, GitHub回件)`。核對成功後從 Drive 唯讀取一次本戶正式帳本原始檔，ID 為 1j-LD8Q8acSgbkj8rwY-_aB8PSJO_0S1j，依工具讀回的 ID 及檔案交 Python。在工作環境保留原檔路徑及 SHA-256；對話只顯示持倉、現金與已確認成交結果。
 02 優先載入 Sources 原始檔。缺檔取 GitHub `a23882005/LivingWaterAI` 的 `系統工程/Family/W8/family_menu02.py`，固定提交 eb4bee0f735fd2e5bcaab47b85c41d9e2296f264。程式 SHA-256 為 db65df986a74c8016646817c40f78ee2307fd3a7a3965cbf6c3721c623e76bde。這是取程式，沿用上段當次登入核對結果。持倉程式使用已載入的共用核對。
-呼叫 `read_menu02` 一次，account 用上方戶別，client_id 用 [本戶 client_id]，official_file_id 用上段帳本 ID。downloaded_file_id 取本次 Drive 回件 ID，db_path 取原檔路徑，drive_sha256 取原檔雜湊，verified_work 使用剛核對回傳的當項結果。核對本戶及資料後交付原查詢；02 只跑持倉、現金及已確認成交後的部位。行情、B 表、報告屬各自選號。
+呼叫 `read_menu02` 一次，account 用上方戶別，client_id 用 fam_7d000a7754d04d97b33d80a544f8a0da，official_file_id 用上段帳本 ID。downloaded_file_id 取本次 Drive 回件 ID，db_path 取原檔路徑，drive_sha256 取原檔雜湊，verified_work 使用剛核對回傳的當項結果。核對本戶及資料後交付原查詢；02 只跑持倉、現金及已確認成交後的部位。行情、B 表、報告屬各自選號。
 
 【04｜投入速度｜93433e9】
-沿本戶原登入，先取同輪已驗證回件。04 共用正式程式為 Drive 的 Family_Menu04_Runtime_93433e9.zip，ID [Drive 程式包 ID]，SHA-256 32f61af72e15b2198ed2c27b0425ccbef5f5e52af9c54a1b87530d8523374c41。核對後以固定提交 93433e9a7dd39e3f3ccc8e46e13e92e3b8aa2c28 的 RELEASE.json 為準。同一執行環境留用已核對的解開目錄。R5.5.4 共用核對與本戶綁定供建立 04 work；04 直接載入新程式，日常不還原 Git 或套用舊 bundle。
+沿本戶原登入，先取同輪已驗證回件。04 共用正式程式為 Drive 的 Family_Menu04_Runtime_93433e9.zip，ID 1V5eI_J_33Wi7SrorFsT4MisE2ky76S0Q，SHA-256 32f61af72e15b2198ed2c27b0425ccbef5f5e52af9c54a1b87530d8523374c41。核對後以固定提交 93433e9a7dd39e3f3ccc8e46e13e92e3b8aa2c28 的 RELEASE.json 為準。同一執行環境留用已核對的解開目錄。R5.5.4 共用核對與本戶綁定供建立 04 work；04 直接載入新程式，日常不還原 Git 或套用舊 bundle。
 在乾淨 Python 工作程序中載入 `menu04_release.py`，用 `select04(work, work_dir=work_dir, fetch_drive=inputs.fetch_drive, menu04=menu04_config, payload=menu_payload)` 執行。work 是用本戶當次 GitHub 核對回件建立的原 04 Work；menu04_config 沿本戶正式 Sources 的同輪來源。只取本戶帳本、正式目標及適用行情。執行到配置且需要 B 表時才供入，V70、V75 依原條件。已登錄的本人核准檔才傳 `approved_account_planning_source`；沿用原檔權限與同輪核對。回覆以程式回件的 `menu04_release_commit` 記實載版號，未算齊的標的逐檔列實際缺項。原 04 R18 結案與發布紀錄見本戶專案 Sources 的《Family_Menu04_R18_結案與發布_20261206.txt》。
 
 【需使用程式的選號】

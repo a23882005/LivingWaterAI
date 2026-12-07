@@ -49,7 +49,7 @@ def feed(query, *, max_items=10, timeout=8):
     return entries
 
 
-def holdings_tickers(snapshot):
+def holdings_tickers(snapshot, *, limit=8):
     """Latest per-account positions; do not resurrect historical closed holdings."""
     tables=snapshot.get("tables",{})
     instruments={x.get("instrument_key"):x for x in tables.get("portfolio_instrument",[])}
@@ -72,7 +72,7 @@ def holdings_tickers(snapshot):
         ticker=instrument.get("ticker")
         if ticker and isinstance(ticker,str) and ticker not in tickers:
             tickers.append(ticker)
-    return tickers[:8]
+    return tickers if limit is None else tickers[:limit]
 
 
 def market_news():
@@ -84,13 +84,13 @@ def market_news():
 
 
 def holding_news(snapshot, *, ticker=None):
-    owned=holdings_tickers(snapshot)
+    owned=holdings_tickers(snapshot, limit=None)
     if ticker:
         if not isinstance(ticker,str) or ticker.upper() not in owned:
             raise ValueError("TICKER_NOT_IN_CURRENT_HOLDINGS")
         names=[ticker.upper()]
     else:
-        names=owned[:3]
+        names=owned
     if not names:
         return {"status":"DATA_UNAVAILABLE","code":"CONFIRMED_CURRENT_HOLDINGS_UNAVAILABLE",
                 "headlines":[],"trade_authorization":"NONE"}

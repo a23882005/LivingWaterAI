@@ -1,0 +1,54 @@
+--- a/系統工程/Family/W8/docs03_receipt_entry.py
++++ b/系統工程/Family/W8/docs03_receipt_entry.py
+@@ -46,0 +47,51 @@
++def run_project_docs03_adoption(*, payload, get_preview, stager, read_original_inputs, benchmark,
++                                 progress_file_id=None, download_original=None,
++                                 download_progress=None, backup_original=None, replace_original=None):
++    """Route one authenticated selection through the original Menu 03 writer.
++
++    The trusted host can supply the existing Drive callbacks to finish the
++    write in this call. Native tool-only hosts get the original staged result
++    and finish with the existing authorize/verify calls in the same turn.
++    Neither path uses the legacy conversation journal or a second owner event.
++    """
++    callbacks = (download_original, download_progress, backup_original, replace_original)
++    managed = any(callback is not None for callback in callbacks)
++    if managed:
++        if not all(callable(callback) for callback in callbacks):
++            raise TypeError("DOCS03_ADOPTION_DRIVE_CALLBACKS_REQUIRED")
++        if (not isinstance(progress_file_id, str) or not progress_file_id.strip()
++                or progress_file_id == stager.file_id):
++            raise ValueError("DOCS03_DISTINCT_SOURCE_IDS_REQUIRED")
++
++    adoption = _load_module("family03_adopt")
++    source_reader = _load_module("family03_live_sources").adoption_input_reader(
++        read_original_inputs=read_original_inputs, file_id=stager.file_id)
++    staged = adoption.adopt(payload=payload, get_preview=get_preview, stager=stager,
++                            read_original_inputs=source_reader, benchmark=benchmark)
++    if not managed or staged["status"] != "STAGED_NOT_PERSISTED":
++        return staged
++
++    backup = backup_original(stager.file_id)
++    authorized = adoption.authorize(
++        stager, staged, fresh_ledger=download_original(stager.file_id), backup_ledger=backup,
++        fresh_progress=download_progress(progress_file_id), progress_file_id=progress_file_id)
++    if authorized["status"] != "READY_NOT_PERSISTED":
++        return authorized
++
++    try:
++        replace_original(**authorized["update_file_args"])
++    except (ConnectionError, TimeoutError):
++        # Even if the response was lost, Drive may already have the write.
++        # Read back the original once rather than uploading the candidate again.
++        pass
++    try:
++        remote_id, remote_path = download_original(stager.file_id)
++    except (ConnectionError, TimeoutError):
++        return {"status": "FAMILY03_ADOPTION_RECEIPT_PENDING", "request_id": staged["request_id"],
++                "text": "尚未從正式帳本讀到本次收據。"}
++    candidate = staged["writeback_plan"]["candidate"]["path"]
++    if Path(remote_path).resolve() == Path(candidate).resolve():
++        raise PermissionError("FAMILY03_ADOPTION_FRESH_REMOTE_READBACK_REQUIRED")
++    return adoption.verify_write(stager, staged, (remote_id, remote_path))
++
++

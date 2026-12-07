@@ -1,0 +1,33 @@
+--- a/系統工程/Family/W8/family03_live_sources.py
++++ b/系統工程/Family/W8/family03_live_sources.py
+@@ -118,0 +119,30 @@
++def adoption_input_reader(*, read_original_inputs, file_id):
++    """Read the trusted W5/C7 pack for this click without a separate host event.
++
++    Accept the original producer's pack or the existing two-part reader used by
++    Menu 03. The adoption bridge then binds that pair to the exact preview.
++    """
++    if not callable(read_original_inputs):
++        return None
++
++    def read(binding):
++        if binding["file_id"] != file_id:
++            raise PermissionError("FAMILY03_CONFIRMATION_SOURCE_BINDING_MISMATCH")
++        pack = read_original_inputs(dict(binding))
++        if pack is None:
++            return None
++        if isinstance(pack, dict):
++            context = pack.get("trusted_context") or {}
++            pair = (pack.get("request"), context.get("c7_source"))
++            if pair[0] is None or pair[1] is None:
++                return None
++        else:
++            pair = pack
++        if (not isinstance(pair, (tuple, list)) or len(pair) != 2
++                or not all(isinstance(part, dict) for part in pair)):
++            raise ValueError("FAMILY03_INVALID_ADOPTION_SOURCE")
++        return tuple(pair)
++
++    return read
++
++

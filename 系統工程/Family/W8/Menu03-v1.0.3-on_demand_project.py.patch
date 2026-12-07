@@ -1,0 +1,18 @@
+--- a/系統工程/Family/W8/on_demand_project.py
++++ b/系統工程/Family/W8/on_demand_project.py
+@@ -322 +322,3 @@
+-            if payload.get("action") in ("account_preview", "adopt_account"):
++            if payload.get("action") == "account_preview":
++                if family03_adoption_sources is None:
++                    return guide_target(payload)
+@@ -324,4 +326,2 @@
+-                if payload["action"] == "account_preview":
+-                    if family03_adoption_sources is None:
+-                        return guide_target(payload)
+-                    return adoption.option(guide_target(payload), client_id, official_drive_file_id)
++                return adoption.option(guide_target(payload), client_id, official_drive_file_id)
++            if payload.get("action") == "adopt_account":
+@@ -330 +330,2 @@
+-                return adoption.adopt(payload=payload,
++                entry = _load(ROOT/"docs03_receipt_entry.py", "family03_native_adoption")
++                return entry.run_project_docs03_adoption(payload=payload,

@@ -84,13 +84,13 @@ def market_news():
 
 
 def holding_news(snapshot, *, ticker=None):
-    owned=holdings_tickers(snapshot)
+    owned=holdings_tickers(snapshot, limit=None)
     if ticker:
         if not isinstance(ticker,str) or ticker.upper() not in owned:
             raise ValueError("TICKER_NOT_IN_CURRENT_HOLDINGS")
         names=[ticker.upper()]
     else:
-        names=owned[:3]
+        names=owned
     if not names:
         return {"status":"DATA_UNAVAILABLE","code":"CONFIRMED_CURRENT_HOLDINGS_UNAVAILABLE",
                 "headlines":[],"trade_authorization":"NONE"}

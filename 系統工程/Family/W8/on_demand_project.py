@@ -108,7 +108,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                        report_store=None, other_handlers=None,
                        completion_checks=None, official_report_folder_id=None,
                        report_staging_dir=None, mutation_staging_dir=None,
-                       trusted_public_fetcher=None, trusted_account_change=None):
+                       trusted_public_fetcher=None, trusted_account_change=None,
+                       research_compare_holdings=False):
     """Return the existing W7 menu without using a permanent Python host."""
     auth=FamilyLoginAdapter(family_login,login_account,client_id)
     coordinator=OnDemandReadCoordinator(
@@ -136,7 +137,8 @@ def build_project_menu(*, family_login, project_name, login_account,
         coordinator=coordinator,principal_provider=coordinator.principal)
     public=public_module.public_handlers(
         public_entry,auth,trusted_public_fetcher=trusted_public_fetcher,
-        trusted_account_change=trusted_account_change)
+        trusted_account_change=trusted_account_change,
+        compare_holdings=research_compare_holdings is True)
     if set(public)&set(handlers):
         raise ValueError("CONFLICTING_FAMILY_PUBLIC_HANDLERS")
     handlers.update(public)

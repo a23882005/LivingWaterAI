@@ -118,6 +118,7 @@ def prepare_report_delivery(rendered, *, account, client_id, folder_id,
         "analysis_version": rendered["analysis_version"],
         "created_at": when.astimezone(TAIPEI).isoformat(),
         "uploads": [{key:value for key,value in row.items() if key!="path"} for row in upload],
+        **({"v70_appendix": rendered["v70_appendix"]} if "v70_appendix" in rendered else {}),
         **status,
     }
     return {

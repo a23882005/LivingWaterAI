@@ -9,6 +9,7 @@ import base64
 import hashlib
 import html
 import io
+import importlib.util
 import json
 import math
 import re
@@ -594,7 +595,7 @@ PAGINATION_SCRIPT="""({client}) => {
  function make(b){let p=document.createElement('section');p.className='page';p.dataset.chapter=b.chapter;p.dataset.title=b.title;p.innerHTML='<div class="mast"></div><div class="content"><h1></h1><div class="parts"></div></div><div class="foot"><span></span><span class="num"></span></div>';p.querySelector('h1').textContent=b.title;p.querySelector('.foot span').textContent=client+'・活水AI理財教練・W6 v16';root.append(p);pages.push(p);return p;}
  for(const b of blocks){let p=make(b);for(const part of b.parts){let el=document.createElement('div');el.className='part';el.innerHTML=part;p.querySelector('.parts').append(el);if(el.getBoundingClientRect().bottom>p.getBoundingClientRect().top+1390&&p.querySelector('.parts').children.length>1){el.remove();p=make(b);p.querySelector('.parts').append(el);}}}
  const chapters=[];for(let i=0;i<pages.length;i++){let p=pages[i];p.id='page-'+(i+1);p.querySelector('.num').textContent=(i+1)+' / '+pages.length;let ch=chapters.find(x=>x.chapter===Number(p.dataset.chapter));if(!ch){const first=blocks.find(x=>x.chapter===Number(p.dataset.chapter));ch={chapter:Number(p.dataset.chapter),start:i+1,end:i+1,title:first.toc_title||first.title};chapters.push(ch);}ch.end=i+1;}
- document.querySelector('#toc').innerHTML=chapters.filter(c=>c.chapter!==1).map(c=>'<div class="tocrow"><a href="#page-'+c.start+'">'+String(c.chapter).padStart(2,'0')+'　'+c.title+'</a><span>'+c.start+(c.end===c.start?'':'–'+c.end)+'</span></div>').join('');
+ document.querySelector('#toc').innerHTML=chapters.filter(c=>c.chapter!==1).map(c=>'<div class="tocrow"><a href="#page-'+c.start+'">'+(c.title.startsWith('附錄｜')?'':String(c.chapter).padStart(2,'0')+'　')+c.title+'</a><span>'+c.start+(c.end===c.start?'':'–'+c.end)+'</span></div>').join('');
  document.getElementById('blocks').remove();return {chapters,page_titles:pages.map(p=>p.dataset.title),numbered_pages:pages.length,physical_pages:pages.length+1};
 }"""
 
@@ -603,21 +604,25 @@ def _reader(mother,client,result,pngs):
     s=mother.replace("{{CLIENT_NAME}}",client).replace("{{REPORT_TITLE}}","正式配置報告・W6 v16")
     physical=result["physical_pages"]
     titles=["封面", *result["page_titles"]]
-    s=re.sub(r"const FILES=.*?;",f"const FILES=Array.from({{length:{physical}}},(_,i)=>`pages/CR-IMG-${{String(i+1).padStart(3,'0')}}.png`);",s,count=1)
+    filenames = list(pngs)
+    if len(filenames) != physical:
+        raise ValueError("W6_READER_PAGES_INCOMPLETE")
+    s=re.sub(r"const FILES=.*?;",lambda _: "const FILES="+json.dumps(filenames)+";",s,count=1)
     s=re.sub(r"const PAGE_TITLES=\[[\s\S]*?\];",lambda _:"const PAGE_TITLES="+json.dumps(titles,ensure_ascii=False)+";",s,count=1)
     s=s.replace("const BODY_TOTAL=19;",f"const BODY_TOTAL={result['numbered_pages']};")
     s=s.replace("return i>=2?i-1:null","return i>=1?i:null")
-    toc=[{"label":x["title"],"file":f"pages/CR-IMG-{x['start']+1:03d}.png",
+    toc=[{"label":x["title"],"file":filenames[x["start"]],
           "top":18.1+i*4.85} for i,x in enumerate(result["chapters"]) if x["chapter"]!=1]
     s=re.sub(r"const TOC_LINKS=.*?;",lambda _:"const TOC_LINKS="+json.dumps(toc,ensure_ascii=False)+";",s,count=1)
-    inline={name:"data:image/png;base64,"+base64.b64encode(raw).decode() for name,raw in pngs.items()}
+    inline={name:("data:image/jpeg;base64," if name.endswith(".jpg") else "data:image/png;base64,")
+            +base64.b64encode(raw).decode() for name,raw in pngs.items()}
     s=s.replace("/*__INLINE_PAGES_JSON__*/{}",json.dumps(inline))
     if "{{CLIENT_NAME}}" in s or "/*__INLINE_PAGES_JSON__*/{}" in s:
         raise ValueError("W6_READER_MASTER_NOT_BOUND")
     return s.encode("utf-8")
 
 
-def render_current_w6(data, w6_zip, *, executable=None):
+def render_current_w6(data, w6_zip, *, executable=None, trusted_v70_appendix_path=None):
     """Approved W6 v16 brand + page layout; run in active ChatGPT sandbox only.
 
     Only canonical, source-backed, fully vetted section data can be rendered.
@@ -634,6 +639,24 @@ def render_current_w6(data, w6_zip, *, executable=None):
     css,mother,images=_extract_approved(w6_zip)
     details = data.get("menu14_report_details")
     blocks = _menu14_blocks(data, details) if details is not None else _build_blocks(data)
+    appendix = None
+    appendix_files = {}
+    extra_pages = 0
+    body_blocks = blocks
+    if details is not None:
+        spec = importlib.util.spec_from_file_location("family_menu14_v70_appendix",
+                                                     Path(__file__).with_name("menu14_v70_appendix.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        release = module.read_snapshot(trusted_v70_appendix_path)
+        appendix, _, _, appendix_files = release
+        chapter = max(block["chapter"] for block in blocks) + 1
+        generated_at = datetime.now(TAIPEI).isoformat(timespec="seconds")
+        appendix["report_generated_at_taipei"] = generated_at
+        appendix_blocks = module.appendix_blocks(chapter, release, generated_at)
+        extra_pages = len(appendix_blocks) + 3
+        blocks = body_blocks + appendix_blocks
+        css += module.CSS
     try: from playwright.sync_api import sync_playwright
     except ImportError:raise RuntimeError("W6_ON_DEMAND_PLAYWRIGHT_MISSING") from None
     executable=(executable or shutil.which("chrome-headless-shell") or shutil.which("chromium")
@@ -641,19 +664,33 @@ def render_current_w6(data, w6_zip, *, executable=None):
     if not executable: raise RuntimeError("W6_ON_DEMAND_CHROMIUM_MISSING")
     with tempfile.TemporaryDirectory(prefix="w6-on-demand-") as folder:
         out=Path(folder)
-        (out/"report.html").write_text(_source_html(data,css,images,blocks),encoding="utf-8")
-        (out/"pages").mkdir()
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=str(executable),headless=True,args=["--no-sandbox"])
             page=browser.new_page(viewport={"width":1135,"height":1600},device_scale_factor=1)
-            page.set_content((out/"report.html").read_text(encoding="utf-8"),wait_until="load");page.evaluate("document.fonts.ready")
-            result=page.evaluate(PAGINATION_SCRIPT,{"client":data["member_alias"]})
+            def paginate():
+                page.set_content(_source_html(data,css,images,blocks),wait_until="load")
+                page.evaluate("document.fonts.ready")
+                return page.evaluate(PAGINATION_SCRIPT,{"client":data["member_alias"]})
+
+            result = paginate()
+            if appendix_files:
+                bad = page.evaluate("""async () => (await Promise.all(
+                    [...document.querySelectorAll('[data-v70-chart]')].map(img =>
+                        img.decode().then(() => null, () => Number(img.dataset.v70Chart)))))
+                    .filter(n => n !== null)""")
+                if bad:
+                    release = module.mark_unreadable(release, bad)
+                    appendix, _, _, appendix_files = release
+                    blocks = body_blocks + module.appendix_blocks(chapter, release, generated_at)
+                    extra_pages = 1
+                    result = paginate()
             expected = list(dict.fromkeys(block["chapter"] for block in blocks))
             actual = [chapter["chapter"] for chapter in result["chapters"]]
-            if result["physical_pages"]>45 or actual != expected:
+            if result["physical_pages"] > 45 + extra_pages or actual != expected:
                 raise ValueError("W6_PAGE_MAP_INVALID")
             if details is not None and result["page_titles"].count("S&P 500 市場情境") != 2:
                 raise ValueError("W6_MARKET_TWO_PAGE_LAYOUT_REQUIRED")
+            page.evaluate("() => Promise.all([...document.images].map(x => x.decode().catch(() => null)))")
             qa=page.evaluate("""() => ({broken:[...document.images].filter(x=>!x.complete||!x.naturalWidth).length,
                overflow:[...document.querySelectorAll('.page')].flatMap(p=>[...p.querySelectorAll('.part')]
                  .map((x,index)=>({chapter:p.dataset.chapter,index,
@@ -661,12 +698,21 @@ def render_current_w6(data, w6_zip, *, executable=None):
                  .filter(x=>x.bottom>1400))})""")
             if qa["broken"] or qa["overflow"]:
                 raise ValueError(f"W6_VISUAL_CONTENT_QA_FAILED: {qa}")
-            (out/"report.html").write_text(page.content(),encoding="utf-8")
+            page_content = page.content()
+            if appendix_files:
+                head, tail = page_content.rsplit("</body>", 1)
+                page_content = head + module.ZOOM_HTML + "</body>" + tail
+            (out/"report.html").write_text(page_content,encoding="utf-8")
             page.pdf(path=str(out/"report.pdf"),print_background=True,prefer_css_page_size=True)
             pngs={}
+            appendix_start = result["chapters"][-1]["start"] if appendix is not None else result["physical_pages"]
             for i in range(result["physical_pages"]):
-                k=f"pages/CR-IMG-{i+1:03d}.png"
-                pngs[k]=page.locator(".page").nth(i).screenshot()
+                preview = page.locator(".page").nth(i)
+                prefix = f"pages/CR-IMG-{i+1:03d}"
+                if i >= appendix_start:
+                    pngs[prefix + ".jpg"] = preview.screenshot(type="jpeg", quality=86)
+                else:
+                    pngs[prefix + ".png"] = preview.screenshot()
             browser.close()
         reader=_reader(mother,data["member_alias"],result,pngs)
         pdf=(out/"report.pdf").read_bytes()
@@ -681,6 +727,10 @@ def render_current_w6(data, w6_zip, *, executable=None):
             z.writestr("README.txt","活水AI W6 v16・先解壓縮，再開啟 index.html。")
             for name,raw in pngs.items():z.writestr(name,raw)
             z.writestr("report.pdf",pdf)
+            if appendix_files:
+                z.writestr("report.html", html_bytes)
+                for name, raw in appendix_files.items():
+                    z.writestr("v70-appendix/" + name, raw)
         artifacts={"report.pdf":pdf,"index.html":reader,"report.html":html_bytes,
                    "report.zip":zipmem.getvalue()}
         return {"qa_passed":True,"renderer_contract":"Family.W6.v16.parameterized",
@@ -688,4 +738,4 @@ def render_current_w6(data, w6_zip, *, executable=None):
                 "source_digest":data["source_digest"],"w6_current_digest":data["digest"],
                 "run_id":data["run_id"],"data_as_of":data["market_as_of"],
                 "analysis_version":"W6-v16-parameterized", "page_count":result["physical_pages"],
-                "artifacts":artifacts}
+                "artifacts":artifacts, **({"v70_appendix": appendix} if appendix is not None else {})}

@@ -13,7 +13,8 @@ SRC = Path(__file__).with_name("w6_current_data.py")
 
 class OnDemandW6Renderer:
     def __init__(self, trusted_current_input_producer, approved_w6_renderer=None,
-                 *, approved_w6_archive=None, workbook_required=False):
+                 *, approved_w6_archive=None, workbook_required=False,
+                 trusted_v70_appendix_path=None):
         if not callable(trusted_current_input_producer):
             raise ValueError("W6_TRUSTED_PRODUCER_AND_APPROVED_RENDERER_REQUIRED")
         if approved_w6_archive is not None:
@@ -29,7 +30,8 @@ class OnDemandW6Renderer:
             archive = Path(approved_w6_archive)
             if not archive.is_file():
                 raise ValueError("W6_APPROVED_ARCHIVE_REQUIRED")
-            approved_w6_renderer = lambda current: module.render_current_w6(current, archive)
+            approved_w6_renderer = lambda current: module.render_current_w6(
+                current, archive, trusted_v70_appendix_path=trusted_v70_appendix_path)
         if not callable(approved_w6_renderer):
             raise ValueError("W6_TRUSTED_PRODUCER_AND_APPROVED_RENDERER_REQUIRED")
         self.producer = trusted_current_input_producer

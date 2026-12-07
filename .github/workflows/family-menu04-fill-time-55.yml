@@ -1,0 +1,24 @@
+name: Family Menu 04 broker fill time boundaries
+
+on:
+  push:
+    branches: [family/menu04-fill-time-55]
+    paths:
+      - '.github/workflows/family-menu04-fill-time-55.yml'
+      - 'releases/family/menu04.10/**'
+
+permissions:
+  contents: read
+
+jobs:
+  fill-time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python releases/family/menu04.10/verify_scoped_ci.py

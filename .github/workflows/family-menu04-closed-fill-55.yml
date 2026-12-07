@@ -1,0 +1,25 @@
+name: Family Menu 04 completed broker fills
+
+on:
+  push:
+    branches: [family/menu04-closed-fill-55]
+    paths:
+      - '.github/workflows/family-menu04-closed-fill-55.yml'
+      - 'releases/family/menu04.9/**'
+
+permissions:
+  contents: read
+
+jobs:
+  completed-fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python releases/family/menu04.9/verify_scoped_ci.py
+      - run: echo 'Synthetic tests for completed broker fills absent from a working-order receipt. The private portable ZIP and select04 results are verified separately.' >> "$GITHUB_STEP_SUMMARY"

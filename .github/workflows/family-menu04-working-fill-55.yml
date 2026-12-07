@@ -1,0 +1,26 @@
+name: Family Menu 04 working-order fill reconciliation
+
+on:
+  push:
+    branches: [family/menu04-working-fill-55]
+    paths:
+      - '.github/workflows/family-menu04-working-fill-55.yml'
+      - 'releases/family/menu04.11/**'
+
+permissions:
+  contents: read
+
+jobs:
+  working-fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify working order reconciliation
+        shell: bash
+        run: python releases/family/menu04.11/verify_scoped_ci.py | tee -a "$GITHUB_STEP_SUMMARY"

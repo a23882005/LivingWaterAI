@@ -21,4 +21,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python releases/family/menu04.10/verify_scoped_ci.py
+      - name: Verify broker receipt time boundaries
+        shell: bash
+        run: python releases/family/menu04.10/verify_scoped_ci.py | tee -a "$GITHUB_STEP_SUMMARY"

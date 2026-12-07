@@ -1,0 +1,30 @@
+--- a/系統工程/Family/W8/on_demand_project.py
++++ b/系統工程/Family/W8/on_demand_project.py
+@@ -199,7 +199,8 @@
+                        trusted_member_w6_receiver=None,
+                        trusted_public_fetcher=None, trusted_account_change=None,
+                        family03_market_reader=None, family03_approved_target_source=None,
+-                       family03_progress_path=None, family03_confirmation_source_provider=None):
++                       family03_progress_path=None, family03_confirmation_source_provider=None,
++                       family03_adoption_sources=None):
+     """Return the existing W7 menu without using a permanent Python host."""
+     if trusted_member_w6_receiver is not None and (
+             not callable(trusted_member_w6_receiver)
+@@ -318,6 +319,17 @@
+             document_source=approved_document if family03_approved_target_source is not None else None,
+             progress_path=family03_progress_path)
+         def adjust_target(payload):
++            if payload.get("action") in ("account_preview", "adopt_account"):
++                adoption = _load(ROOT/"family03_adopt.py", "family03_adopt")
++                if payload["action"] == "account_preview":
++                    if family03_adoption_sources is None:
++                        return guide_target(payload)
++                    return adoption.option(guide_target(payload), client_id, official_drive_file_id)
++                if target_writer is None or family03_adoption_sources is None:
++                    return {"status":"FAMILY03_SOURCE_REQUIRED","缺項":"採用並儲存的正式來源接線"}
++                return adoption.adopt(payload=payload,
++                    get_preview=lambda: guide_target({"action":"account_preview"}),
++                    stager=stager, **family03_adoption_sources)
+             if payload.get("action") == "confirm_account":
+                 if target_writer is None:
+                     return {"status":"FAMILY03_SOURCE_REQUIRED","缺項":"本人帳本寫回暫存目錄"}

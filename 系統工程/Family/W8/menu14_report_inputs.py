@@ -242,11 +242,18 @@ def resolve_report_cash(cash_reports, confirmed_scopes):
         for old in scope.get('earlier_aliases', []):
             key = (_text(old.get('account_key'), 180), currency)
             previous = keyed.get(key)
-            if previous is None or previous['as_of_utc'] != old.get('as_of_utc'):
+            if previous is None:
+                continue
+            try:
+                previous_at = _moment(previous.get('as_of_utc'))
+                evidence_at = _moment(old.get('as_of_utc'))
+            except (ValueError, OverflowError):
+                continue
+            if previous_at != evidence_at:
                 continue
             if (key == canonical_key or key in excluded or included.get('reported_cash_minor') is None
                     or previous.get('reported_cash_minor') != included['reported_cash_minor']
-                    or _moment(previous['as_of_utc']) >= _moment(included['as_of_utc'])):
+                    or previous_at >= _moment(included['as_of_utc'])):
                 raise ValueError('MENU14_CASH_ALIAS_EVIDENCE_MISMATCH')
             excluded.add(key)
             evidence.append({'currency': currency, 'kept_at': included['as_of_utc'],

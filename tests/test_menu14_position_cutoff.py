@@ -24,9 +24,12 @@ FUTURE_UTC = '2026-10-15T12:00:01+00:00'
 APPROVED_CLASSES = {'VT': {'class_id': 'S01'}, 'SPY': {'class_id': 'S02'}}
 
 
-def synthetic_snapshot(positions, *, bond=False, closure=None, account='MOU', db_copy=None):
+def synthetic_snapshot(positions, *, bond=False, closure=None, account='MOU', db_copy=None, balances=(),
+                       goals=None):
     alias = {'AR': 'Arthur', 'JO': 'Joseph', 'MOU': 'mou', 'LI': 'Lilian'}[account]
-    seed = snapshot({}, {'VT': 40, 'SPY': 40, 'SGOV': 20} if bond else {'VT': 50, 'SPY': 50})
+    if goals is None:
+        goals = {'VT': 40, 'SPY': 40, 'SGOV': 20} if bond else {'VT': 50, 'SPY': 50}
+    seed = snapshot({}, goals, balances)
     tables = seed['tables']
     for row in tables['portfolio_instrument']:
         row['instrument_type'] = 'ETF' if row['ticker'] != 'SGOV' else 'BOND'

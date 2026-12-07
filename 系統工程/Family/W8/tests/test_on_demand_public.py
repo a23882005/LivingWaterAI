@@ -53,6 +53,20 @@ class PublicHandlersTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"TICKER_NOT_IN_CURRENT_HOLDINGS"):
             self.handlers["holding_news"]({"ticker":"NVDA"})
 
+    def test_holding_news_queries_all_holdings_and_accepts_ninth(self):
+        tickers=["VT","VOO","QQQ","VTI","SPY","IVV","SCHD","IWM","0050"]
+        tables=self.entry.current_snapshot()["tables"]
+        position=tables["portfolio_position"][0]
+        tables["portfolio_instrument"]=[
+            {"instrument_key":ticker,"ticker":ticker} for ticker in tickers]
+        tables["portfolio_position"]=[
+            dict(position,instrument_key=ticker) for ticker in tickers]
+        self.entry.current_snapshot=lambda: {"tables":tables}
+        queries=self.handlers["holding_news"]({})["ticker_queries"]
+        self.assertEqual([query["ticker"] for query in queries],tickers)
+        selected=self.handlers["holding_news"]({"ticker":"0050"})
+        self.assertEqual([query["ticker"] for query in selected["ticker_queries"]],["0050"])
+
     def test_research_requires_criteria_without_fabricating(self):
         a=self.handlers["research_candidates"]({})
         self.assertEqual(a["status"],"NEEDS_CRITERIA")
@@ -60,6 +74,22 @@ class PublicHandlersTests(unittest.TestCase):
                                                 "tickers":["VT","QQQ"]})
         self.assertEqual(b["status"],"TOOL_FETCH_REQUIRED")
         self.assertEqual(len(b["source_queries"]),3)
+
+    def test_public_research_preserves_numeric_ticker_without_reading_ledger(self):
+        def forbid_read():
+            self.fail("Public research must not read private holdings")
+
+        self.entry.current_snapshot=forbid_read
+        first=self.handlers["research_candidates"]({"tickers":["0050"]})
+        self.assertEqual(first["status"],"TOOL_FETCH_REQUIRED")
+        self.assertEqual(first["source_queries"][0]["name"],"0050")
+        handlers=P.public_handlers(self.entry,self.auth,
+                                   trusted_public_fetcher=lambda *args: [])
+        result=handlers["research_candidates"]({"tickers":["0050"]})
+        instrument=result["candidate_instruments"][0]
+        self.assertEqual(result["status"],"RESEARCH_EVIDENCE")
+        self.assertEqual(instrument["ticker"],"0050")
+        self.assertNotIn("held_in_current_portfolio",instrument)
 
     def test_research_rejects_private_file_override(self):
         with self.assertRaisesRegex(ValueError,"INVALID_RESEARCH_PAYLOAD"):
@@ -70,7 +100,8 @@ class PublicHandlersTests(unittest.TestCase):
         def evidence(operation,query,max_items):
             return [{"title":"Unit-test evidence","url":"https://example.com/verified",
                      "published_at_utc":now,"source":"Synthetic Unit Test"}]
-        h=P.public_handlers(self.entry,self.auth,trusted_public_fetcher=evidence)
+        h=P.public_handlers(self.entry,self.auth,trusted_public_fetcher=evidence,
+                            compare_holdings=True)
         r=h["research_candidates"]({"tickers":["VT"]})
         self.assertEqual(r["status"],"RESEARCH_EVIDENCE")
         self.assertTrue(r["candidate_instruments"][0]["held_in_current_portfolio"])

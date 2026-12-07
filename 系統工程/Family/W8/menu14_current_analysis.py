@@ -495,9 +495,21 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
                         - {(r['account_key'], r['currency']) for r in report_cash})
     market['excluded_report_cash_aliases'] = [list(key) for key in sorted(excluded_aliases)]
     market['confirmed_report_pool'] = observations.get('confirmed_report_pool')
+    reported_unpriced, presentation, execution = report_inputs.member_reporting_details(
+        source, observations, evaluated=evaluated)
+    confirmed_pool = w6._confirmed_pool(market['confirmed_report_pool'], source, target, evaluated)
+    cash_accounts = {(r['account_key'], r['currency']) for r in report_cash
+                     if r.get('reported_cash_minor') != 0}
+    # A confirmed cash pool also covers a newly opened ledger with no position history.
+    cash_pool_verified = bool(confirmed_pool and cash_accounts and cash_accounts <= confirmed_pool[1])
+    confirmed_cash_only = (
+        not pending_positions and not reported_unpriced and not no_round_balance
+        and not any(_number(row['quantity']) > 0 for row in positions)
+        and (source.get('confirmed_zero_positions') is True or cash_pool_verified))
     planning, reported_cash = report_inputs.planning_details(
         cash_reports=report_cash, account_keys=account_keys, rates=rates,
-        evaluated=evaluated, positions=positions, valuations=valuations, subtotal=subtotal, weights=weights)
+        evaluated=evaluated, positions=positions, valuations=valuations, subtotal=subtotal, weights=weights,
+        confirmed_cash_only=confirmed_cash_only)
     if no_round_balance:
         planning['cash_unavailable'] = True
         planning['cash_issues'] = sorted(set(planning['cash_issues']) | {
@@ -515,8 +527,6 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     education = report_inputs.valuation_classroom()
     report_details = {'market': sp500_task, 'market_issue': market_issue, 'planning': planning,
                       'holdings_rows': holdings_rows, 'valuation_methods': methods, 'education': education}
-    reported_unpriced, presentation, execution = report_inputs.member_reporting_details(
-        source, observations, evaluated=evaluated)
     report_details.update(reported_unpriced=reported_unpriced, presentation=presentation,
                           execution=execution,
                           holding_marks=[{key: row[key] for key in

@@ -386,6 +386,8 @@ def _planning_blocks(sections, details):
         summary = (f'已估證券 TWD {_format_money(plan["priced_total_twd"])} ＋ '
                    f'已換算申報現金 TWD {_format_money(plan["cash_twd"])} ＝ TWD {_format_money(plan["total_twd"])}。'
                    f'涵蓋 {plan["priced_position_count"]} 筆已估部位及表列申報現金。')
+        if plan.get("cash_only"):
+            summary = f'本輪已確認零持倉，表列現金構成規劃參考基數 TWD {_format_money(plan["total_twd"])}。'
     if plan.get("unpriced_symbols"):
         summary += '待估部位為 ' + '、'.join(plan["unpriced_symbols"]) + '。'
     if plan.get("cash_unavailable"):
@@ -622,7 +624,8 @@ def _reader(mother,client,result,pngs):
     return s.encode("utf-8")
 
 
-def render_current_w6(data, w6_zip, *, executable=None, trusted_v70_appendix_path=None):
+def render_current_w6(data, w6_zip, *, executable=None, trusted_v70_appendix_path=None,
+                      trusted_v70_drive_fetcher=None):
     """Approved W6 v16 brand + page layout; run in active ChatGPT sandbox only.
 
     Only canonical, source-backed, fully vetted section data can be rendered.
@@ -648,7 +651,8 @@ def render_current_w6(data, w6_zip, *, executable=None, trusted_v70_appendix_pat
                                                      Path(__file__).with_name("menu14_v70_appendix.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        release = module.read_snapshot(trusted_v70_appendix_path)
+        release = (module.read_drive_snapshot(trusted_v70_drive_fetcher)
+                   if trusted_v70_drive_fetcher is not None else module.read_snapshot(trusted_v70_appendix_path))
         appendix, _, _, appendix_files = release
         chapter = max(block["chapter"] for block in blocks) + 1
         generated_at = datetime.now(TAIPEI).isoformat(timespec="seconds")

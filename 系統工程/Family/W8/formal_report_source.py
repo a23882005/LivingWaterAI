@@ -172,7 +172,14 @@ def _latest_current_positions(tables, cutoff=None, *, position_classes=None, pos
                              "cost_per_unit_decimal", "cost_source_reference")}
         result.append(item)
     missing = [candidates[key] for key in sorted(candidates.keys() - latest.keys())]
-    return result, missing
+    confirmed_zero = bool(cutoff and latest and not missing and all(
+        _qty(row.get("quantity_decimal")) is not None
+        and Decimal(row["quantity_decimal"]) == 0
+        and (stamp := _position_time(row.get("as_of_utc"))) is not None and stamp <= cutoff
+        and isinstance(row.get("position_source_reference"), str)
+        and row["position_source_reference"].strip()
+        for _, row in latest.values()))
+    return result, missing, confirmed_zero
 
 
 def _actual_user_evidence(tables):
@@ -346,7 +353,7 @@ def build_report_source(snapshot, *, account, expected_client_id, file_id=None,
                 or any(row.get("client_id", expected_client_id) != expected_client_id
                        for row in position_history)):
             raise PermissionError("REPORT_POSITION_HISTORY_BINDING_MISMATCH")
-    positions, pending_positions = _latest_current_positions(
+    positions, pending_positions, confirmed_zero = _latest_current_positions(
         tables, cutoff, position_classes=position_classes, position_history=position_history)
     versions=[x for x in tables.get("final_target_version",[])
               if x.get("lifecycle_state")=="CONFIRMED"]
@@ -390,6 +397,8 @@ def build_report_source(snapshot, *, account, expected_client_id, file_id=None,
     if cutoff is not None:
         source["position_cutoff_utc"] = cutoff.isoformat()
         source["pending_position_records"] = pending_positions
+        if confirmed_zero:
+            source["confirmed_zero_positions"] = True
     if file_id:
         try:
             summary = latest_review_summary(snapshot, file_id=file_id)

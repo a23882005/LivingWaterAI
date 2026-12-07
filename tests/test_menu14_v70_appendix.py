@@ -6,11 +6,14 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 import zlib
+from zipfile import ZipFile
 
 
 W8 = Path(__file__).resolve().parents[1] / "系統工程/Family/W8"
 sys.path.insert(0, str(W8))
-from menu14_v70_appendix import SOURCE, TITLE, appendix_blocks, read_snapshot
+from menu14_v70_appendix import (
+    DRIVE_SOURCE_FILE_ID, DRIVE_SOURCE_SCHEMA, SOURCE, TITLE, appendix_blocks, read_drive_snapshot, read_snapshot,
+)
 
 
 GUIDE = ('<div id="v70-sixteen-reading-guide"><h3>完整說明</h3>'
@@ -51,6 +54,36 @@ def write_snapshot(root, *, version="合成 V70 A", count=16, guide=GUIDE, bad_c
 
 
 class V70AppendixTest(unittest.TestCase):
+    def test_drive_reads_fresh_version_and_names_the_missing_chart(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            fetched = []
+            def fetch(file_id):
+                fetched.append(file_id)
+                path = root / 'current.zip'
+                return {'file_id': file_id, 'path': path, 'sha256': sha256(path.read_bytes()).hexdigest()}
+
+            def replace_source(version, omitted=''):
+                source = root / 'snapshot'
+                receipt = write_snapshot(source, version=version)
+                receipt.update(schema=DRIVE_SOURCE_SCHEMA, observed_on='BY_CHART')
+                (source/'manifest.json').write_text(json.dumps(receipt))
+                with ZipFile(root/'current.zip', 'w') as archive:
+                    for file in source.rglob('*'):
+                        if file.is_file() and file.name != omitted:
+                            archive.write(file, file.relative_to(source).as_posix())
+
+            replace_source('合成 V70 A')
+            first = read_drive_snapshot(fetch)
+            self.assertEqual((first[0]['state'], first[0]['version']), ('COMPLETE', '合成 V70 A'))
+            self.assertIn('各自觀測日期', first[0]['observed_on'])
+            replace_source('合成 V70 B', 'chart-11.png')
+            second = read_drive_snapshot(fetch)
+            self.assertEqual((second[0]['state'], second[0]['chart_count']), ('INCOMPLETE', 15))
+            self.assertIn('第 11 張', ''.join(second[0]['missing']))
+            self.assertFalse(second[1] or second[3])
+            self.assertEqual(fetched, [DRIVE_SOURCE_FILE_ID, DRIVE_SOURCE_FILE_ID])
+
     def test_original_order_date_and_full_guide(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

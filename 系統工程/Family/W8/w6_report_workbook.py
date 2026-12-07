@@ -105,6 +105,10 @@ def _rows(data, market, source):
             ["規劃參考合計", planning["total_twd"], "TWD", "已估證券與可換算申報現金"],
             ["主要待核項目", "、".join(data["missing_inputs"]), "", "本輪分析回件"],
         ])
+        if planning.get("cash_only"):
+            rows[SHEETS[3]].extend(
+                [f"規劃參考｜{symbol}", amount, "TWD", "已確認全現金及核准目標"]
+                for symbol, _, amount in planning["budget_rows"])
     if details.get("holding_marks"):
         rows[SHEETS[17]][0].extend(["股數日期", "收盤日期", "收盤價", "報價幣別"])
     quotes = {(r["account_key"], r["instrument_key"]): r for r in market.get("position_values_twd", [])}

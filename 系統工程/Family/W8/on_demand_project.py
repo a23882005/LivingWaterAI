@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parent
 FAMILY_NAMES={"MOU":"mou","JO":"Joseph","AR":"Arthur","LI":"Lilian"}
 RESOURCE_KEYS={"MOU":"family.mou","JO":"family.joseph",
                "AR":"family.arthur","LI":"family.lilian"}
-FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.3.0"
+FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.3.1"
 
 
 def _load(path, name):
@@ -118,7 +118,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                        family12_valuation_provider=None, family12_draft_dir=None,
                        family12_framework_source_producer=None,
                        review_writeback_backend=None, review_writeback_lock_dir=None,
-                       writeback_document_id=None, trusted_v70_appendix_path=None):
+                       writeback_document_id=None, trusted_v70_appendix_path=None,
+                       trusted_v70_drive_fetcher=None):
     """Return the existing W7 menu without using a permanent Python host.
 
     For menu 12 confirmation, the trusted executor supplies a freshly read
@@ -258,7 +259,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                     trusted_w6_current_input_producer, approved_w6_renderer,
                     approved_w6_archive=approved_w6_archive,
                     workbook_required=login_account == "AR",
-                    trusted_v70_appendix_path=trusted_v70_appendix_path)
+                    trusted_v70_appendix_path=trusted_v70_appendix_path,
+                    trusted_v70_drive_fetcher=trusted_v70_drive_fetcher)
 
             def stage_latest_report(payload):
                 if bound_report_analysis:
@@ -290,7 +292,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                     active_renderer = report_module.OnDemandW6Renderer(
                         same_snapshot_report_inputs, report_w6_renderer,
                         approved_w6_archive=report_w6_archive, workbook_required=True,
-                        trusted_v70_appendix_path=trusted_v70_appendix_path)
+                        trusted_v70_appendix_path=trusted_v70_appendix_path,
+                        trusted_v70_drive_fetcher=trusted_v70_drive_fetcher)
                 else:
                     source = entry.current_report_source(
                         approved_document_target=approved_document_target)

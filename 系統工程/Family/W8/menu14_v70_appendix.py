@@ -8,7 +8,10 @@ import struct
 import zlib
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
+from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile, ZipFile
 
 
 SOURCE = "https://www.happihelp.com/v70-engineering/index.html"
@@ -17,6 +20,10 @@ TAIPEI = timezone(timedelta(hours=8))
 PNG = b"\x89PNG\r\n\x1a\n"
 GALLERY = "v70-family-spy-approved"
 GUIDE = "v70-sixteen-reading-guide"
+DRIVE_SOURCE_FILE_ID = "1_4n-OsAbAtjSLq74ZT-yYVonp-iU82Hz"
+DRIVE_SOURCE_SCHEMA = "Family.Menu14.V70DriveSource.v1"
+DRIVE_LIMIT = 20 * 1024 * 1024
+CHART_PATH = r"[a-zA-Z0-9_-]+/chart-(?:0[1-9]|1[0-6])(?:-quarter)?\.png"
 
 
 def digest(value):
@@ -150,12 +157,16 @@ def read_snapshot(path):
         published = datetime.fromisoformat(release["published_at"].replace("Z", "+00:00"))
         if published.utcoffset() is None:
             raise ValueError("發布日期缺少時區")
-        observed = date.fromisoformat(release["observed_on"])
-        if observed > published.astimezone(TAIPEI).date():
-            raise ValueError("觀測日期晚於發布日期")
+        if release.get("schema") == DRIVE_SOURCE_SCHEMA and release["observed_on"] == "BY_CHART":
+            observed = "依各張原圖標示，月線與季線保留各自觀測日期"
+        else:
+            date_observed = date.fromisoformat(release["observed_on"])
+            if date_observed > published.astimezone(TAIPEI).date():
+                raise ValueError("觀測日期晚於發布日期")
+            observed = date_observed.isoformat()
         summary.update(version=release["version"], release_reference=release["release_reference"],
                        published_at_taipei=published.astimezone(TAIPEI).isoformat(),
-                       observed_on=observed.isoformat(), source_index_sha256=digest(page))
+                       observed_on=observed, source_index_sha256=digest(page))
         decoded = page.decode("utf-8")
         gallery = _Gallery()
         gallery.feed(decoded)
@@ -214,6 +225,55 @@ def read_snapshot(path):
                    guide_sha256=digest(guide), charts=[{"path": c["path"], "sha256": c["sha256"]} for c in charts])
     files.update({"manifest.json": release_raw, "reading-guide.html": guide})
     return summary, charts, gallery.guide_parts, files
+
+
+def read_drive_snapshot(fetch_drive):
+    """Read the designated Drive original once for this report via the trusted connector."""
+    unavailable, _, _, _ = read_snapshot(None)
+    unavailable["drive_source_file_id"] = DRIVE_SOURCE_FILE_ID
+    try:
+        transport = fetch_drive(DRIVE_SOURCE_FILE_ID)
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError):
+        unavailable["missing"] = ["本輪未取得 Google Drive 正式 V70 附錄原件。"]
+        return unavailable, [], [], {}
+    try:
+        if transport["file_id"] != DRIVE_SOURCE_FILE_ID:
+            raise ValueError("Drive 回件的原件 ID 不符")
+        raw = _read(Path(transport["path"]), DRIVE_LIMIT)
+        checksum = digest(raw)
+        if transport["sha256"] != checksum:
+            raise ValueError("Drive 原件指紋不符")
+        with ZipFile(BytesIO(raw)) as archive, TemporaryDirectory(prefix="menu14-v70-drive-") as directory:
+            root = Path(directory)
+            members = archive.infolist()
+            names = [part.filename for part in members]
+            if (len(names) != len(set(names)) or len(names) > 18
+                    or sum(part.file_size for part in members) > DRIVE_LIMIT):
+                raise ValueError("Drive V70 原件內檔案數或容量不符")
+            limits = {"manifest.json": 65536, "index.html": 8_000_000}
+            for part in members:
+                name = part.filename
+                max_size = limits.get(name, 5_000_000 if re.fullmatch(CHART_PATH, name) else 0)
+                if not 0 < part.file_size <= max_size:
+                    raise ValueError("Drive V70 附錄含不符的檔案")
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(archive.read(part))
+            if "manifest.json" not in names:
+                raise ValueError("Drive V70 原件缺發布憑證")
+            if "index.html" not in names:
+                raise ValueError("Drive V70 原件缺圖組索引與最後說明")
+            if json.loads(_read(root / "manifest.json", 65536)).get("schema") != DRIVE_SOURCE_SCHEMA:
+                raise ValueError("Drive V70 發布憑證格式不符")
+            summary, charts, guide, files = read_snapshot(root)
+        summary.update(drive_source_file_id=DRIVE_SOURCE_FILE_ID, drive_source_sha256=checksum)
+        return summary, charts, guide, files
+    except (BadZipFile, OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as error:
+        known = {"Drive 回件的原件 ID 不符", "Drive 原件指紋不符", "Drive V70 原件內檔案數或容量不符",
+                 "Drive V70 附錄含不符的檔案", "Drive V70 原件缺發布憑證", "Drive V70 原件缺圖組索引與最後說明",
+                 "Drive V70 發布憑證格式不符"}
+        unavailable["missing"] = [str(error) if str(error) in known else "Drive V70 附錄原件無法讀取。"]
+        return unavailable, [], [], {}
 
 
 def mark_unreadable(release, invalid):

@@ -261,7 +261,8 @@ def resolve_report_cash(cash_reports, confirmed_scopes):
     return [row for row in cash_reports if (row['account_key'], row['currency']) not in excluded], evidence
 
 
-def planning_details(*, cash_reports, account_keys, rates, evaluated, positions, valuations, subtotal, weights):
+def planning_details(*, cash_reports, account_keys, rates, evaluated, positions, valuations,
+                     subtotal, weights, confirmed_cash_only=False):
     """Calculate report-only allocation references, keeping both the cash and FX evidence."""
     if not isinstance(cash_reports, list):
         cash_reports = []
@@ -290,7 +291,8 @@ def planning_details(*, cash_reports, account_keys, rates, evaluated, positions,
     cash_total = exact_cash.quantize(CENT, rounding=ROUND_HALF_UP)
     priced_total = subtotal.quantize(CENT, rounding=ROUND_HALF_UP)
     total = (subtotal + exact_cash).quantize(CENT, rounding=ROUND_HALF_UP)
-    show_plan = priced_total > 0 and total > 0
+    cash_only = confirmed_cash_only and bool(valid) and len(valid) == len(cash_reports)
+    show_plan = total > 0 and (priced_total > 0 or cash_only)
     # Make the displayed amounts in the cash and target tables reconcile to their totals.
     if valid and show_plan:
         cash_total = total - priced_total
@@ -298,7 +300,8 @@ def planning_details(*, cash_reports, account_keys, rates, evaluated, positions,
     budgets = _balanced_cents([total * weight for weight in weights.values()], total) if show_plan else []
     valued_keys = {(row['account_key'], row['instrument_key']) for row in valuations}
     unpriced = sorted({position.get('ticker') or position['instrument_key'] for position in positions
-                       if (position['account_key'], position['instrument_key']) not in valued_keys})
+                       if (position['account_key'], position['instrument_key']) not in valued_keys
+                       and (not cash_only or _number(position['quantity']) > 0)})
     return {
         'priced_total_twd': format(priced_total, 'f'), 'cash_twd': format(cash_total, 'f'),
         'total_twd': format(total, 'f') if show_plan else None,
@@ -308,6 +311,7 @@ def planning_details(*, cash_reports, account_keys, rates, evaluated, positions,
         'budget_rows': [[symbol, format(weight, 'f'), format(amount, 'f')]
                         for (symbol, weight), amount in zip(weights.items(), budgets)] if show_plan else [],
         'unpriced_symbols': unpriced, 'priced_position_count': len(valuations),
+        **({'cash_only': True} if cash_only and show_plan else {}),
         'cash_unavailable': not valid or len(valid) != len(cash_reports),
         'cash_issues': sorted(set(issues)),
     }, observed
@@ -349,11 +353,12 @@ def member_reporting_details(source, observations, *, evaluated):
     receipt = observations.get('verified_menu04_execution')
     round_reference = observations.get('round_reference')
     if receipt and receipt.get('verified') is True:
-        if (not round_reference or receipt.get('round_reference') != round_reference
-                or receipt.get('client_id') != source['client_id']
-                or receipt.get('source_db_sha256') != source['source_db_sha256']
-                or _moment(receipt.get('as_of')) > evaluated):
+        if (receipt.get('client_id') != source['client_id']
+                or receipt.get('source_db_sha256') != source['source_db_sha256']):
             raise PermissionError('MENU14_EXECUTION_RECEIPT_BINDING_MISMATCH')
+        if (not round_reference or receipt.get('round_reference') != round_reference
+                or _moment(receipt.get('as_of')) > evaluated):
+            return reported, presentation, execution
         reference = _text(receipt.get('source_reference'), 500)
         symbols = set()
         for row in receipt.get('rows', []):

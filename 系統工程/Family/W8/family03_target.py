@@ -161,20 +161,68 @@ def resolve_target_rows(db, client, record, folder, calc, planner, market, stamp
     return {**record, "allocations":resolved}
 
 
-def bond_tickers(pool_path):
-    from openpyxl import load_workbook
-
-    book = load_workbook(pool_path, read_only=True, data_only=True)
-    try:
-        rows = iter(book["債券參照"].values)
-        if not any(row and row[0] == "代碼" for row in rows):
-            raise ValueError("請核對候選表的債券參照")
-        return {r[0] for r in rows if len(r) >= 3 and r[0] and r[2]}
-    finally:
-        book.close()
+MARKET_ALIASES = {
+    "londonstockexchange": "lse", "xlon": "lse",
+    "sixswissexchange": "six", "xswx": "six",
+    "taiwanstockexchange": "twse", "xtai": "twse",
+    "taipeiexchange": "tpex", "roco": "tpex",
+    "xnys": "nyse", "arcx": "nysearca", "xnas": "nasdaq",
+    "xbzx": "cboebzx", "bats": "cboebzx",
+}
 
 
-def account_preview(snapshot, final, stock_weights, catalog, pool_path, revision, document_source=None):
+def market_key(value):
+    key = re.sub(r"\s+", "", (value or "").casefold())
+    if key in ("unknown", "待查"):
+        return ""
+    return MARKET_ALIASES.get(key, key)
+
+
+def is_bond_label(row):
+    return any(label in (row.get("資產類型") or "") for label in ("債券", "公債", "公司債"))
+
+
+def benchmark_kind(instrument, metadata):
+    """Classify the exact ticker using compatible listing details from the approved B table."""
+    ticker = instrument.get("ticker")
+    if not ticker or ticker not in metadata:
+        return None
+    row = metadata[ticker]
+    listings = row["主要掛牌/市場"] or ""
+    market = market_key(instrument.get("exchange_code"))
+    if market == market_key(listings):
+        # The existing target writer may have stored the B table's full listing field.
+        market = ""
+    currency = (instrument.get("quote_currency") or "").strip().upper()
+    if currency == "UNKNOWN":
+        currency = ""
+    for listing in listings.split("/"):
+        venue, _, details = listing.replace("（", "(").partition("(")
+        venue = market_key(venue)
+        if not venue or venue == "多市場" or (market and venue != market):
+            continue
+        if details:
+            # Multiple lines of one fund can have different tickers and quote currencies.
+            quotes = re.findall(r"([A-Z]{3})\s*:\s*([A-Z0-9.\-]+)", details)
+            currencies = {quote for quote, symbol in quotes if symbol == ticker}
+        else:
+            currencies = {row["基礎幣別"]}
+        if currencies and (not currency or currency in currencies):
+            break
+    else:
+        return None
+
+    label = row["資產類型"] or ""
+    if is_bond_label(row):
+        return "BOND"
+    if "股票ETF" in label or label in {"美國大型股ETF", "國防主題UCITS ETF"}:
+        return "STOCK"
+    if label == "個股" and instrument["instrument_type"] == "UNKNOWN":
+        return "STOCK"
+    return None
+
+
+def account_preview(snapshot, final, stock_weights, revision, document_source=None, *, benchmark_metadata):
     """Use the member’s established account target for both preview and confirmation."""
     if not final:
         raise ValueError("請先指定本人的股票方案")
@@ -193,8 +241,7 @@ def account_preview(snapshot, final, stock_weights, catalog, pool_path, revision
         raise ValueError("最新全帳戶配置仍待確認或補齊")
     version = latest["version_no"]
     instruments = {r["instrument_key"]: r for r in tables["portfolio_instrument"]}
-    equities = set().union(*(group.keys() for group in catalog.values()))
-    bonds = bond_tickers(pool_path)
+    metadata = None
     equity_units, retained, existing = 0, {}, {}
     roles = {}
     for line in tables["final_target_allocation"]:
@@ -213,9 +260,16 @@ def account_preview(snapshot, final, stock_weights, catalog, pool_path, revision
         if symbol in existing:
             raise ValueError("原配置有相同代碼的不同商品，請核對掛牌")
         existing[symbol] = key
-        if item["instrument_type"] in ("BOND", "CASH") or symbol in bonds:
+        kind = item["instrument_type"]
+        if kind in ("ETF", "UNKNOWN", "STOCK"):
+            if metadata is None:
+                metadata = benchmark_metadata()
+            # Some legacy holdings imports labelled listed bond ETFs STOCK.
+            if kind != "STOCK" or is_bond_label(metadata.get(item.get("ticker"), {})):
+                kind = benchmark_kind(item, metadata)
+        if kind in ("BOND", "CASH"):
             retained[symbol] = line["weight_units"]
-        elif symbol in equities or item["instrument_type"] == "STOCK":
+        elif kind == "STOCK":
             equity_units += line["weight_units"]
         else:
             raise ValueError("請核對原配置的資產類別：" + symbol)

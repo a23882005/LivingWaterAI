@@ -185,7 +185,9 @@ def _valuations(source, tables, quotes, instruments, rates, evaluated):
                                price_currency=currency, price_observed_at=observed,
                                quantity_as_of=position['as_of_utc'],
                                valuation_basis=quote.get('valuation_basis')))
-        cost = records[account, key, position['as_of_utc']]
+        cost = position.get('cost')
+        if cost is None:
+            cost = records[account, key, position['as_of_utc']]
         cost_currency = cost.get('cost_currency')
         share_count = _number(position['quantity'])
         basis = cost.get('cost_basis_total_decimal')
@@ -441,11 +443,15 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
             or source.get('snapshot_payload_sha256') != snapshot['payload_digest']
             or source.get('digest') != _digest({k: v for k, v in source.items() if k != 'digest'})):
         raise PermissionError('MENU14_FORMAL_SOURCE_BINDING_MISMATCH')
+    cutoff = source.get('position_cutoff_utc')
+    if cutoff is not None and _moment(cutoff) != evaluated:
+        raise ValueError('MENU14_POSITION_CUTOFF_MISMATCH')
     target = _confirmed_target(source, target_key, evaluated)
     target_reference = target['confirmation_source_reference']
     tables = snapshot['tables']
     positions = source['actual_position_records']
-    relevant_keys = {row['instrument_key'] for row in target['allocations'] + positions}
+    pending_positions = source.get('pending_position_records', [])
+    relevant_keys = {row['instrument_key'] for row in target['allocations'] + positions + pending_positions}
     known_instruments = {
         row['instrument_key']: (row.get('ticker'), row.get('exchange_code'), row.get('quote_currency'))
         for row in tables.get('portfolio_instrument', []) if row['instrument_key'] in relevant_keys
@@ -499,6 +505,13 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     values = {(row['account_key'], row['instrument_key']): row['market_value_twd'] for row in valuations}
     holdings_rows = [[row.get('ticker') or row['instrument_key'], str(row['quantity']),
                       values.get((row['account_key'], row['instrument_key']), '')] for row in positions]
+    holdings_rows.extend([row.get('ticker') or row['instrument_key'], '本輪持倉待核', '']
+                         for row in pending_positions)
+    pending_symbols = {w6._display_key(row) or row['instrument_key'] for row in pending_positions}
+    if pending_positions:
+        planning['unpriced_symbols'] = sorted(set(planning['unpriced_symbols']) | pending_symbols)
+        missing.extend(f"本輪有效持倉待核（{row.get('ticker') or row['instrument_key']}／{row['account_key']}）"
+                       for row in pending_positions)
     education = report_inputs.valuation_classroom()
     report_details = {'market': sp500_task, 'market_issue': market_issue, 'planning': planning,
                       'holdings_rows': holdings_rows, 'valuation_methods': methods, 'education': education}
@@ -521,11 +534,11 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     for side, title in (('current', '目前'), ('target', '目標')):
         if radar is None or radar['scope'][side]['status'] == 'UNAVAILABLE':
             missing.append(f'可計算{title}攻防的 W6 分類或估值')
-    if radar and reported_unpriced and radar['scope']['current']['status'] != 'UNAVAILABLE':
+    if radar and (reported_unpriced or pending_symbols) and radar['scope']['current']['status'] != 'UNAVAILABLE':
         radar['scope']['current']['status'] = 'REFERENCE'
         radar['scope']['current']['unpriced_symbols'] = sorted(
             set(radar['scope']['current']['unpriced_symbols'])
-            | {row['label'] for row in reported_unpriced})
+            | pending_symbols | {row['label'] for row in reported_unpriced})
     macro, macro_missing = _macro_sections(observations, evaluated)
     comparison = [_card('已估紀錄持倉集中度',
                         f'{code} 占已估持股小計 {_percent(amount / subtotal)}。'

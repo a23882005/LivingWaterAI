@@ -8,7 +8,9 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
+import importlib.util
 import json
+from pathlib import Path
 
 
 def _digest(value):
@@ -69,33 +71,108 @@ def _qty(value):
     return format(d,"f")
 
 
-def _latest_current_positions(tables):
-    instruments={x["instrument_key"]:x for x in tables.get("portfolio_instrument",[])}
-    accounts={x["account_key"]:x for x in tables.get("portfolio_account",[])}
-    best={}
-    for row in tables.get("portfolio_position",[]):
-        key=row["account_key"],row["instrument_key"]
-        if key not in best or row["as_of_utc"]>best[key]["as_of_utc"]:
-            best[key]=row
-    result=[]
-    for (account,instrument),row in sorted(best.items()):
-        if account not in accounts or instrument not in instruments:
+def _position_time(value):
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return stamp.astimezone(timezone.utc) if stamp.utcoffset() is not None else None
+
+
+_EQUITY_W6_CLASSES = {f"S{i:02}" for i in range(1, 12)}
+
+
+def _is_equity_position(instrument, classes):
+    kind = instrument.get("instrument_type")
+    ticker = instrument.get("ticker")
+    if kind in {"BOND", "CASH", "債券", "債券ETF", "現金"} or ticker == "SGOV":
+        return False
+    if kind in {"STOCK", "EQUITY", "股票", "股票ETF"}:
+        return True
+    # A generic ETF or legacy unclassified row uses the approved W6 asset class.
+    symbol = ticker or instrument["instrument_key"]
+    classification = classes.get(symbol, {})
+    return (isinstance(classification, dict)
+            and classification.get("market") in (None, instrument.get("exchange_code"))
+            and classification.get("class_id") in _EQUITY_W6_CLASSES)
+
+
+def _report_position_rows(tables, history, equities):
+    positions = tables.get("portfolio_position", [])
+    if history is None:
+        yield from ((row, 0) for row in positions)
+        return
+    # Use the original history only for the scoped securities. Preserve the
+    # normal projection for every other asset, including the existing bond roles.
+    yield from ((row, 0) for row in positions if row["instrument_key"] not in equities)
+    yield from ((row, 0) for row in history if row["instrument_key"] in equities)
+
+    # Reuse the sealed-owner event contract used by the existing read projection.
+    spec = importlib.util.spec_from_file_location("menu14_post_trade_contract",
+                                                 Path(__file__).with_name("post_trade_state.py"))
+    post_trade = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(post_trade)
+    sealed = {row["run_id"] for row in tables.get("portfolio_snapshot_run", [])
+              if row.get("run_state") == "SEALED"}
+    for row in tables.get("portfolio_snapshot_item", []):
+        if (row.get("domain_code") != post_trade.DOMAIN or row.get("field_key") != "quantity_decimal"
+                or row.get("value_state") != "KNOWN" or row.get("run_id") not in sealed):
+            continue
+        account, key = row["entity_key"].split("|", 1)
+        if key in equities:
+            yield {
+                "account_key": account, "instrument_key": key,
+                "as_of_utc": row["source_observed_at_utc"], "recorded_at_utc": row.get("recorded_at_utc"),
+                "quantity_decimal": row["value_text"], "position_source_reference": row.get("source_reference"),
+            }, 1
+
+
+def _latest_current_positions(tables, cutoff=None, *, position_classes=None, position_history=None):
+    instruments = {row["instrument_key"]: row for row in tables.get("portfolio_instrument", [])}
+    accounts = {row["account_key"] for row in tables.get("portfolio_account", [])}
+    classes = position_classes or {}
+    equities = ({key for key, instrument in instruments.items() if _is_equity_position(instrument, classes)}
+                if cutoff is not None else set())
+    latest, candidates = {}, {}
+    for row, priority in _report_position_rows(tables, position_history, equities):
+        account, key = identity = row["account_key"], row["instrument_key"]
+        if account not in accounts or key not in instruments:
             raise ValueError("W6_POSITION_IDENTITY_INCONSISTENT")
-        amount=_qty(row.get("quantity_decimal"))
+        if key in equities:
+            candidates[identity] = {"account_key": account, "instrument_key": key,
+                                    "ticker": instruments[key].get("ticker")}
+            stamp = _position_time(row.get("as_of_utc"))
+            reference = row.get("position_source_reference")
+            if (stamp is None or stamp > cutoff or _qty(row.get("quantity_decimal")) is None
+                    or not isinstance(reference, str) or not reference.strip()):
+                continue
+            recorded = _position_time(row.get("recorded_at_utc")) or stamp
+            rank = stamp, priority, recorded, row["as_of_utc"]
+        else:
+            rank = (row["as_of_utc"],)
+        if identity not in latest or rank > latest[identity][0]:
+            latest[identity] = rank, row
+    result = []
+    for (account, key), (_, row) in sorted(latest.items()):
+        amount = _qty(row.get("quantity_decimal"))
         if amount is None:
             raise ValueError("W6_POSITION_QUANTITY_INVALID")
-        result.append({
-            "account_key":account,
-            "instrument_key":instrument,
-            "ticker":instruments[instrument].get("ticker"),
-            "label":instruments[instrument].get("instrument_label"),
-            "quantity":amount,
-            "as_of_utc":row["as_of_utc"],
-            "source_reference":row.get("position_source_reference"),
-            "cost_basis_state":row.get("cost_state","UNKNOWN"),
-            "market_value_state":"UNKNOWN",
-            "market_value_twd":None})
-    return result
+        if key in equities and position_history is not None and Decimal(amount) == 0:
+            continue
+        item = {
+            "account_key": account, "instrument_key": key,
+            "ticker": instruments[key].get("ticker"), "label": instruments[key].get("instrument_label"),
+            "quantity": amount, "as_of_utc": row["as_of_utc"],
+            "source_reference": row.get("position_source_reference"),
+            "cost_basis_state": row.get("cost_state", "UNKNOWN"),
+            "market_value_state": "UNKNOWN", "market_value_twd": None}
+        if cutoff is not None:
+            item["cost"] = {field: row.get(field) for field in
+                            ("cost_state", "cost_currency", "cost_basis_total_decimal",
+                             "cost_per_unit_decimal", "cost_source_reference")}
+        result.append(item)
+    missing = [candidates[key] for key in sorted(candidates.keys() - latest.keys())]
+    return result, missing
 
 
 def _actual_user_evidence(tables):
@@ -238,7 +315,7 @@ def _document_details(target):
 
 
 def build_report_source(snapshot, *, account, expected_client_id, file_id=None,
-                        approved_document_target=None):
+                        approved_document_target=None, position_cutoff=None, position_classes=None):
     if not isinstance(snapshot,dict) or snapshot.get("schema_version")!="Family.W5.W1Snapshot.v1":
         raise ValueError("VERIFIED_W5_SNAPSHOT_REQUIRED")
     if snapshot.get("client_id")!=expected_client_id or not isinstance(expected_client_id,str):
@@ -259,7 +336,18 @@ def build_report_source(snapshot, *, account, expected_client_id, file_id=None,
             for x in rows if isinstance(x,dict)):
             raise PermissionError("REPORT_CROSS_CLIENT_RECORD")
     actual,hypothetical=_actual_user_evidence(tables)
-    positions=_latest_current_positions(tables)
+    cutoff = _position_time(position_cutoff)
+    if position_cutoff is not None and cutoff is None:
+        raise ValueError("W6_POSITION_CUTOFF_INVALID")
+    position_history = snapshot.get("position_history") if cutoff is not None else None
+    if position_history is not None:
+        history_tables = {**tables, "portfolio_position": position_history}
+        if (_digest(history_tables) != snapshot.get("historical_payload_digest")
+                or any(row.get("client_id", expected_client_id) != expected_client_id
+                       for row in position_history)):
+            raise PermissionError("REPORT_POSITION_HISTORY_BINDING_MISMATCH")
+    positions, pending_positions = _latest_current_positions(
+        tables, cutoff, position_classes=position_classes, position_history=position_history)
     versions=[x for x in tables.get("final_target_version",[])
               if x.get("lifecycle_state")=="CONFIRMED"]
     versions.sort(key=lambda x:(str(x.get("target_key","")),int(x.get("version_no",0))))
@@ -299,6 +387,9 @@ def build_report_source(snapshot, *, account, expected_client_id, file_id=None,
                 "deployable_cash_certified":False,
                 "w6_v16_renderer_data_complete":False},
             "trade_authorization":"NONE"}
+    if cutoff is not None:
+        source["position_cutoff_utc"] = cutoff.isoformat()
+        source["pending_position_records"] = pending_positions
     if file_id:
         try:
             summary = latest_review_summary(snapshot, file_id=file_id)

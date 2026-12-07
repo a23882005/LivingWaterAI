@@ -309,6 +309,14 @@ def build_w6_current_data(source, market, engine):
             amounts[code] = amounts.get(code, Decimal(0)) + lookup[key]
         elif _number(row["quantity"], "W6_INVALID_QUANTITY") > 0:
             unpriced.add(code)
+    pending_positions = source.get("pending_position_records", [])
+    for row in pending_positions:
+        code = _display_key(row) or row["instrument_key"]
+        if account_scope is not None and row["account_key"] not in account_scope:
+            excluded.append(f"{code}（目標池之外）")
+        else:
+            unpriced.add(code)
+            excluded.append(f"{code}（本輪持倉待核）")
     unpriced.update(row["label"] for row in engine.get("menu14_report_details", {}).get("reported_unpriced", []))
 
     cash_seen = {(row["account_key"], row["currency"]) for row in cash
@@ -373,7 +381,7 @@ def build_w6_current_data(source, market, engine):
         out.update(analysis_contract=analysis_contract,
                    comparison_basis=engine["comparison_basis"],
                    missing_inputs=missing, market_as_of_kind=market.get("market_as_of_kind", "VERIFIED_QUOTE"),
-                   positions_unvalued_count=len(keys-set(lookup)),
+                   positions_unvalued_count=len(keys-set(lookup))+len(pending_positions),
                    report_content_state="CURRENT_ANALYSIS_PARTIAL",
                    formal_output_eligible=False)
     if member_partial and "menu14_report_details" in engine:

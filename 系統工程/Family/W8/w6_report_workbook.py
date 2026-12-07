@@ -123,6 +123,10 @@ def _rows(data, market, source):
                         price_at.strftime("%Y/%m/%d %H:%M:%S（台灣）") if price_at else "",
                         quote["price"] if quote else "", quote["price_currency"] if quote else ""])
         rows[SHEETS[17]].append(row)
+    for row in source.get("pending_position_records", []):
+        values = [row["account_key"], row.get("ticker") or row["instrument_key"],
+                  "本輪持倉待核", "", "", "本輪截止前無有效持股紀錄"]
+        rows[SHEETS[17]].append(values + [""] * (len(rows[SHEETS[17]][0]) - len(values)))
     for key, sheet in SECTIONS.items():
         rows[sheet] = [["項目", "內容", "來源", "其他欄位（JSON）"]] + [
             [x["heading"], x["body"], x["source_reference"],

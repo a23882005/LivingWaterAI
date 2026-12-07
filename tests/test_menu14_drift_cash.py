@@ -52,19 +52,21 @@ def snapshot(positions, goals, balances=(), digits=None):
                 source_sha256='1'*64, payload_digest=_digest(tables))
 
 
-def inputs(snap, *, pool=None, unpriced=(), aliases=None, rates=None):
-    formal = build_report_source(snap, account='MOU', expected_client_id=CLIENT)
+def inputs(snap, *, pool=None, unpriced=(), aliases=None, rates=None, account='MOU',
+           position_classes=None, evaluation_at=CUTOFF, quote_at=PREVIOUS):
+    formal = build_report_source(snap, account=account, expected_client_id=CLIENT,
+                                 position_cutoff=evaluation_at, position_classes=position_classes)
     quotes = [dict(ticker=item, market='TEST', currency='TWD', price='1',
-                   observed_at=PREVIOUS, source_reference='Synthetic market quote', verified=True)
+                   observed_at=quote_at, source_reference='Synthetic market quote', verified=True)
               for item in sorted({r['ticker'] for r in snap['tables']['portfolio_instrument']
                                   if r['ticker'] and r['ticker'] not in unpriced})]
     if rates is None:
         rates = {code: dict(rate=rate, as_of=PREVIOUS, source_reference='Synthetic exchange quote', verified=True)
                  for code, rate in dict(JPY='0.21', USD='30').items()}
-    observations = dict(client_id=CLIENT, source_db_sha256=snap['source_sha256'], evaluation_at=CUTOFF,
+    observations = dict(client_id=CLIENT, source_db_sha256=snap['source_sha256'], evaluation_at=evaluation_at,
                         quotes=quotes, fx_to_twd=rates, confirmed_report_pool=pool,
                         confirmed_report_cash_scopes=aliases)
-    output = build_current_report_inputs(snap, observations, expected_client_id=CLIENT, account='MOU',
+    output = build_current_report_inputs(snap, observations, expected_client_id=CLIENT, account=account,
                                          source=formal)
     composition = build_w6_current_data(formal, output['market'], output['engine'])
     return formal, output, composition

@@ -149,37 +149,42 @@ class OnDemandAnalysisProvider:
                                          context_provider=lambda: deepcopy(context))
         return deepcopy(request), runner, metadata
 
+    def prepare_report_observations(self, snapshot, options, *, expected_client_id,
+                                    approved_w6_archive=None):
+        self._check_snapshot(snapshot)
+        if snapshot["client_id"] != expected_client_id:
+            raise PermissionError("MENU14_CLIENT_BINDING_REQUIRED")
+        if options is not None and (
+                not isinstance(options, dict) or set(options) - {"date", "language"}):
+            raise ValueError("INVALID_W6_REPORT_OPTIONS")
+        observations = self.report_observations(deepcopy(snapshot), deepcopy(options or {}))
+        resources = None
+        if approved_w6_archive is not None:
+            path = Path(__file__).with_name("menu14_w6_resources.py")
+            spec = importlib.util.spec_from_file_location("family_menu14_w6_resources", path)
+            resources_module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(resources_module)
+            resources = resources_module.load_w6_resources(approved_w6_archive)
+        return observations, resources
+
     def report_inputs(self, snapshot, options=None, *, expected_client_id=None,
-                      account=None, formal_source=None, approved_w6_archive=None):
+                      account=None, formal_source=None, approved_w6_archive=None,
+                      prepared_observations=None):
         """Use approved same-run W5 evidence or bound present-data analysis."""
         if self.report_observations is not None:
-            self._check_snapshot(snapshot)
-            if snapshot["client_id"] != expected_client_id:
-                raise PermissionError("MENU14_CLIENT_BINDING_REQUIRED")
-            if options is not None and (
-                    not isinstance(options, dict) or set(options) - {"date", "language"}):
-                raise ValueError("INVALID_W6_REPORT_OPTIONS")
             path = Path(__file__).with_name("menu14_current_analysis.py")
             spec = importlib.util.spec_from_file_location("family_menu14_current_analysis", path)
             if spec is None or spec.loader is None:
                 raise RuntimeError("MENU14_ANALYSIS_MODULE_MISSING")
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            observations = self.report_observations(deepcopy(snapshot), deepcopy(options or {}))
-            resources = None
-            if approved_w6_archive is not None:
-                spec = importlib.util.spec_from_file_location(
-                    "family_menu14_w6_resources", path.with_name("menu14_w6_resources.py"))
-                resources_module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(resources_module)
-                resources = resources_module.load_w6_resources(approved_w6_archive)
-            if resources is not None:
-                return module.build_current_report_inputs(
-                    snapshot, observations, expected_client_id=expected_client_id,
-                    account=account, source=formal_source, w6_resources=resources)
+            observations, resources = (prepared_observations if prepared_observations is not None
+                                       else self.prepare_report_observations(
+                                           snapshot, options, expected_client_id=expected_client_id,
+                                           approved_w6_archive=approved_w6_archive))
             return module.build_current_report_inputs(
                 snapshot, observations, expected_client_id=expected_client_id,
-                account=account, source=formal_source)
+                account=account, source=formal_source, w6_resources=resources)
         request, runner, metadata = self._prepare(
             snapshot, {"question": "產生最新配置報告"}, report_options=options)
         market = metadata.get("report_market")

@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parent
 FAMILY_NAMES={"MOU":"mou","JO":"Joseph","AR":"Arthur","LI":"Lilian"}
 RESOURCE_KEYS={"MOU":"family.mou","JO":"family.joseph",
                "AR":"family.arthur","LI":"family.lilian"}
-FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.2.2"
+FAMILY_MENU14_RELEASE_VERSION = "R5.5.4-Family14-v1.2.3"
 
 
 def _load(path, name):
@@ -262,16 +262,29 @@ def build_project_menu(*, family_login, project_name, login_account,
             def stage_latest_report(payload):
                 if bound_report_analysis:
                     snapshot = entry.current_snapshot(reviews_optional=True)
+                    position_options = {}
+                    prepared = None
+                    if report_analysis.report_observations is not None:
+                        prepared = report_analysis.prepare_report_observations(
+                            snapshot, payload, expected_client_id=client_id,
+                            approved_w6_archive=report_w6_archive)
+                        observations, resources = prepared
+                        if not isinstance(observations, dict) or not observations.get("evaluation_at"):
+                            raise ValueError("MENU14_TIME_REQUIRED")
+                        position_options = {
+                            "position_cutoff": observations["evaluation_at"],
+                            "position_classes": (resources or observations).get("classifications"),
+                        }
                     source = report_source_module.build_report_source(
                         snapshot, account=login_account, expected_client_id=client_id,
                         file_id=official_drive_file_id,
-                        approved_document_target=approved_document_target)
+                        approved_document_target=approved_document_target, **position_options)
 
                     def same_snapshot_report_inputs(formal_source, options):
                         return report_analysis.report_inputs(
                             snapshot, options, expected_client_id=client_id,
                             account=login_account, formal_source=formal_source,
-                            approved_w6_archive=report_w6_archive)
+                            approved_w6_archive=report_w6_archive, prepared_observations=prepared)
 
                     active_renderer = report_module.OnDemandW6Renderer(
                         same_snapshot_report_inputs, report_w6_renderer,

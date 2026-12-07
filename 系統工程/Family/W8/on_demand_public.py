@@ -10,7 +10,7 @@ import importlib.util
 import re
 
 _STOCK=Path(__file__).with_name("official_news.py")
-_SYMBOL=re.compile(r"[A-Z][A-Z0-9.^_-]{0,14}\Z")
+_SYMBOL=re.compile(r"(?:[A-Z][A-Z0-9.^_-]{0,14}|[0-9]{4,6}[A-Z]?(?:\.TWO?)?)\Z")
 _ALLOWED=frozenset(("theme","tickers"))
 
 def _load_owned_tickers(snapshot):
@@ -19,7 +19,7 @@ def _load_owned_tickers(snapshot):
         raise RuntimeError("FAMILY_HOLDINGS_NEWS_HELPER_MISSING")
     obj=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(obj)
-    return obj.holdings_tickers(snapshot)
+    return obj.holdings_tickers(snapshot, limit=None)
 
 def _validate_articles(articles, max_items):
     if not isinstance(articles,list) or len(articles)>max_items:
@@ -66,7 +66,7 @@ def _fetch_or_handoff(fetcher,operation,query,max_items):
             "headlines":items,"trade_authorization":"NONE"}
 
 def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
-                    trusted_account_change=None):
+                    trusted_account_change=None,compare_holdings=False):
     if not hasattr(official_entry,"current_snapshot") or not hasattr(auth,"require_login"):
         raise ValueError("FAMILY_VERIFIED_ENTRY_REQUIRED")
 
@@ -88,7 +88,7 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                 raise ValueError("TICKER_NOT_IN_CURRENT_HOLDINGS")
             selected=[ticker.upper()]
         else:
-            selected=owned[:3]
+            selected=owned
         if not selected:
             return {"status":"DATA_UNAVAILABLE",
                     "code":"CONFIRMED_CURRENT_HOLDINGS_UNAVAILABLE",
@@ -125,7 +125,7 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                     "message":"請提供想研究的產業或ETF／股票代碼。",
                     "trade_authorization":"NONE"}
         auth.require_login()
-        current=set(_load_owned_tickers(official_entry.current_snapshot()))
+        current=set(_load_owned_tickers(official_entry.current_snapshot())) if compare_holdings else None
         searches=[]
         if theme.strip():
             searches.append(("theme",theme.strip()+" ETF 股票 投資",5))
@@ -141,7 +141,8 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
         return {"status":"RESEARCH_EVIDENCE",
                 "theme":theme.strip(),
                 "candidate_instruments":[
-                    {"ticker":ticker,"held_in_current_portfolio":ticker in current,
+                    {"ticker":ticker,
+                     **({"held_in_current_portfolio":ticker in current} if current is not None else {}),
                      "recent_news":evidence[ticker]["headlines"],
                      "instrument_identity":"USER_REQUESTED_NOT_VERIFIED",
                      "market_price":"DATA_UNAVAILABLE","v82_decision":"NOT_EVALUATED"}

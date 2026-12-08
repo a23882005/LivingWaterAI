@@ -8,6 +8,7 @@ from email.utils import parsedate_to_datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+import re
 import xml.etree.ElementTree as ET
 
 
@@ -49,29 +50,142 @@ def feed(query, *, max_items=10, timeout=8):
     return entries
 
 
+# The exact TWSE listing is confirmed by the exchange and the approved Family
+# price mapping. Other numeric listings need an explicit suffix or ledger venue.
+_TAIWAN_TICKER = re.compile(r"([0-9]{4,6}[A-Z]?)(?:\.(TW|TWO))?\Z")
+_SUFFIX_VENUES = {"TW": "TWSE", "TWO": "TPEX"}
+_CONFIRMED_TAIWAN = {"0050": "TWSE"}  # https://www.twse.com.tw/zh/ETFortune/etfInfo/0050
+_VENUE_ALIASES = {
+    "TWSE": "TWSE", "XTAI": "TWSE", "TAIWANSTOCKEXCHANGE": "TWSE", "臺灣證券交易所": "TWSE",
+    "TPEX": "TPEX", "ROCO": "TPEX", "TAIPEIEXCHANGE": "TPEX", "證券櫃檯買賣中心": "TPEX",
+}
+_UNKNOWN_VALUES = {"", "UNKNOWN", "待查", "未確認", "N/A"}
+
+
+def _latest_positions(tables):
+    latest = {}
+    for row in tables.get("portfolio_position", []):
+        key = (row.get("account_key"), row.get("instrument_key"))
+        asof = row.get("as_of_utc", "")
+        if not key[1] or (key in latest and asof <= latest[key].get("as_of_utc", "")):
+            continue
+        latest[key] = row
+    return latest.values()
+
+
+def _positive_quantity(value):
+    try:
+        quantity = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return quantity > 0 if quantity.is_finite() else None
+
+
+def _venue(instrument):
+    venue = re.sub(r"\s+", "", str(instrument.get("exchange_code") or "").upper())
+    return None if venue in _UNKNOWN_VALUES else _VENUE_ALIASES.get(venue, venue)
+
+
+def _taiwan_listing(instrument, suffix, known):
+    venue = _venue(instrument)
+    qualified = _SUFFIX_VENUES.get(suffix)
+    currency = str(instrument.get("quote_currency") or "").strip().upper()
+    if (qualified and venue and qualified != venue) or (
+        (qualified or venue in _SUFFIX_VENUES.values()) and currency not in _UNKNOWN_VALUES | {"TWD"}
+    ):
+        return None, True
+    if not (qualified or venue) and known and currency not in _UNKNOWN_VALUES | {"TWD"}:
+        return None, True
+    return qualified or venue or known, False
+
+
+def _holding_state(tables, keys):
+    """Use the latest evidence per account even if two keys describe one listing."""
+    by_account = {}
+    for row in _latest_positions(tables):
+        if row["instrument_key"] not in keys:
+            continue
+        account = row.get("account_key")
+        asof = row.get("as_of_utc", "")
+        quantity = _positive_quantity(row.get("quantity_decimal"))
+        if account not in by_account or asof > by_account[account][0]:
+            by_account[account] = (asof, {quantity})
+        elif asof == by_account[account][0]:
+            by_account[account][1].add(quantity)
+    states = [values for _, values in by_account.values()]
+    if {True} in states:
+        return True
+    return None if any(values != {False} for values in states) else False
+
+
+def holding_match(snapshot, ticker):
+    """Return True, False, or None if one listing cannot be established."""
+    tables = snapshot.get("tables", {})
+    instruments = tables.get("portfolio_instrument", [])
+    tw = _TAIWAN_TICKER.fullmatch(ticker)
+    if not tw:
+        exact = [row for row in instruments if row.get("ticker") == ticker]
+        if len({_venue(row) for row in exact if _venue(row)}) > 1:
+            return None
+        return _holding_state(tables, {row["instrument_key"] for row in exact})
+
+    base, suffix = tw.groups()
+    known = _CONFIRMED_TAIWAN.get(base)
+    wanted = _SUFFIX_VENUES.get(suffix) if suffix else known
+    listings = []
+    for row in instruments:
+        symbol = _TAIWAN_TICKER.fullmatch(str(row.get("ticker") or ""))
+        if symbol and symbol[1] == base:
+            venue, conflict = _taiwan_listing(row, symbol[2], known)
+            if conflict:
+                return None
+            listings.append((venue, row["instrument_key"]))
+    if not wanted:
+        venues = {venue for venue, _ in listings if venue}
+        if len(venues) > 1 or (venues and any(venue is None for venue, _ in listings)):
+            return None
+        wanted = next(iter(venues), None)
+    if wanted and any(venue is None for venue, _ in listings):
+        return None
+    if not listings and not known:
+        return None
+    return _holding_state(tables, {key for venue, key in listings if venue == wanted})
+
+
+def selected_holding_ticker(snapshot, ticker):
+    if not isinstance(ticker, str):
+        raise ValueError("TICKER_NOT_IN_CURRENT_HOLDINGS")
+    symbol = ticker.upper()
+    state = holding_match(snapshot, symbol)
+    if state is None:
+        raise ValueError("TICKER_IDENTITY_UNVERIFIED")
+    if not state:
+        raise ValueError("TICKER_NOT_IN_CURRENT_HOLDINGS")
+    return symbol
+
+
 def holdings_tickers(snapshot, *, limit=8):
     """Latest per-account positions; do not resurrect historical closed holdings."""
-    tables=snapshot.get("tables",{})
-    instruments={x.get("instrument_key"):x for x in tables.get("portfolio_instrument",[])}
-    latest={}
-    for row in tables.get("portfolio_position",[]):
-        key=(row.get("account_key"),row.get("instrument_key"))
-        asof=row.get("as_of_utc","")
-        if not key[1] or (key in latest and asof<=latest[key].get("as_of_utc","")):
+    tables = snapshot.get("tables", {})
+    instruments = {x.get("instrument_key"): x for x in tables.get("portfolio_instrument", [])}
+    tickers = []
+    seen_listings = set()
+    for row in _latest_positions(tables):
+        if _positive_quantity(row.get("quantity_decimal")) is not True:
             continue
-        latest[key]=row
-    tickers=[]
-    for row in latest.values():
-        qty=row.get("quantity_decimal")
-        try:
-            if qty is None or Decimal(str(qty))<=0:
+        instrument = instruments.get(row["instrument_key"], {})
+        ticker = instrument.get("ticker")
+        if not isinstance(ticker, str) or not ticker or ticker in tickers:
+            continue
+        tw = _TAIWAN_TICKER.fullmatch(ticker)
+        if tw:
+            base, suffix = tw.groups()
+            venue, conflict = _taiwan_listing(instrument, suffix, _CONFIRMED_TAIWAN.get(base))
+            listing = (base, venue)
+            if conflict or listing in seen_listings or holding_match(snapshot, ticker) is False:
                 continue
-        except (InvalidOperation,ValueError,TypeError):
-            continue
-        instrument=instruments.get(row.get("instrument_key")) or {}
-        ticker=instrument.get("ticker")
-        if ticker and isinstance(ticker,str) and ticker not in tickers:
-            tickers.append(ticker)
+            seen_listings.add(listing)
+        tickers.append(ticker)
     return tickers if limit is None else tickers[:limit]
 
 
@@ -84,13 +198,10 @@ def market_news():
 
 
 def holding_news(snapshot, *, ticker=None):
-    owned=holdings_tickers(snapshot, limit=None)
-    if ticker:
-        if not isinstance(ticker,str) or ticker.upper() not in owned:
-            raise ValueError("TICKER_NOT_IN_CURRENT_HOLDINGS")
-        names=[ticker.upper()]
+    if ticker is not None:
+        names=[selected_holding_ticker(snapshot, ticker)]
     else:
-        names=owned
+        names=holdings_tickers(snapshot, limit=None)
     if not names:
         return {"status":"DATA_UNAVAILABLE","code":"CONFIRMED_CURRENT_HOLDINGS_UNAVAILABLE",
                 "headlines":[],"trade_authorization":"NONE"}

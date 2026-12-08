@@ -67,6 +67,32 @@ class PublicHandlersTests(unittest.TestCase):
         selected=self.handlers["holding_news"]({"ticker":"0050"})
         self.assertEqual([query["ticker"] for query in selected["ticker_queries"]],["0050"])
 
+    def test_verified_taiwan_alias_matches_but_wrong_market_does_not(self):
+        instruments = [{"instrument_key": "T", "ticker": "0050", "exchange_code": "XTAI",
+                        "quote_currency": "TWD"}]
+        positions = [{"account_key": "broker", "instrument_key": "T",
+                      "quantity_decimal": "10", "as_of_utc": "2026-10-27T00:00:00Z"}]
+        self.entry.current_snapshot = lambda: {"tables": {
+            "portfolio_instrument": instruments, "portfolio_position": positions}}
+        handlers = P.public_handlers(self.entry, self.auth, compare_holdings=True,
+                                      trusted_public_fetcher=lambda *args: [])
+        queries = {"tickers": ["0050", "0050.TW", "0050.TWO"]}
+        def comparison():
+            return [item["held_in_current_portfolio"]
+                    for item in handlers["research_candidates"](queries)["candidate_instruments"]]
+        self.assertEqual(comparison(), [True, True, False])
+        self.assertEqual(self.handlers["holding_news"]({"ticker": "0050.TW"})["status"],
+                         "TOOL_FETCH_REQUIRED")
+        positions.append(dict(positions[0], quantity_decimal="0",
+                              as_of_utc="2026-10-28T00:00:00Z"))
+        self.assertEqual(comparison(), [False, False, False])
+        with self.assertRaisesRegex(ValueError, "TICKER_NOT_IN_CURRENT_HOLDINGS"):
+            handlers["holding_news"]({"ticker": "0050.TW"})
+        instruments[0].update(ticker="0050.TW", exchange_code="TPEX")
+        self.assertEqual(comparison(), [None, None, None])
+        self.assertEqual(handlers["holding_news"]({"ticker": "0050.TW"})["code"],
+                         "TICKER_IDENTITY_UNVERIFIED")
+
     def test_research_requires_criteria_without_fabricating(self):
         a=self.handlers["research_candidates"]({})
         self.assertEqual(a["status"],"NEEDS_CRITERIA")

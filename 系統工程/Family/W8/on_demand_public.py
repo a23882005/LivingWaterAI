@@ -13,13 +13,13 @@ _STOCK=Path(__file__).with_name("official_news.py")
 _SYMBOL=re.compile(r"(?:[A-Z][A-Z0-9.^_-]{0,14}|[0-9]{4,6}[A-Z]?(?:\.TWO?)?)\Z")
 _ALLOWED=frozenset(("theme","tickers"))
 
-def _load_owned_tickers(snapshot):
+def _load_holding_identity():
     spec=importlib.util.spec_from_file_location("w8_family_news_identity",_STOCK)
     if spec is None or spec.loader is None:
         raise RuntimeError("FAMILY_HOLDINGS_NEWS_HELPER_MISSING")
     obj=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(obj)
-    return obj.holdings_tickers(snapshot, limit=None)
+    return obj
 
 def _validate_articles(articles, max_items):
     if not isinstance(articles,list) or len(articles)>max_items:
@@ -81,14 +81,19 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
             raise ValueError("INVALID_HOLDING_NEWS_PAYLOAD")
         auth.require_login()
         snapshot=official_entry.current_snapshot()
-        owned=_load_owned_tickers(snapshot)
+        identity=_load_holding_identity()
         ticker=payload.get("ticker")
         if ticker is not None:
-            if not isinstance(ticker,str) or ticker.upper() not in owned:
-                raise ValueError("TICKER_NOT_IN_CURRENT_HOLDINGS")
-            selected=[ticker.upper()]
+            try:
+                selected=[identity.selected_holding_ticker(snapshot, ticker)]
+            except ValueError as error:
+                if str(error)!="TICKER_IDENTITY_UNVERIFIED":
+                    raise
+                return {"status":"IDENTITY_UNVERIFIED","code":str(error),
+                        "message":"無法確認是否為同一檔","headlines":[],
+                        "trade_authorization":"NONE"}
         else:
-            selected=owned
+            selected=identity.holdings_tickers(snapshot, limit=None)
         if not selected:
             return {"status":"DATA_UNAVAILABLE",
                     "code":"CONFIRMED_CURRENT_HOLDINGS_UNAVAILABLE",
@@ -125,7 +130,11 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                     "message":"請提供想研究的產業或ETF／股票代碼。",
                     "trade_authorization":"NONE"}
         auth.require_login()
-        current=set(_load_owned_tickers(official_entry.current_snapshot())) if compare_holdings else None
+        comparison={}
+        if compare_holdings and tickers:
+            current=official_entry.current_snapshot()
+            identity=_load_holding_identity()
+            comparison={ticker:identity.holding_match(current, ticker) for ticker in tickers}
         searches=[]
         if theme.strip():
             searches.append(("theme",theme.strip()+" ETF 股票 投資",5))
@@ -142,7 +151,9 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                 "theme":theme.strip(),
                 "candidate_instruments":[
                     {"ticker":ticker,
-                     **({"held_in_current_portfolio":ticker in current} if current is not None else {}),
+                     **({"held_in_current_portfolio":comparison[ticker],
+                         **({"holding_comparison_message":"無法確認是否為同一檔"}
+                            if comparison[ticker] is None else {})} if ticker in comparison else {}),
                      "recent_news":evidence[ticker]["headlines"],
                      "instrument_identity":"USER_REQUESTED_NOT_VERIFIED",
                      "market_price":"DATA_UNAVAILABLE","v82_decision":"NOT_EVALUATED"}

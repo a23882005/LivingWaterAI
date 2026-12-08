@@ -1,0 +1,298 @@
+{
+  "Arthur": {
+    "before_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "at_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "one_second_after": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "only_future_match": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "current_and_future": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_account": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "different_currency": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "explicitly_confirmed": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    }
+  },
+  "Joseph": {
+    "before_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "at_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "one_second_after": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "only_future_match": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "current_and_future": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_account": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "different_currency": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "explicitly_confirmed": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    }
+  },
+  "MOU": {
+    "before_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "at_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "one_second_after": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "only_future_match": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "current_and_future": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_account": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "different_currency": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "explicitly_confirmed": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    }
+  },
+  "Lilian": {
+    "before_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "at_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "one_second_after": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "only_future_match": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "current_and_future": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_account": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "different_currency": {
+      "expected": "STORED",
+      "got": "STORED",
+      "pass": true,
+      "funding_rows": 1,
+      "currency": "TWD",
+      "amount_minor": 3000000,
+      "receipt": "FUNDING_ALREADY_RECORDED",
+      "same_receipt": true,
+      "handoff": true
+    },
+    "explicitly_confirmed": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    }
+  }
+}

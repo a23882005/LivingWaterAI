@@ -1,0 +1,234 @@
+{
+  "Arthur": {
+    "before_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "at_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "one_second_after": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "only_future_match": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "current_and_future": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_account": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_currency": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "explicitly_confirmed": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    }
+  },
+  "Joseph": {
+    "before_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "at_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "one_second_after": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "only_future_match": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "current_and_future": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_account": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_currency": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "explicitly_confirmed": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    }
+  },
+  "MOU": {
+    "before_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "at_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "one_second_after": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "only_future_match": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "current_and_future": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_account": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_currency": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "explicitly_confirmed": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    }
+  },
+  "Lilian": {
+    "before_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "at_cutoff": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "one_second_after": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "only_future_match": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "current_and_future": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_account": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "different_currency": {
+      "expected": "STORED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": false,
+      "funding_rows": 0,
+      "handoff": false
+    },
+    "explicitly_confirmed": {
+      "expected": "FUNDING_ALREADY_POSTED",
+      "got": "FUNDING_ALREADY_POSTED",
+      "pass": true,
+      "funding_rows": 0,
+      "handoff": false
+    }
+  }
+}

@@ -51,7 +51,7 @@ def approved_framework(source, client, approved_reader):
     return pack
 
 
-def document_preview(final, stock_weights, revision, snapshot, pack):
+def document_preview(final, stock_weights, revision, snapshot, pack, *, target_key):
     target = pack["target"]
     draft = target["payload"]["draft"]
     proof = pack["trusted_approved_target_source"]
@@ -81,7 +81,7 @@ def document_preview(final, stock_weights, revision, snapshot, pack):
         rows.append({**row, "weight":format(Decimal(value)/1_000_000, "f")})
     version = sha256((revision + target["target_hash"]).encode()).hexdigest()
     return {"status":"FAMILY03_ACCOUNT_PREVIEW", "唯讀":True, "股票方案":final["方案"],
-            "原全帳戶目標":"LONG_TERM", "原全帳戶版本":target["target_version"],
+            "原全帳戶目標":target_key, "原全帳戶版本":target["target_version"],
             "原股票占比單位":equity, "每百萬單位":units, "保留部位":retained,
             "角色對照":{k:engine_role(k,r["ticker"],r["kind"]) for k,r in roles.items()},
             "核准來源":proof["source_reference"], "配置版本":draft["original_allocation_version"],
@@ -222,21 +222,19 @@ def benchmark_kind(instrument, metadata):
     return None
 
 
-def account_preview(snapshot, final, stock_weights, revision, document_source=None, *, benchmark_metadata):
+def account_preview(snapshot, final, stock_weights, revision, document_source=None, *,
+                    target_key, benchmark_metadata):
     """Use the member’s established account target for both preview and confirmation."""
     if not final:
         raise ValueError("請先指定本人的股票方案")
     tables = snapshot["tables"]
-    versions = tables["final_target_version"]
-    account_keys = {row["target_key"] for row in versions} & {"MAIN", "LONG_TERM"}
-    if not account_keys:
-        if document_source is not None and not versions:
-            return document_preview(final, stock_weights, revision, snapshot, document_source())
+    versions = [row for row in tables["final_target_version"] if row["target_key"] == target_key]
+    if not versions:
+        if document_source is not None:
+            return document_preview(final, stock_weights, revision, snapshot, document_source(),
+                                    target_key=target_key)
         raise ValueError("尚缺已確認的全帳戶配置，請先由原流程建立資產框架")
-    if len(account_keys) != 1:
-        raise ValueError("有兩組全帳戶目標，請先核對本戶目前使用的配置")
-    target_key = account_keys.pop()
-    latest = max((r for r in versions if r["target_key"] == target_key), key=lambda r: r["version_no"])
+    latest = max(versions, key=lambda row: row["version_no"])
     if latest["lifecycle_state"] != "CONFIRMED" or latest["completeness_state"] != "COMPLETE":
         raise ValueError("最新全帳戶配置仍待確認或補齊")
     version = latest["version_no"]

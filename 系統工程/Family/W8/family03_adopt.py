@@ -1,4 +1,4 @@
-"""Adopt one exact long-term preview from the existing authenticated project."""
+"""Adopt one exact account preview from the existing authenticated project."""
 from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -8,7 +8,7 @@ import re
 import sqlite3
 
 
-VERSION = "Family.Menu03.AdoptAndSave.v1.0.5"
+VERSION = "Family.Menu03.AdoptAndSave.v1.0.6"
 PREFIX = "FAMILY03-ADOPT:"
 
 

@@ -116,7 +116,7 @@ def register_role(db, client, role, stamp):
     return key
 
 
-def resolve_target_rows(db, client, record, folder, calc, planner, market, stamp):
+def resolve_target_rows(db, client, record, folder, calc, planner, stamp):
     """Resolve only rows requesting catalogue lookup, inside the original target transaction."""
     catalogue = planner.pool_rows(Path(folder) / planner.POOL_NAME)
     equities = set().union(*(group.keys() for group in catalogue.values()))
@@ -133,14 +133,16 @@ def resolve_target_rows(db, client, record, folder, calc, planner, market, stamp
         if set(row) != {"candidate_ticker", "weight"}:
             raise ValueError("請使用單一候選標的識別")
         symbol = row["candidate_ticker"]
-        if symbol not in equities or symbol not in market.LISTINGS or symbol not in meta:
+        if symbol not in equities or symbol not in meta:
             raise ValueError("請先核實候選標的的正式身分")
         details = meta[symbol]
-        listing, currency = market.LISTINGS[symbol]
+        currency = details.get("基礎幣別")
         exchange = details.get("主要掛牌/市場")
         name = details.get("正式名稱")
-        if (not exchange or exchange in ("UNKNOWN", "待查") or not name
-                or currency != details.get("基礎幣別")):
+        instrument = {"ticker":symbol, "exchange_code":exchange,
+                      "quote_currency":currency, "instrument_type":"UNKNOWN"}
+        if (not name or not re.fullmatch(r"[A-Z]{3}", currency or "")
+                or benchmark_kind(instrument, meta) != "STOCK"):
             raise ValueError("候選標的缺少核實的掛牌或交易幣別")
         found = db.execute("""SELECT instrument_key,exchange_code,quote_currency
             FROM portfolio_instrument WHERE client_id=? AND ticker=?""", (client,symbol)).fetchall()
@@ -150,7 +152,7 @@ def resolve_target_rows(db, client, record, folder, calc, planner, market, stamp
         elif any(exch is not None or cur not in (None, currency) for _, exch, cur in found):
             raise ValueError("既有代碼須核對掛牌，請使用已核實的本人商品識別")
         else:
-            key = "TARGET03-" + sha256(f"{client}:{listing}:{exchange}:{currency}".encode()).hexdigest()[:24]
+            key = "TARGET03-" + sha256(f"{client}:{symbol}:{exchange}:{currency}".encode()).hexdigest()[:24]
             kind = "ETF" if "ETF" in str(details.get("資產類型")) else "UNKNOWN"
             db.execute("""INSERT INTO portfolio_instrument
                 (client_id,instrument_key,instrument_type,ticker,exchange_code,instrument_label,

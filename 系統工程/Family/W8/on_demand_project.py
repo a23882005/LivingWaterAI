@@ -305,9 +305,10 @@ def build_project_menu(*, family_login, project_name, login_account,
         cached = prices.reader(Path(downloaded_db_path).resolve().parent/prices.ARCHIVE)
         def plan_prices(symbols):
             result=cached(symbols)
-            missing=tuple(s for s in symbols if s not in result)
+            missing=tuple(s for s in symbols if s not in result and prices.unverified_fallback_allowed(s))
             if missing and family03_market_reader:
-                result.update(family03_market_reader(missing))
+                supplied=family03_market_reader(missing)
+                result.update({s:supplied[s] for s in missing if s in supplied})
             return result
         positions = _load(ROOT.parent/"W5"/"official_holdings_source.py","family03_positions")
         def approved_document():

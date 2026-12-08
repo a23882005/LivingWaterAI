@@ -31,6 +31,12 @@ def whole_account_weights(equity_units, sleeve_percent, retained_units):
 
 
 ROLE_SOURCE = "Family03 role: "
+VALU_IDENTITY = json.loads(Path(__file__).with_name("VALU_product_identity.json").read_text(encoding="utf-8"))
+RETIRED_TICKERS = frozenset(VALU_IDENTITY["active_selection"]["retired_tickers"])
+
+
+def retired_ticker(symbol):
+    return symbol.upper().partition(".")[0] in RETIRED_TICKERS
 
 
 def approved_framework(source, client, approved_reader):
@@ -133,6 +139,8 @@ def resolve_target_rows(db, client, record, folder, calc, planner, stamp):
         if set(row) != {"candidate_ticker", "weight"}:
             raise ValueError("請使用單一候選標的識別")
         symbol = row["candidate_ticker"]
+        if retired_ticker(symbol):
+            raise ValueError(f"{symbol} 為歷史掛牌。現行候選請使用倫敦美元 VALU。")
         if symbol not in equities or symbol not in meta:
             raise ValueError("請先核實候選標的的正式身分")
         details = meta[symbol]
@@ -146,7 +154,9 @@ def resolve_target_rows(db, client, record, folder, calc, planner, stamp):
             raise ValueError("候選標的缺少核實的掛牌或交易幣別")
         found = db.execute("""SELECT instrument_key,exchange_code,quote_currency
             FROM portfolio_instrument WHERE client_id=? AND ticker=?""", (client,symbol)).fetchall()
-        matches = [key for key, exch, cur in found if exch == exchange and cur == currency]
+        approved_market = market_key(exchange)
+        matches = [key for key, exch, cur in found
+                   if approved_market and market_key(exch) == approved_market and cur == currency]
         if len(matches) == 1:
             key = matches[0]
         elif any(exch is not None or cur not in (None, currency) for _, exch, cur in found):
@@ -164,7 +174,7 @@ def resolve_target_rows(db, client, record, folder, calc, planner, stamp):
 
 
 MARKET_ALIASES = {
-    "londonstockexchange": "lse", "xlon": "lse",
+    **{re.sub(r"\s+", "", alias.casefold()): "lse" for alias in VALU_IDENTITY["listing_aliases"]},
     "sixswissexchange": "six", "xswx": "six",
     "taiwanstockexchange": "twse", "xtai": "twse",
     "taipeiexchange": "tpex", "roco": "tpex",
@@ -229,6 +239,8 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
     """Use the member’s established account target for both preview and confirmation."""
     if not final:
         raise ValueError("請先指定本人的股票方案")
+    if any(retired_ticker(symbol) for symbol in stock_weights):
+        return {"status":"FAMILY03_RETIRED_LISTING", "text":"此舊方案含歷史掛牌。現行採用倫敦美元 VALU，舊方案與本戶原目標保留。"}
     tables = snapshot["tables"]
     versions = [row for row in tables["final_target_version"] if row["target_key"] == target_key]
     if not versions:
@@ -259,7 +271,10 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
             symbol = role
         if symbol in existing:
             raise ValueError("原配置有相同代碼的不同商品，請核對掛牌")
-        existing[symbol] = key
+        if symbol != VALU_IDENTITY["symbol"] or (
+                market_key(item.get("exchange_code")) == market_key(VALU_IDENTITY["listing"]["exchange"])
+                and item.get("quote_currency") == VALU_IDENTITY["listing"]["currency"]):
+            existing[symbol] = key
         kind = item["instrument_type"]
         if kind in ("ETF", "UNKNOWN", "STOCK"):
             if metadata is None:

@@ -103,7 +103,7 @@ def _verify(snapshot, observations, expected_client_id):
     return _moment(observations.get('evaluation_at'))
 
 
-def _quotes(observations, instruments, evaluated):
+def _quotes(observations, instruments, evaluated, identity):
     rows = observations.get('quotes', [])
     if not isinstance(rows, list):
         raise ValueError('MENU14_QUOTE_ROWS_REQUIRED')
@@ -111,7 +111,11 @@ def _quotes(observations, instruments, evaluated):
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError('MENU14_QUOTE_ROW_INVALID')
-        key = (row.get('ticker'), row.get('market'), row.get('currency'))
+        key = identity.quote_key(row.get('ticker'), row.get('market'), row.get('currency'))
+        if key[0] in identity.FUND_TICKERS and (
+                key not in instruments or not identity.approved_fund_quote(key, row)
+                or row.get('price') is None):
+            continue
         if key not in instruments:
             raise PermissionError('MENU14_QUOTE_SECURITY_OR_CURRENCY_MISMATCH')
         if key in by_key:
@@ -293,13 +297,15 @@ def _known_classes(observations):
             and _reference(row.get('source_reference'))}
 
 
-def _w6_reference_data(resources, observations, instruments, quotes, allocations):
+def _w6_reference_data(resources, observations, instruments, quotes, allocations, identity):
     if resources is None:
         return _known_classes(observations), []
     if not isinstance(resources, dict):
         raise ValueError('MENU14_W6_RESOURCES_INVALID')
     markets = defaultdict(set)
-    for ticker, market, _ in instruments.values():
+    for ticker, market, currency in instruments.values():
+        if not identity.approved_fund_quote((ticker, market, currency), {}):
+            continue
         markets[ticker].add(market)
     for row in allocations:
         if row['instrument_key'] not in instruments and _reference(row.get('ticker')):
@@ -320,6 +326,7 @@ def _w6_reference_data(resources, observations, instruments, quotes, allocations
 
     def applies(ticker, row):
         venue = row.get('market')
+        venue = identity.quote_key(ticker, venue, None)[1]
         return ticker in markets and (not venue or markets[ticker] == {venue}
                                       or (venue == 'LSEETF' and markets[ticker] == {None}
                                           and ticker in verified_lse))
@@ -452,19 +459,20 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     positions = source['actual_position_records']
     pending_positions = source.get('pending_position_records', [])
     relevant_keys = {row['instrument_key'] for row in target['allocations'] + positions + pending_positions}
+    identity = _load('menu14_w6_resources')
     known_instruments = {
-        row['instrument_key']: (row.get('ticker'), row.get('exchange_code'), row.get('quote_currency'))
+        row['instrument_key']: identity.quote_key(row.get('ticker'), row.get('exchange_code'), row.get('quote_currency'))
         for row in tables.get('portfolio_instrument', []) if row['instrument_key'] in relevant_keys
         and row.get('identity_state') == 'KNOWN' and _reference(row.get('ticker'))
     }
     instruments = {key: row for key, row in known_instruments.items() if _reference(row[2])}
-    quotes = _quotes(observations, set(instruments.values()), evaluated)
+    quotes = _quotes(observations, set(instruments.values()), evaluated, identity)
     rates = observations.get('fx_to_twd', {})
     if not isinstance(rates, dict):
         raise ValueError('MENU14_FX_MAP_REQUIRED')
     valuations, profit, missing = _valuations(source, tables, quotes, instruments, rates, evaluated)
     classes, methods = _w6_reference_data(
-        w6_resources, observations, known_instruments, quotes, target['allocations'])
+        w6_resources, observations, known_instruments, quotes, target['allocations'], identity)
     report_inputs = _load('menu14_report_inputs')
     sp500_task, market_issue = report_inputs.verified_sp500_task(observations.get('sp500_task'), evaluated)
     report_observations = {**observations, 'sp500_task': sp500_task}

@@ -92,9 +92,19 @@ def _is_equity_position(instrument, classes):
     # A generic ETF or legacy unclassified row uses the approved W6 asset class.
     symbol = ticker or instrument["instrument_key"]
     classification = classes.get(symbol, {})
-    return (isinstance(classification, dict)
-            and classification.get("market") in (None, instrument.get("exchange_code"))
-            and classification.get("class_id") in _EQUITY_W6_CLASSES)
+    if not isinstance(classification, dict) or classification.get("class_id") not in _EQUITY_W6_CLASSES:
+        return False
+    venue = classification.get("market")
+    held_market = instrument.get("exchange_code")
+    if symbol == "VALU" and venue is not None:
+        spec = importlib.util.spec_from_file_location(
+            "menu14_position_listing", Path(__file__).with_name("menu14_w6_resources.py"))
+        identity = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(identity)
+        currency = instrument.get("quote_currency")
+        key = identity.quote_key(symbol, held_market, currency)
+        return key == identity.quote_key(symbol, venue, currency) and identity.approved_fund_quote(key, {})
+    return venue in (None, held_market)
 
 
 def _report_position_rows(tables, history, equities):

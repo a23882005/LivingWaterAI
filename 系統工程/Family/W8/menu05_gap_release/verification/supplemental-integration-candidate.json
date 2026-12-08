@@ -1,0 +1,230 @@
+{
+  "Arthur": [
+    {
+      "case": 1,
+      "state": "PASS",
+      "actual": [
+        "SAME_INDEX",
+        true,
+        "SAME_BENCHMARK_DIFFERENT_EXPOSURE",
+        false
+      ]
+    },
+    {
+      "case": 2,
+      "state": "PASS",
+      "actual": [
+        "0.1800",
+        "0.1772727272727272727272727273",
+        "INCREASE"
+      ]
+    },
+    {
+      "case": 3,
+      "state": "PASS",
+      "actual": [
+        "0.140",
+        "0.1555555555555555555555555555",
+        "one_read"
+      ]
+    },
+    {
+      "case": 4,
+      "state": "PASS",
+      "actual": [
+        "WORTH_COMPARING",
+        "NO_ADDITION"
+      ]
+    },
+    {
+      "case": 5,
+      "state": "PASS",
+      "actual": [
+        "LOWER_BOUND",
+        "0.05",
+        "INCOMPARABLE"
+      ]
+    },
+    {
+      "case": 6,
+      "state": "PASS",
+      "actual": [
+        "VALU",
+        "MISSING",
+        "different_listing",
+        "exact_listing_positive_control"
+      ]
+    }
+  ],
+  "Joseph": [
+    {
+      "case": 1,
+      "state": "PASS",
+      "actual": [
+        "SAME_INDEX",
+        true,
+        "SAME_BENCHMARK_DIFFERENT_EXPOSURE",
+        false
+      ]
+    },
+    {
+      "case": 2,
+      "state": "PASS",
+      "actual": [
+        "0.1800",
+        "0.1772727272727272727272727273",
+        "INCREASE"
+      ]
+    },
+    {
+      "case": 3,
+      "state": "PASS",
+      "actual": [
+        "0.140",
+        "0.1555555555555555555555555555",
+        "one_read"
+      ]
+    },
+    {
+      "case": 4,
+      "state": "PASS",
+      "actual": [
+        "WORTH_COMPARING",
+        "NO_ADDITION"
+      ]
+    },
+    {
+      "case": 5,
+      "state": "PASS",
+      "actual": [
+        "LOWER_BOUND",
+        "0.05",
+        "INCOMPARABLE"
+      ]
+    },
+    {
+      "case": 6,
+      "state": "PASS",
+      "actual": [
+        "VALU",
+        "MISSING",
+        "different_listing",
+        "exact_listing_positive_control"
+      ]
+    }
+  ],
+  "MOU": [
+    {
+      "case": 1,
+      "state": "PASS",
+      "actual": [
+        "SAME_INDEX",
+        true,
+        "SAME_BENCHMARK_DIFFERENT_EXPOSURE",
+        false
+      ]
+    },
+    {
+      "case": 2,
+      "state": "PASS",
+      "actual": [
+        "0.1800",
+        "0.1772727272727272727272727273",
+        "INCREASE"
+      ]
+    },
+    {
+      "case": 3,
+      "state": "PASS",
+      "actual": [
+        "0.140",
+        "0.1555555555555555555555555555",
+        "one_read"
+      ]
+    },
+    {
+      "case": 4,
+      "state": "PASS",
+      "actual": [
+        "WORTH_COMPARING",
+        "NO_ADDITION"
+      ]
+    },
+    {
+      "case": 5,
+      "state": "PASS",
+      "actual": [
+        "LOWER_BOUND",
+        "0.05",
+        "INCOMPARABLE"
+      ]
+    },
+    {
+      "case": 6,
+      "state": "PASS",
+      "actual": [
+        "VALU",
+        "MISSING",
+        "different_listing",
+        "exact_listing_positive_control"
+      ]
+    }
+  ],
+  "Lilian": [
+    {
+      "case": 1,
+      "state": "PASS",
+      "actual": [
+        "SAME_INDEX",
+        true,
+        "SAME_BENCHMARK_DIFFERENT_EXPOSURE",
+        false
+      ]
+    },
+    {
+      "case": 2,
+      "state": "PASS",
+      "actual": [
+        "0.1800",
+        "0.1772727272727272727272727273",
+        "INCREASE"
+      ]
+    },
+    {
+      "case": 3,
+      "state": "PASS",
+      "actual": [
+        "0.140",
+        "0.1555555555555555555555555555",
+        "one_read"
+      ]
+    },
+    {
+      "case": 4,
+      "state": "PASS",
+      "actual": [
+        "WORTH_COMPARING",
+        "NO_ADDITION"
+      ]
+    },
+    {
+      "case": 5,
+      "state": "PASS",
+      "actual": [
+        "LOWER_BOUND",
+        "0.05",
+        "INCOMPARABLE"
+      ]
+    },
+    {
+      "case": 6,
+      "state": "PASS",
+      "actual": [
+        "VALU",
+        "MISSING",
+        "different_listing",
+        "exact_listing_positive_control"
+      ]
+    }
+  ]
+}

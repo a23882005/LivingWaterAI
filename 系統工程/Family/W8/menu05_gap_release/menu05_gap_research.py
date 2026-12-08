@@ -22,12 +22,17 @@ ONE = Decimal(1)
 ZERO = Decimal(0)
 
 
-def _fraction(value):
+def _number(value):
     try:
         value = Decimal(str(value))
     except (InvalidOperation, ValueError):
         return None
-    return value if value.is_finite() and ZERO <= value <= ONE else None
+    return value if value.is_finite() else None
+
+
+def _fraction(value):
+    number = _number(value)
+    return number if number is not None and ZERO <= number <= ONE else None
 
 
 def _date(value):
@@ -128,16 +133,22 @@ def _product(row, today):
     if kind == "stock" and issuer_id and _text(row.get("issuer_scheme")):
         constituents = {"source": identity, "coverage": "complete",
                         "scheme": row["issuer_scheme"], "weights": {issuer_id: ONE}}
+    fund_id = _text(row.get("fund_id"))
+    terms = _terms(row.get("product_terms"), today)
     return {
         "listing": listing, "ticker": ticker, "aliases": aliases, "kind": kind,
+        "fund_id": fund_id if kind == "etf" and re.fullmatch(r"[A-Z]{2}[A-Z0-9]{10}", fund_id) else None,
+        "market_quote": _quote(row.get("quote"), listing, today),
+        "exposure_objective": _objective(terms.get("exposure_objective")),
         "venue": venue, "currency": currency, "identity_source": identity,
         "method_source": method if verified_method else None,
         "index_id": _text(row.get("index_id")) if verified_method else "",
+        "benchmark_index_id": _text(row.get("benchmark_index_id")) if verified_method else "",
         "strategy": _text(row.get("strategy")) if verified_method else "",
         "market_scope": _text(row.get("market_scope")) if verified_method else "",
         "universe": universe if verified_method and universe in {"broad", "region", "sector", "theme", "factor"} else None,
         "constituents": constituents, "exposures": exposures,
-        "product_terms": _terms(row.get("product_terms"), today),
+        "product_terms": terms,
         "performance": _performance(row.get("performance"), today),
     }
 
@@ -149,7 +160,38 @@ def _terms(raw, today):
     return {key: raw[key] for key in (
         "annual_fee", "structure", "liquidity", "tracking_difference", "trading_cost",
         "tax_consideration", "concentration", "currency_risk", "facts", "source",
+        "exposure_objective",
     ) if raw.get(key) is not None}
+
+
+def _objective(raw):
+    if not isinstance(raw, dict) or raw.get("reset") not in {"none", "daily", "weekly", "monthly"}:
+        return None
+    multiple = _number(raw.get("multiple"))
+    if multiple is None or multiple == ZERO:
+        return None
+    return {"multiple": format(multiple.normalize(), "f"), "reset": raw["reset"]}
+
+
+def _quote(raw, listing, today):
+    missing = {"state": "MISSING", "reason": "缺指定掛牌及交易幣別行情"}
+    if not isinstance(raw, dict) or not _source(raw.get("source"), {"issuer", "exchange"}, today):
+        return missing
+    ticker, currency = raw.get("ticker"), raw.get("currency")
+    if not _symbol(ticker) or _listing(ticker, _venue(raw.get("venue")), currency) != listing:
+        return missing
+    # This path accepts a primary listing quote only. Provider aliases and
+    # broker contracts must be normalized by their shared identity adapter.
+    if raw.get("provider") not in {None, "", "issuer", "exchange"}:
+        return missing
+    # FX-normalized quotes and pence-priced records cannot silently stand in
+    # for the trading-currency price of the chosen listing.
+    if raw.get("unit", currency) != currency:
+        return missing
+    price = _number(raw.get("price"))
+    if price is None or price <= ZERO:
+        return missing
+    return {"state": "VERIFIED", "price": str(price), "currency": currency, "source": raw["source"]}
 
 
 def _performance(raw, today):
@@ -266,23 +308,48 @@ def _known(metric, code):
     return ZERO if metric["coverage"] == "complete" else None
 
 
-def _scenario(basis, peers, candidate, dimension, code, scenario):
+def _dated_profile(reference, metric, product, dimension):
+    if dimension == "issuer" and product["kind"] == "stock":
+        return metric and reference["scheme"] == metric["scheme"]
+    return _like(reference, metric)
+
+
+def _baseline_exposure(basis, peers, dimension, code):
+    if basis["scope"] not in BASES or not peers:
+        return None
+    cash = [row for row in basis["positions"] if row.get("kind") == "cash"]
+    if len(peers) + len(cash) != len(basis["positions"]):
+        return None
+    weights = [_fraction(row.get("weight")) for row, _ in peers]
+    weights.extend(_fraction(row.get("weight")) for row in cash)
+    if None in weights or sum(weights, ZERO) != ONE:
+        return None
+    by_listing = {product["listing"] for _, product in peers}
+    if len(by_listing) != len(peers):
+        return None  # An alias in a supplied basis is not a second holding.
+    metrics = [_profile(product, dimension) for _, product in peers]
+    reference = next((metric for metric, (_, p) in zip(metrics, peers)
+                      if metric and (dimension != "issuer" or p["kind"] != "stock")), metrics[0])
+    if (not reference or not all(_dated_profile(reference, m, p, dimension)
+                                and m["coverage"] == "complete" for m, (_, p) in zip(metrics, peers))):
+        return None
+    levels = [_known(metric, code) for metric in metrics]
+    level = sum((weight * exposure for weight, exposure in zip(weights, levels)), ZERO)
+    return {"fraction": str(level), "scope": basis["scope"], "scope_label": BASES[basis["scope"]],
+            "as_of": reference["source"]["as_of"], "scheme": reference["scheme"]}, weights, levels, reference
+
+
+def _scenario(basis, peers, candidate, dimension, code, scenario, baseline):
     if not scenario or scenario.get("weight") is None:
         return None, None
-    if basis["scope"] not in BASES or not peers or len(peers) != len(basis["positions"]):
-        return None, "完整同分母的基準成分與權重"
-    weights = [_fraction(row.get("weight")) for row, _ in peers]
-    if None in weights or sum(weights, ZERO) != ONE:
-        return None, "同一分母且合計 100% 的基準權重"
+    if not baseline:
+        return None, "完整同日期、同分類及同分母的基準成分與權重"
+    before_info, weights, existing, reference = baseline
     cp = _profile(candidate, dimension)
-    bp = [_profile(product, dimension) for _, product in peers]
-    if not cp or not all(_like(cp, p) for p in bp):
-        return None, "同日期、同分類的候選與基準曝險"
-    if any(p["coverage"] != "complete" for p in [cp, *bp]):
-        return None, "完整成分或完整比較維度的權重"
-    existing = [_known(p, code) for p in bp]
+    if not _dated_profile(reference, cp, candidate, dimension) or cp["coverage"] != "complete":
+        return None, "同日期、同分類及完整的候選曝險"
     level = _known(cp, code)
-    before = sum((w * existing[i] for i, w in enumerate(weights)), ZERO)
+    before = Decimal(before_info["fraction"])
     size = scenario["weight"]
     if scenario["kind"] == "new_money":
         after = before * (ONE - size) + level * size
@@ -297,10 +364,35 @@ def _scenario(basis, peers, candidate, dimension, code, scenario):
             "assumed_weight": str(size), "from_ticker": scenario.get("from_ticker"),
             "before": str(before), "after": str(after),
             "percentage_point_change": format(((after - before) * 100).normalize(), "f"),
-            "as_of": cp["source"]["as_of"], "scheme": cp["scheme"]}, None
+            "as_of": reference["source"]["as_of"], "scheme": reference["scheme"],
+            **({"baseline_amount": str(scenario["baseline_amount"]),
+                "contribution_amount": str(scenario["amount"])} if scenario.get("amount") is not None else {})}, None
+
+
+def _relation(candidate, peer):
+    if candidate["listing"] == peer["listing"]:
+        return "SAME_LISTING"
+    if candidate["fund_id"] and candidate["fund_id"] == peer["fund_id"]:
+        return "SAME_FUND_DIFFERENT_LISTING"
+    candidate_benchmark = candidate["benchmark_index_id"] or candidate["index_id"]
+    peer_benchmark = peer["benchmark_index_id"] or peer["index_id"]
+    if not candidate_benchmark or candidate_benchmark != peer_benchmark:
+        return "DIFFERENT_OR_UNVERIFIED_INDEX"
+    left, right = candidate["exposure_objective"], peer["exposure_objective"]
+    if left != right and (_nonstandard_objective(left) or _nonstandard_objective(right)):
+        return "SAME_BENCHMARK_DIFFERENT_EXPOSURE"
+    if candidate["index_id"] and candidate["index_id"] == peer["index_id"]:
+        return "SAME_INDEX"
+    return "DIFFERENT_OR_UNVERIFIED_INDEX"
+
+
+def _nonstandard_objective(objective):
+    return bool(objective and (objective["multiple"] != "1" or objective["reset"] != "none"))
 
 
 def _role(candidate, requested, bases, products):
+    if _nonstandard_objective(candidate["exposure_objective"]):
+        return requested if requested in {"satellite", "small"} else None
     if requested in ROLES:
         return requested
     if candidate["universe"] == "region":
@@ -324,16 +416,15 @@ def _assessment(candidate, basis, products, gap, scenario, role):
             peers.append((row, product))
     pairs = []
     for _, peer in peers:
-        relation = ("SAME_LISTING" if candidate["listing"] == peer["listing"] else
-                    "SAME_INDEX" if candidate["index_id"] and candidate["index_id"] == peer["index_id"]
-                    else "DIFFERENT_OR_UNVERIFIED_INDEX")
+        relation = _relation(candidate, peer)
         pairs.append({"ticker": peer["ticker"], "relation": relation,
                       "overlap": _overlap(candidate, peer),
                       "product_comparison": {"candidate": candidate["product_terms"],
                                              "benchmark": peer["product_terms"]} if relation == "SAME_INDEX" else None,
                       "historical_return": _performance_comparison(candidate, peer)})
     dim, code = gap.get("dimension"), gap.get("key")
-    quantitative, needed = _scenario(basis, peers, candidate, dim, code, scenario) if dim and code else (None, None)
+    baseline = _baseline_exposure(basis, peers, dim, code) if dim and code else None
+    quantitative, needed = _scenario(basis, peers, candidate, dim, code, scenario, baseline) if dim and code else (None, None)
     cp = _profile(candidate, dim)
     own = [_profile(p, dim) for _, p in peers]
     comparable = bool(cp and own and len(own) == len(basis["positions"]) and all(_like(cp, p) for p in own))
@@ -363,8 +454,12 @@ def _assessment(candidate, basis, products, gap, scenario, role):
     next_step = needed or ("候選及比較基準同日期、同分類的實際曝險" if incomplete else None)
     if "SAME_LISTING" in comparisons:
         state, added, next_step = "NO_ADDITION", "同一掛牌，既有曝險；也可單純研究這檔。", None
+    elif "SAME_FUND_DIFFERENT_LISTING" in comparisons:
+        state, added, next_step = "NO_ADDITION", "基金級別相同，新增掛牌不增加底層分散；行情各用原掛牌與交易幣別。", None
+    elif "SAME_BENCHMARK_DIFFERENT_EXPOSURE" in comparisons:
+        state, added, next_step = "NO_ADDITION", "基準相同，倍數或重設週期不同，無法當成同等主軸替代；單日倍數不代表長期報酬倍數。", None
     elif "SAME_INDEX" in comparisons:
-        state, added = "NO_ADDITION", "相同指數曝險；如有成本、追蹤、流動性或結構優勢，可作替換候選。"
+        state, added = "NO_ADDITION", "相同指數不增加底層分散；依成本、追蹤、流動性及結構比較替換。"
         next_step = None
     elif role == "core" and (candidate["kind"] == "stock" or candidate["universe"] in {"sector", "theme", "factor"}):
         state, added, next_step = "NO_ADDITION", "單一公司、產業或主題無法提供此處要求的大盤核心曝險。", None
@@ -385,7 +480,8 @@ def _assessment(candidate, basis, products, gap, scenario, role):
     return {"basis": basis["origin"], "basis_label": basis["label"], "scope": basis["scope"],
             "overlap": pairs, "adds": added, "replacement_candidate": "SAME_INDEX" in comparisons, "conclusion": state,
             "conclusion_text": CONCLUSIONS[state], "next_evidence": next_step,
-            "qualitative_exposure": direction, "calculation": quantitative}
+            "qualitative_exposure": direction, "calculation": quantitative,
+            "baseline_exposure": baseline[0] if baseline else None}
 
 
 def _basis(raw):
@@ -396,14 +492,40 @@ def _basis(raw):
         raise ValueError("INVALID_MENU05_BASELINE_POSITIONS")
     symbols = set()
     clean = []
+    by_amount = any(isinstance(row, dict) and row.get("amount") is not None for row in members)
     for row in members:
-        if not isinstance(row, dict) or not _symbol(row.get("ticker")) or row["ticker"] in symbols:
+        if not isinstance(row, dict):
             raise ValueError("INVALID_MENU05_BASELINE_TICKER")
-        symbols.add(row["ticker"])
-        weight = row.get("weight")
-        if weight is not None and _fraction(weight) is None:
-            raise ValueError("INVALID_MENU05_BASELINE_WEIGHT")
-        clean.append({"ticker": row["ticker"], "weight": weight})
+        cash = row.get("kind") == "cash"
+        ticker = None if cash else row.get("ticker")
+        if (not cash and not _symbol(ticker)) or ticker in symbols:
+            raise ValueError("INVALID_MENU05_BASELINE_TICKER")
+        symbols.add(ticker)
+        if by_amount:
+            value = _number(row.get("amount"))
+            if value is None or value < ZERO or row.get("weight") is not None:
+                raise ValueError("INVALID_MENU05_BASELINE_AMOUNT")
+        else:
+            value = _fraction(row.get("weight"))
+            if row.get("weight") is not None and value is None:
+                raise ValueError("INVALID_MENU05_BASELINE_WEIGHT")
+        if cash and raw["scope"] == "equity":
+            if not by_amount:
+                raise ValueError("INVALID_MENU05_EQUITY_CASH_WEIGHT")
+            continue
+        clean.append({"kind": "cash", "weight": value} if cash else {"ticker": ticker, "weight": value})
+    if by_amount:
+        total = sum((row["weight"] for row in clean), ZERO)
+        if total <= ZERO:
+            raise ValueError("INVALID_MENU05_BASELINE_AMOUNT")
+        # The inputs are amounts in one currency. Derive the final residual
+        # from 1 so normalization of repeating fractions adds up exactly.
+        for row in clean:
+            row["weight"] /= total
+        clean[-1]["weight"] = ONE - sum((row["weight"] for row in clean[:-1]), ZERO)
+    for row in clean:
+        if row["weight"] is not None:
+            row["weight"] = str(row["weight"])
     return {"origin": raw["origin"], "scope": raw["scope"], "positions": clean,
             "label": ("使用者指定的假設組合" if raw["origin"] == "user_specified" else "一般大盤對照"),
             "missing": []}
@@ -427,13 +549,25 @@ def _request(payload):
         raise ValueError("INVALID_MENU05_GAP")
     scenario = payload.get("scenario")
     if scenario is not None:
-        if (not isinstance(scenario, dict) or scenario.keys() - {"kind", "weight", "from_ticker"}
-                or scenario.get("kind") not in {"new_money", "from_holding"}
-                or (scenario.get("weight") is not None and _fraction(scenario["weight"]) is None)
-                or (scenario.get("kind") == "from_holding" and scenario.get("weight") is not None
-                    and not _symbol(scenario.get("from_ticker")))):
+        if (not isinstance(scenario, dict)
+                or scenario.keys() - {"kind", "weight", "from_ticker", "amount", "baseline_amount"}
+                or scenario.get("kind") not in {"new_money", "from_holding"}):
             raise ValueError("INVALID_MENU05_SCENARIO")
-        scenario = scenario | {"weight": _fraction(scenario.get("weight"))}
+        weight = _fraction(scenario.get("weight"))
+        if scenario.get("weight") is not None and weight is None:
+            raise ValueError("INVALID_MENU05_SCENARIO")
+        if scenario.get("amount") is not None or scenario.get("baseline_amount") is not None:
+            amount, original = _number(scenario.get("amount")), _number(scenario.get("baseline_amount"))
+            if weight is not None or amount is None or original is None or amount < ZERO or original <= ZERO:
+                raise ValueError("INVALID_MENU05_SCENARIO_AMOUNT")
+            total = original + amount if scenario["kind"] == "new_money" else original
+            if amount > total:
+                raise ValueError("INVALID_MENU05_SCENARIO_AMOUNT")
+            weight = amount / total
+            scenario = scenario | {"amount": amount, "baseline_amount": original}
+        if scenario["kind"] == "from_holding" and weight is not None and not _symbol(scenario.get("from_ticker")):
+            raise ValueError("INVALID_MENU05_SCENARIO")
+        scenario = scenario | {"weight": weight}
     baseline = _basis(payload["baseline"]) if payload.get("baseline") is not None else None
     return tickers, gap, scenario, baseline
 
@@ -463,7 +597,7 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
     request = {"tickers": tickers, "discover": not tickers,
                "dimension": gap.get("dimension"), "exposure_key": gap.get("key"),
                "role": gap.get("role"),
-               "baseline_tickers": [x["ticker"] for x in baseline["positions"]] if baseline else []}
+               "baseline_tickers": [x["ticker"] for x in baseline["positions"] if x.get("ticker")] if baseline else []}
     if fetcher is None:
         return dict(output, status="TOOL_FETCH_REQUIRED", operation="research_facts",
                     public_query=request, next_evidence="發行人、交易所或指數公司資料")
@@ -533,7 +667,10 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
         item = {
             "ticker": candidate["ticker"], "requested_ticker": ticker,
             "venue": candidate["venue"], "currency": candidate["currency"],
-            "index_id": candidate["index_id"], "strategy": candidate["strategy"],
+            "fund_id": candidate["fund_id"], "market_quote": candidate["market_quote"],
+            "exposure_objective": candidate["exposure_objective"],
+            "index_id": candidate["index_id"], "benchmark_index_id": candidate["benchmark_index_id"],
+            "strategy": candidate["strategy"],
             "market_scope": candidate["market_scope"],
             "exposures": {axis: {"source": profile["source"], "coverage": profile["coverage"],
                                  "scheme": profile["scheme"],

@@ -1,0 +1,158 @@
+{
+  "Arthur": [
+    {
+      "case": 1,
+      "state": "FAIL",
+      "actual": "['SAME_INDEX', True, 'SAME_INDEX', True]"
+    },
+    {
+      "case": 2,
+      "state": "FAIL",
+      "actual": "INVALID_MENU05_SCENARIO"
+    },
+    {
+      "case": 3,
+      "state": "FAIL",
+      "actual": "INVALID_MENU05_BASELINE_TICKER"
+    },
+    {
+      "case": 4,
+      "state": "PASS",
+      "actual": [
+        "WORTH_COMPARING",
+        "NO_ADDITION"
+      ]
+    },
+    {
+      "case": 5,
+      "state": "PASS",
+      "actual": [
+        "LOWER_BOUND",
+        "0.05",
+        "INCOMPARABLE"
+      ]
+    },
+    {
+      "case": 6,
+      "state": "FAIL",
+      "actual": "'market_quote'"
+    }
+  ],
+  "Joseph": [
+    {
+      "case": 1,
+      "state": "FAIL",
+      "actual": "['SAME_INDEX', True, 'SAME_INDEX', True]"
+    },
+    {
+      "case": 2,
+      "state": "FAIL",
+      "actual": "INVALID_MENU05_SCENARIO"
+    },
+    {
+      "case": 3,
+      "state": "FAIL",
+      "actual": "INVALID_MENU05_BASELINE_TICKER"
+    },
+    {
+      "case": 4,
+      "state": "PASS",
+      "actual": [
+        "WORTH_COMPARING",
+        "NO_ADDITION"
+      ]
+    },
+    {
+      "case": 5,
+      "state": "PASS",
+      "actual": [
+        "LOWER_BOUND",
+        "0.05",
+        "INCOMPARABLE"
+      ]
+    },
+    {
+      "case": 6,
+      "state": "FAIL",
+      "actual": "'market_quote'"
+    }
+  ],
+  "MOU": [
+    {
+      "case": 1,
+      "state": "FAIL",
+      "actual": "['SAME_INDEX', True, 'SAME_INDEX', True]"
+    },
+    {
+      "case": 2,
+      "state": "FAIL",
+      "actual": "INVALID_MENU05_SCENARIO"
+    },
+    {
+      "case": 3,
+      "state": "FAIL",
+      "actual": "INVALID_MENU05_BASELINE_TICKER"
+    },
+    {
+      "case": 4,
+      "state": "PASS",
+      "actual": [
+        "WORTH_COMPARING",
+        "NO_ADDITION"
+      ]
+    },
+    {
+      "case": 5,
+      "state": "PASS",
+      "actual": [
+        "LOWER_BOUND",
+        "0.05",
+        "INCOMPARABLE"
+      ]
+    },
+    {
+      "case": 6,
+      "state": "FAIL",
+      "actual": "'market_quote'"
+    }
+  ],
+  "Lilian": [
+    {
+      "case": 1,
+      "state": "FAIL",
+      "actual": "['SAME_INDEX', True, 'SAME_INDEX', True]"
+    },
+    {
+      "case": 2,
+      "state": "FAIL",
+      "actual": "INVALID_MENU05_SCENARIO"
+    },
+    {
+      "case": 3,
+      "state": "FAIL",
+      "actual": "INVALID_MENU05_BASELINE_TICKER"
+    },
+    {
+      "case": 4,
+      "state": "PASS",
+      "actual": [
+        "WORTH_COMPARING",
+        "NO_ADDITION"
+      ]
+    },
+    {
+      "case": 5,
+      "state": "PASS",
+      "actual": [
+        "LOWER_BOUND",
+        "0.05",
+        "INCOMPARABLE"
+      ]
+    },
+    {
+      "case": 6,
+      "state": "FAIL",
+      "actual": "'market_quote'"
+    }
+  ]
+}

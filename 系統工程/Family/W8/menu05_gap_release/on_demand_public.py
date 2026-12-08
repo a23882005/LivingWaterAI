@@ -21,6 +21,15 @@ def _load_holding_identity():
     spec.loader.exec_module(obj)
     return obj
 
+def _load_menu05():
+    spec = importlib.util.spec_from_file_location(
+        "family_menu05_gap_research", Path(__file__).with_name("menu05_gap_research.py"))
+    if spec is None or spec.loader is None:
+        raise RuntimeError("FAMILY_MENU05_HELPER_MISSING")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 def _validate_articles(articles, max_items):
     if not isinstance(articles,list) or len(articles)>max_items:
         raise ValueError("TRUSTED_PUBLIC_ARTICLES_REQUIRED")
@@ -120,11 +129,7 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
     def research_candidates(payload):
         if isinstance(payload, dict) and "intent" in payload:
             auth.require_login()
-            spec = importlib.util.spec_from_file_location(
-                "family_menu05_gap_research", Path(__file__).with_name("menu05_gap_research.py"))
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module.run(
+            return _load_menu05().run(
                 payload, fetcher=trusted_public_fetcher,
                 read_snapshot=official_entry.current_snapshot if compare_holdings else None,
                 identity=_load_holding_identity(), target_reader=research_target_reader,
@@ -142,6 +147,17 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                     "message":"請提供想研究的產業或ETF／股票代碼。",
                     "trade_authorization":"NONE"}
         auth.require_login()
+        module = _load_menu05()
+        policy = module.listing_policy()
+        tickers, retired = module.research_tickers(tickers, policy)
+        _, retired_theme = module.research_tickers(re.findall(r"[A-Z][A-Z0-9_.-]*", theme.upper()), policy)
+        retired = list(dict.fromkeys(retired + retired_theme))
+        notice = module.listing_notice(policy, retired) if retired else {}
+        if retired_theme:
+            theme = ""
+        if retired and not (tickers or theme.strip()):
+            return {"status":"RESEARCH_SCOPE","candidate_instruments":[],"allocation_change":False,
+                    "trade_authorization":"NONE",**notice}
         comparison={}
         if compare_holdings and tickers:
             current=official_entry.current_snapshot()
@@ -150,7 +166,11 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
         searches=[]
         if theme.strip():
             searches.append(("theme",theme.strip()+" ETF 股票 投資",5))
-        searches.extend((x,x+" stock ETF 股票",3) for x in tickers)
+        listing = policy["listing"]
+        searches.extend(
+            (x, f"{x} {listing['exchange']} {listing['currency']} {policy['isin']} ETF"
+             if x == listing["ticker"] else x+" stock ETF 股票", 3) for x in tickers
+        )
         evidence={}
         for item,query,n in searches:
             evidence[item]=_fetch_or_handoff(trusted_public_fetcher,"research_candidates",query,n)
@@ -158,7 +178,7 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
             return {"status":"TOOL_FETCH_REQUIRED","operation":"research_candidates",
                     "source_queries":[{"name":item,"query":query,"max_items":n}
                                       for item,query,n in searches],
-                    "trade_authorization":"NONE"}
+                    "trade_authorization":"NONE",**notice}
         return {"status":"RESEARCH_EVIDENCE",
                 "theme":theme.strip(),
                 "candidate_instruments":[
@@ -173,7 +193,7 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                 "theme_news":evidence.get("theme",{}).get("headlines",[]),
                 "allocation_change":False,"buy_recommendation":"NOT_EVALUATED",
                 "source":"TRUSTED_CHATGPT_ON_DEMAND_PUBLIC_SEARCH",
-                "trade_authorization":"NONE"}
+                "trade_authorization":"NONE",**notice}
 
     def account(payload):
         if not isinstance(payload,dict) or set(payload)-{"action","current_password","new_password"}:

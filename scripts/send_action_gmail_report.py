@@ -11,6 +11,11 @@ from email.message import EmailMessage
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+if __name__ == "__main__" and not __package__:
+    from ib_market_history_update import RETIRED_LONDON_SYMBOLS, VALU_SYMBOL, verified_valu_csv
+else:
+    from scripts.ib_market_history_update import RETIRED_LONDON_SYMBOLS, VALU_SYMBOL, verified_valu_csv
+
 DEPLOY_NAME = "LivingWaterAI 11h Verified V70.3 Site Deploy"
 LIVE_READBACK_STEP = "Verify Hostinger homepage and live JSON"
 
@@ -57,13 +62,17 @@ def macro_lines(data, label):
     return lines + rows
 
 FAMILY_WATCHLIST = {
-    "Joseph": ["VALL.L", "VWRA.L", "VT", "SOXX", "QQQ", "NVDA", "PPH", "NATO.CN", "IBKR", "SGOV"],
+    "Joseph": [VALU_SYMBOL, "VWRA.L", "VT", "SOXX", "QQQ", "NVDA", "PPH", "NATO.CN", "IBKR", "SGOV"],
     "MOU": ["SGOV", "VT", "NVDA", "QQQ", "SOXX", "DRAM", "GOOG", "SMH", "MSFT", "ZTS", "IBKR", "0050.TW"],
 }
 
-def read_latest_close(root, symbol):
+def read_latest_close(root, symbol, item=None):
     csv_path = next(iter(root.rglob(symbol.replace("/", "_") + ".csv")), None)
     if not csv_path:
+        return None, None, None
+    if symbol == VALU_SYMBOL and (
+        not item or item.get("status") != "OK" or not verified_valu_csv(csv_path, item)
+    ):
         return None, None, None
     try:
         with csv_path.open(newline="", encoding="utf-8-sig") as f:
@@ -91,14 +100,17 @@ def history_lines(root, region):
     report = next((load_json(p) for p in manifests if load_json(p)), None)
     if not report:
         return [f"{region}歷史資料：artifact 中未找到 manifest.json。"]
-    items = report.get("items", {})
+    items = {symbol: item for symbol, item in report.get("items", {}).items()
+             if symbol not in RETIRED_LONDON_SYMBOLS}
     counts = {}
     lines = [f"{region}歷史資料：{len(items)} 個標的；來源 {report.get('data_source','未標示')}；更新時間 UTC {report.get('generated_utc','未標示')}"]
     for symbol, row in items.items():
         status = row.get("status", "未標示")
+        date, close, pct = read_latest_close(root, symbol, row)
+        if symbol == VALU_SYMBOL and close is None:
+            status = "倫敦美元行情待核"
         counts[status] = counts.get(status, 0) + 1
-        date, close, pct = read_latest_close(root, symbol)
-        date = date or row.get("latest_observation", "日期未標示")
+        date = date or (row.get("latest_observation") if symbol != VALU_SYMBOL else None) or "日期未標示"
         lines.append(f"- {symbol}: {status} | 收盤日期 {date} | 收盤 {fmt_close(close)} | 日漲跌幅 {fmt_pct(pct)} | 歷史筆數 {row.get('rows','NA')}")
     lines.insert(1, "狀態統計：" + (", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "無"))
     return lines
@@ -108,16 +120,18 @@ def family_market_lines(cache_root=Path("data/market_history")):
     for client, symbols in FAMILY_WATCHLIST.items():
         for symbol in symbols:
             owners.setdefault(symbol, []).append(client)
-    lines = ["Joseph／MOU 全部已記錄標的：最新有效收盤價與相對前一交易日漲跌幅"]
+    lines = ["Joseph／MOU 關注清單：最新有效收盤價與相對前一交易日漲跌幅"]
     for symbol, clients in owners.items():
         region = "taiwan" if symbol.endswith((".TW", ".TWO")) else "global"
         root = cache_root / region
         report = load_json(root / "manifest.json") or {}
         row = (report.get("items") or {}).get(symbol, {})
         status = row.get("status", "NO_DATA")
-        date, close, pct = read_latest_close(root, symbol)
-        date = date or row.get("latest_observation", "無資料")
-        if close is None and status == "OK":
+        date, close, pct = read_latest_close(root, symbol, row)
+        date = date or (row.get("latest_observation") if symbol != VALU_SYMBOL else None) or "無資料"
+        if symbol == VALU_SYMBOL and close is None:
+            status = "倫敦美元行情待核"
+        elif close is None and status == "OK":
             status = "CSV缺少有效收盤資料"
         lines.append(f"- {symbol}｜{'、'.join(clients)}｜資料日期 {date}｜收盤 {fmt_close(close)}｜日漲跌幅 {fmt_pct(pct)}｜狀態 {status}")
     return lines

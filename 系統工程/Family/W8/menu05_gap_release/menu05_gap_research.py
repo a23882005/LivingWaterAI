@@ -1,10 +1,12 @@
 """Menu 05 public facts and portfolio comparison. No write or trade path."""
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+import json
+from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.0"
+RELEASE = "Family.Menu05.GapResearch.v1.1.1"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",
@@ -45,9 +47,47 @@ def _symbol(value):
     return isinstance(value, str) and SYMBOL.fullmatch(value) is not None
 
 
-def _venue(value):
+def _venue(value, venues=VENUES):
     key = re.sub(r"[^A-Z0-9]", "", _text(value).upper())
-    return VENUES.get(key, key)
+    return venues.get(key, key)
+
+
+def listing_policy():
+    return json.loads(Path(__file__).with_name("VALU_product_identity.json").read_text(encoding="utf-8"))
+
+
+def research_tickers(tickers, policy):
+    retired = set(policy["active_selection"]["retired_tickers"])
+    listing = policy["listing"]
+    alias = policy["market_data"]["yahoo_symbol"].upper()
+    current, history = [], []
+    for ticker in tickers:
+        if ticker.split(".", 1)[0] in retired:
+            history.append(ticker)
+        else:
+            current.append(listing["ticker"] if ticker == alias else ticker)
+    return list(dict.fromkeys(current)), history
+
+
+def _matches_active_listing(product, policy):
+    symbol = product["ticker"].split(".", 1)[0]
+    listing = policy["listing"]
+    if symbol != listing["ticker"]:
+        return True
+    return (
+        product["listing"] == (listing["ticker"], _venue(listing["exchange"]), listing["currency"])
+        and product["isin"] == policy["isin"]
+    )
+
+
+def listing_notice(policy, retired):
+    listing = policy["listing"]
+    return {
+        "retired_requested_tickers": retired,
+        "current_listing": {"ticker": listing["ticker"], "venue": listing["exchange"],
+                            "currency": listing["currency"], "isin": policy["isin"]},
+        "message": f"現行研究使用 {listing['ticker']} 倫敦美元掛牌。舊掛牌的持倉及成交依帳本原樣辨識。",
+    }
 
 
 def _source(value, kinds, today):
@@ -96,10 +136,10 @@ def _composition(raw, today, *, issuer):
             "scheme": raw["scheme"], "weights": values}
 
 
-def _product(row, today):
+def _product(row, today, venues):
     if not isinstance(row, dict):
         return None
-    ticker, venue, currency = row.get("ticker"), _venue(row.get("venue")), _text(row.get("currency"))
+    ticker, venue, currency = row.get("ticker"), _venue(row.get("venue"), venues), _text(row.get("currency"))
     kind, universe = row.get("kind"), row.get("universe")
     identity, method = row.get("identity_source"), row.get("method_source")
     if (not _symbol(ticker) or not venue or not re.fullmatch(r"[A-Z]{3}", currency)
@@ -130,7 +170,7 @@ def _product(row, today):
                         "scheme": row["issuer_scheme"], "weights": {issuer_id: ONE}}
     return {
         "listing": listing, "ticker": ticker, "aliases": aliases, "kind": kind,
-        "venue": venue, "currency": currency, "identity_source": identity,
+        "venue": venue, "currency": currency, "identity_source": identity, "isin": _text(row.get("isin")),
         "method_source": method if verified_method else None,
         "index_id": _text(row.get("index_id")) if verified_method else "",
         "strategy": _text(row.get("strategy")) if verified_method else "",
@@ -199,13 +239,13 @@ def _qualified_symbol(row):
     return ticker
 
 
-def _private_bases(snapshot, identity, target_reader):
+def _private_bases(snapshot, identity, target_reader, venues):
     tables = snapshot.get("tables", {})
     entries = tables.get("portfolio_instrument", [])
     current = []
     for ticker in identity.holdings_tickers(snapshot, limit=None):
         matching = [row for row in entries if row.get("ticker") == ticker]
-        listings = {(_qualified_symbol(row), _venue(row.get("exchange_code")),
+        listings = {(_qualified_symbol(row), _venue(row.get("exchange_code"), venues),
                      _text(row.get("quote_currency"))) for row in matching}
         if len(listings) != 1 or not all(next(iter(listings))):
             current.append({"unresolved": True})
@@ -222,7 +262,7 @@ def _private_bases(snapshot, identity, target_reader):
         target.update(version=approved["version"], as_of=approved["confirmed_at_utc"], missing=[],
                       positions=[{
                           "ticker": _qualified_symbol({"ticker": row["ticker"], "exchange_code": row["exchange"]}),
-                          "venue": _venue(row["exchange"]), "currency": row["currency"],
+                          "venue": _venue(row["exchange"], venues), "currency": row["currency"],
                           "weight": str(Decimal(row["weight_units"]) / 1_000_000),
                       } for row in approved["lines"]])
     return [
@@ -438,11 +478,21 @@ def _request(payload):
     return tickers, gap, scenario, baseline
 
 
-def _get_facts(fetcher, request, today, limit=8):
+def _get_facts(fetcher, request, today, venues, policy, limit=8):
     result = fetcher("research_facts", request, limit)
     if not isinstance(result, list) or len(result) > limit:
         raise ValueError("TRUSTED_MENU05_FACTS_REQUIRED")
-    return [product for row in result if (product := _product(row, today))]
+    products = []
+    listing = policy["listing"]
+    for row in result:
+        product = _product(row, today, venues)
+        if not product or not _matches_active_listing(product, policy):
+            continue
+        if (product["ticker"] == listing["ticker"] and product["performance"]
+                and product["performance"]["currency"] != listing["currency"]):
+            product["performance"] = None
+        products.append(product)
+    return products
 
 
 def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
@@ -450,6 +500,12 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
     intent = payload["intent"]
     output = {"release": RELEASE, "allocation_change": False, "trade_authorization": "NONE",
               "candidate_instruments": [], "research_only": True}
+    policy = listing_policy()
+    tickers, retired = research_tickers(tickers, policy)
+    if retired:
+        output.update(listing_notice(policy, retired))
+        if not tickers:
+            return dict(output, status="RESEARCH_SCOPE")
     if intent in {"allocation", "deployment"}:
         output["route"] = "03" if intent == "allocation" else "04"
     if intent == "fill_gap" and not _text(gap.get("description")):
@@ -463,28 +519,33 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
     request = {"tickers": tickers, "discover": not tickers,
                "dimension": gap.get("dimension"), "exposure_key": gap.get("key"),
                "role": gap.get("role"),
-               "baseline_tickers": [x["ticker"] for x in baseline["positions"]] if baseline else []}
+               "baseline_tickers": research_tickers([x["ticker"] for x in baseline["positions"]], policy)[0]
+               if baseline else []}
     if fetcher is None:
         return dict(output, status="TOOL_FETCH_REQUIRED", operation="research_facts",
                     public_query=request, next_evidence="發行人、交易所或指數公司資料")
     today = datetime.now(timezone.utc).date()
-    products = _get_facts(fetcher, request, today, limit=16)
+    venues = VENUES | {_venue(alias): policy["listing"]["exchange"] for alias in policy["listing_aliases"]}
+    products = _get_facts(fetcher, request, today, venues, policy, limit=16)
     snapshot = read_snapshot() if read_snapshot else None
-    bases = _private_bases(snapshot, identity, target_reader) if snapshot is not None else []
+    bases = _private_bases(snapshot, identity, target_reader, venues) if snapshot is not None else []
     if baseline:
         bases.append(baseline)
-    supplied_candidates = list(products)
+    retired_symbols = set(policy["active_selection"]["retired_tickers"])
+    supplied_candidates = [product for product in products
+                           if product["ticker"].split(".", 1)[0] not in retired_symbols]
     # Look up each authorized listing individually without sending quantities,
     # weights, household identity, or a portfolio description to search.
     lookups = set()
     for basis in bases:
         for row in basis["positions"]:
             symbol = row.get("ticker")
-            if symbol and symbol not in lookups and not _resolve(
+            if (symbol and symbol.split(".", 1)[0] not in retired_symbols
+                    and symbol not in lookups and not _resolve(
                 products, symbol, venue=row.get("venue"), currency=row.get("currency")
-            ):
+            )):
                 lookups.add(symbol)
-                products.extend(_get_facts(fetcher, {"tickers": [symbol]}, today, limit=4))
+                products.extend(_get_facts(fetcher, {"tickers": [symbol]}, today, venues, policy, limit=4))
     candidate_requests = tickers or [p["ticker"] for p in supplied_candidates
                                     if p["ticker"] not in request["baseline_tickers"]]
     seen = set()
@@ -551,7 +612,14 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
             "evidence": evidence,
         }
         if snapshot is not None:
-            held = identity.holding_match(snapshot, ticker)
+            if ticker == policy["listing"]["ticker"]:
+                positions = bases[0]["positions"]
+                held = any((p.get("ticker"), p.get("venue"), p.get("currency")) == candidate["listing"]
+                           for p in positions)
+                if not held and any(p.get("unresolved") for p in positions):
+                    held = None
+            else:
+                held = identity.holding_match(snapshot, ticker)
             item["held_in_current_portfolio"] = held
             if held is None:
                 item["holding_comparison_message"] = "無法確認是否為同一檔"

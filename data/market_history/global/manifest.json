@@ -82,12 +82,6 @@
       "rows": 5610,
       "last_verified_utc": "2026-12-07T03:57:32.217031+00:00"
     },
-    "VALL.L": {
-      "status": "OK",
-      "latest_observation": "2026-12-04",
-      "rows": 77,
-      "last_verified_utc": "2026-12-07T03:57:32.217031+00:00"
-    },
     "VWRA.L": {
       "status": "OK",
       "latest_observation": "2026-12-04",

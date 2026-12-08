@@ -4,7 +4,7 @@
   "resources": [
     {
       "path": "config/ib_global_symbols.txt",
-      "git_blob": "238556ad7ba4f0b172580e6126a872e2f2e4249b",
+      "git_blob": "eed6413bb4c8c5ac130ec100c7ccbd5808d568c3",
       "category": "readonly_resource",
       "policy_ref": "source.runtime",
       "state": "Close",

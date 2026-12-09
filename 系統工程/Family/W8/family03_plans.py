@@ -162,16 +162,68 @@ def initial(history):
             "final":None}
 
 
-def current_symbols(projection):
+def holdings_time(value):
+    when = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else value
+    if when.utcoffset() is None:
+        raise ValueError("FAMILY03_HOLDINGS_TIMEZONE_REQUIRED")
+    return when.astimezone(timezone.utc)
+
+
+def holdings_round_time(state, history, trusted, work_opened, new_round):
+    saved = state.get("holdings_cutoff_utc")
+    if not new_round and saved:
+        return holdings_time(saved).isoformat()
+    if trusted is None and history and not new_round:
+        # Older progress logs did not store a separate cutoff. This column
+        # is explicitly labelled 台灣時間, including older naive values.
+        try:
+            last = datetime.fromisoformat(str(history[-1].get("台灣時間")).replace("Z", "+00:00"))
+        except ValueError:
+            pass
+        else:
+            if last.utcoffset() is None:
+                last = last.replace(tzinfo=timezone(timedelta(hours=8)))
+            trusted = last
+    return holdings_time(trusted if trusted is not None else work_opened).isoformat()
+
+
+def holding_choices(projection, cutoff):
     latest={}
     for row in projection["ledger_only_positions"]:
-        key=row["account_key"],row["symbol"]
-        if key not in latest or row["observed_at"]>latest[key]["observed_at"]:
-            latest[key]=row
-    rows=[*latest.values(),*projection["analysis_security_positions"]]
-    return {r["symbol"] for r in rows if r.get("symbol") and
-            ((r.get("quantity") is not None and Decimal(str(r["quantity"]))>0) or
-             (r.get("quantity") is None and r.get("source_fields",{}).get("reported_market_value_twd")))}
+        key = row["account_key"], row["instrument_key"]
+        source = row["source_row"]
+        observed = holdings_time(row["observed_at"])
+        received = max((holdings_time(source[k]) for k in
+                        ("recorded_at_utc", "created_at_utc", "received_at_utc") if source.get(k)),
+                       default=observed)
+        rank = (observed, received)
+        if key not in latest or rank >= latest[key][0]:
+            latest[key] = (rank, row)
+    rows = [*(entry[1] for entry in latest.values()), *projection["analysis_security_positions"]]
+    positive, zero, pending = set(), set(), set(projection["source_layer_conflicts"])
+    for row in rows:
+        symbol = row.get("symbol")
+        if not symbol or symbol in ("USD_CASH", "CASH_USD", "TWD_CASH"):
+            continue
+        quantity = row.get("quantity")
+        source = row["source_row"]
+        reference = source.get("position_source_reference") or source.get("source_reference")
+        if quantity is None or not reference or source.get("position_source_kind") in (
+                "UNKNOWN", "NOT_PROVIDED", "USER_ESTIMATE"):
+            pending.add(symbol)
+        elif Decimal(quantity) > 0:
+            positive.add(symbol)
+        else:
+            zero.add(symbol)
+    owned = sorted(positive)
+    known_zero = sorted(zero - pending - positive)
+    status = "已核持倉" if owned else "已核實無正股數" if known_zero and not pending else "待核"
+    return dict(owned=owned, known_zero=known_zero, pending=sorted(pending), cutoff=cutoff, status=status)
+
+
+def holding_question_context(view):
+    return {"持倉截止時間": view["cutoff"], "持倉核對": view["status"], "持倉待核標的": view["pending"],
+            **({"持倉提示": "本輪缺已核實股數，可先略過換出評估。"} if view["status"] == "待核" else {})}
 
 
 def available_bands(maximum):
@@ -381,14 +433,25 @@ def progress_receipt(path, member, payload, reader):
 
 def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                  target_key, market_reader=None, comparison_market_reader=None,
-                 document_source=None, progress_path=None):
+                 document_source=None, progress_path=None, holdings_evaluated_at=None,
+                 new_holdings_round=False):
     folder=Path(folder)
     progress_name = member + "_03_股票配置選擇進度.xlsx"
     progress = Path(progress_path) if progress_path is not None else folder / progress_name
     pool=folder/POOL_NAME
     bench=folder/"標的績效基準資料.xlsx"
+    work_opened = datetime.now(timezone.utc)
+
+    def cutoff(state, history):
+        return holdings_round_time(state, history, holdings_evaluated_at, work_opened,
+                                   new_holdings_round is True)
+
+    def holdings_at(snapshot, stamp):
+        return holding_choices(project_holdings(snapshot, evaluation_at=stamp), stamp)
+
     legacy=guide.menu_handler(entry,member,folder,calc,market_reader=market_reader,
-                              progress_path=progress)
+                              progress_path=progress, holdings_cutoff=cutoff,
+                              holdings_at=holdings_at, holdings_context=holding_question_context)
     def run(payload, *, preview_snapshot=None, evaluated_at=None, preview_progress=None):
         snapshot=entry.current_snapshot() if preview_snapshot is None else preview_snapshot
         selected_progress = progress if preview_progress is None else Path(preview_progress)
@@ -404,6 +467,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         catalog=pool_rows(pool)
         versions=old_versions(history)
         st=initial(history)
+        source_revision = snapshot["source_sha256"]
         if history and json.loads(history[-1]["作答後有效答案"]).get("schema")!=2 and action not in ("history","start_plans","restore","lookup","account_preview"):
             # Preserve resumability of older partial interviews.
             if "review" not in json.loads(history[-1]["作答後有效答案"]):
@@ -452,12 +516,19 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         else:
             if set(payload)-{"key","reply","revision","question_id","action"} or action not in (None,"start_plans"):
                 raise ValueError("未知的家人 03 操作")
-            owned=current_symbols(project_holdings(snapshot))
+            round_cutoff = cutoff(st, history)
             p=st["plans"][st["slot"]]
             key=st["step"]
             role=st.get("role","主軸")
             oldprefs=guide.QUESTIONS
             info={"方案":SLOTS[st["slot"]]}
+            if key in ("replace", "symbol"):
+                holding_view = holdings_at(snapshot, round_cutoff)
+                owned = set(holding_view["owned"])
+                info.update(holding_question_context(holding_view))
+                # Unrelated edits to the live database don't change this
+                # round's verified holdings or invalidate the answer.
+                source_revision = digest(holding_view)
             lesson="mix"
             if key=="home":
                 title,options="你想設計或查看哪一個方案？",list(SLOTS)
@@ -475,6 +546,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 if key=="replace":
                     picked=p["prefs"].get("replace",[])
                     if not isinstance(picked,list):picked=[picked]
+                    picked=[s for s in picked if s in owned]
                     options=["完成換出選擇" if picked else "保留全部"]+sorted(owned-set(picked))
                     info["已勾選"]=picked
                 lesson=key
@@ -494,7 +566,9 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 opts=[s for s in catalog[role] if s not in p["layers"][role] and (not allowed or s in allowed)]
                 options=sorted(opts,key=lambda s:s not in owned)
                 title=f"{role}還有 {p['targets'][role]-sum(p['layers'][role].values())}% 可分配，想選哪一檔？"
-                info["候選資料"]={s:{**catalog[role][s],"本人現有":s in owned} for s in options}
+                zeros = set(holding_view["known_zero"])
+                info["候選資料"]={s:{**catalog[role][s],"本人現有":True if s in owned else False if s in zeros else None}
+                                for s in options}
                 meta,_=calc.workbook(bench)
                 prices=market_data(options,meta)
                 for s,card in info["候選資料"].items():
@@ -549,7 +623,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 options=[*options,"暫存並回三方案"]
             video=guide.question(lesson)["影片"]
             prompt={"status":"FAMILY03_QUESTION","key":key,"問題":title,"選項":options,"影片":video,**info}
-            stamp=digest([revision,snapshot["source_sha256"],prompt])
+            stamp=digest([revision,source_revision,prompt])
             prompt.update(revision=revision,question_id=stamp,查詢入口={"action":"history"})
             if "reply" not in payload:
                 if action == "start_plans":
@@ -560,6 +634,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 raise ValueError("FAMILY03_RELOAD_QUESTION")
             if choice==HISTORY:
                 return run({"action":"history"})
+            st["holdings_cutoff_utc"] = round_cutoff
             if choice=="暫存並回三方案":
                 st.setdefault("resume",{})[str(st["slot"])]={
                     k:st[k] for k in ("step","role","band","theme","symbol","weight_range","from","to") if k in st}
@@ -607,8 +682,9 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 next_layer(st)
             elif key in ("fund","amount","replace"):
                 if key=="replace":
+                    p["prefs"]["replace"] = picked
                     if choice not in ("完成換出選擇","保留全部"):
-                        p["prefs"].setdefault("replace",[]).append(choice)
+                        p["prefs"]["replace"].append(choice)
                 else:
                     p["prefs"][key]=choice
                 funding=oldprefs["fund"][1].index(p["prefs"]["fund"])
@@ -656,7 +732,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                     st["step"]="home"
                 else:
                     st["step"]="review"
-        return write(st,prompt,choice,key,history,revision,snapshot,progress,folder,member,calc)
+        return write(st,prompt,choice,key,history,revision,source_revision,progress,folder,member,calc)
 
     def evaluate(plans, all_six):
         meta,exposures=calc.workbook(bench)
@@ -749,8 +825,8 @@ def prepare_progress_update(staged, observed, *, file_id, downloaded_id,
             }}
 
 
-def write(st,q,choice,key,history,revision,snapshot,progress,folder,member,calc):
-    event_id=digest([revision,snapshot["source_sha256"],key,choice,st])
+def write(st,q,choice,key,history,revision,source_revision,progress,folder,member,calc):
+    event_id=digest([revision,source_revision,key,choice,st])
     stage={"save":"本人已儲存版本","final":"本人指定最後方案","restore":"從歷史複製"}.get(key,"本人暫選")
     now=datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds")
     event={"id":event_id,"time":now,"key":key,"title":q["問題"],"options":q["選項"],

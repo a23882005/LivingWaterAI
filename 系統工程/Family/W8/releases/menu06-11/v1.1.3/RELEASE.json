@@ -1,0 +1,19 @@
+{
+  "release": "Family.Menu06-11.CashSettlement.v1.1.3",
+  "menus": [
+    6,
+    11
+  ],
+  "baseline_sha256": "f24b395b1022ade2562802abca1085c6b52e64bfc21498307b71c9205bd65184",
+  "overlay": {
+    "buy_cash": "d94a4cf0ad329317c06a8e12343e5a36243d385ff997c8b2c6ce5f01aab09e4d",
+    "cash_movements": "5267ec0e3800e16f28a19e0dd5adf5865f1c346db40edfb8460fce4f145a59c8",
+    "funding_handoff": "e206c8830f6a695993349ec9065e11fe93902388a55acf5c8f0c205074de5462",
+    "menu06_11_entry": "5cdf05006113e83dae62448a2acfff3f35e02358ac913cb691fa95dbfc10526c",
+    "menu06_11_flow": "e20e2d6f4a8a46f38e05f534032489234161498394f822133319f9052fb0058b",
+    "official_mutations": "73709151dee27a851044719226a12a787bdd5bed30b8668efd6be191556e2e89",
+    "on_demand_drive_io": "106218cd6b8ecdd870b642ffca2eee1b968321410d0b4ee9a258720a325ef3d3",
+    "on_demand_mutations": "15a65ccefc50243270409c322f015a687ab6e6bece1b42403caed493d333c095",
+    "trade_flow": "27d2a292bdeba39abddc98faed142fafbe40d1c1572439ee94129afe08a491a8"
+  }
+}

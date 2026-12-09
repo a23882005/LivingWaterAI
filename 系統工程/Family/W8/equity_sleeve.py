@@ -56,14 +56,15 @@ def exposure(weights, rows):
             "範圍": "只列有資料且口徑相同的共同成分或產業。各基金資料日可能不同，未列項目仍可能重疊。"}
 
 
-def series(symbol, meta):
+def series(symbol, meta, *, with_basis=False):
     if symbol == "AVGV":
         path = Path(__file__).with_name("avgv_adjusted_close.csv")
-        if not path.is_file():
-            return None
-        with path.open(encoding="utf-8", newline="") as stream:
-            values = {row["Date"]: float(row["Adj Close"]) for row in csv.DictReader(stream)}
-        return ("USD", values) if values else None
+        values = {}
+        if path.is_file():
+            with path.open(encoding="utf-8", newline="") as stream:
+                values = {row["Date"]: float(row["Adj Close"]) for row in csv.DictReader(stream)}
+        result = ("USD", values) if values else None
+        return (result, None) if with_basis else result
     if symbol == "0050":
         group, name, currency = "taiwan", "0050.TW", "TWD"
     elif symbol in ("2454","2330","00956"):
@@ -71,15 +72,16 @@ def series(symbol, meta):
     elif symbol in USD_SERIES:
         group, name, currency = "global", USD_SERIES[symbol], "USD"
     else:
-        return None
+        return (None, None) if with_basis else None
     folder = HISTORY / group
     manifest = folder / "manifest.json"
     daily_file = folder / (name + ".csv")
     if not manifest.is_file() or not daily_file.is_file():
-        return None
-    entry = json.loads(manifest.read_text())["items"].get(name, {})
+        return (None, None) if with_basis else None
+    inventory = json.loads(manifest.read_text())
+    entry = inventory["items"].get(name, {})
     if entry.get("status") != "OK":
-        return None
+        return (None, None) if with_basis else None
     inception = str(meta.get("成立日", ""))[:10]
     values = {}
     with daily_file.open() as stream:
@@ -92,9 +94,14 @@ def series(symbol, meta):
             except (ValueError, TypeError):
                 continue
             if value <= 0 or not isfinite(value) or when in values:
-                return None
+                return (None, None) if with_basis else None
             values[when] = value
-    return (currency, values) if values else None
+    result = (currency, values) if values else None
+    if not with_basis:
+        return result
+    source = inventory.get("data_source")
+    basis = (name, currency, "Adj Close", source) if result and source else None
+    return result, basis
 
 
 def simulate(weights, series_by_asset):

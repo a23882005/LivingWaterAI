@@ -1,0 +1,58 @@
+name: Family 04 rule source audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/family-menu04-rule-source-audit.yml'
+      - '系統工程/Family/W5/W5_09_SOURCE_MAPPING_SPEC.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-formal-release:
+    name: Read pinned 04 rule routes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cd6d58fb4c0ad71fe79950cada70da7956b2f412
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 8ac9e19fb9510f9dd5847f009db675ad8f7d50b8
+          path: verified-overlay-source
+          persist-credentials: false
+      - name: Verify official scoped stock mapping and bond rule compatibility
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ast
+          from hashlib import sha256
+          from pathlib import Path
+
+          # The published ZIP has a verified overlay; these hashes were read
+          # from its 351-file manifest and checked against the raw archive.
+          equity = Path("verified-overlay-source/系統工程/Family/W8/broad_product_identity.py")
+          bond = Path("base/系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/runtime/v75_runtime/constants.py")
+          assert sha256(equity.read_bytes()).hexdigest() == "8f2a6dc1f6e9240b10d3bec199992e2f9411e42837b9c5e0afaa32028d507d9c"
+          assert sha256(bond.read_bytes()).hexdigest() == "37581e8e9b1d3565d40a5ac5e62e098692858506c87e81c2aca91ef987f619e7"
+
+          def constants(path):
+              return {
+                  node.targets[0].id: node.value.value
+                  for node in ast.parse(path.read_text(encoding="utf-8")).body
+                  if isinstance(node, ast.Assign) and len(node.targets) == 1
+                  and isinstance(node.targets[0], ast.Name)
+                  and isinstance(node.value, ast.Constant)
+              }
+
+          stock = constants(equity)
+          assert stock["JAPAN_RULE"] == "FAMILY-00956-VALUATION-20261117"
+          assert stock["JAPAN_PE_METHOD"] == "NIKKEI_INDEX_WEIGHTED_FISCAL_YEAR_ESTIMATE"
+          assert constants(bond)["RULE_SOT_VERSION"] == "債券V75.md v2.7.0"
+          print("Pinned code includes the scoped V82 v1.22.2 mapping and V75 v2.7.0 binding.")
+          print("Read-only source check; no live data, orders, full financial run, or project deployment.")
+          PY

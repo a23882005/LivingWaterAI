@@ -9,7 +9,7 @@ import re
 import sqlite3
 
 
-VERSION = "Family.Menu03.AdoptAndSave.v1.0.11"
+VERSION = "Family.Menu03.AdoptAndSave.v1.0.15"
 PREFIX = "FAMILY03-ADOPT:"
 
 
@@ -73,7 +73,10 @@ def recover(stager, key):
         receipt = stager.recover_receipt(receipt_key, stager.original, stager.file_id)
         version = receipt["business_result"]["version"]
         target_key, contents = target_contents(db, stager.client_id, version, key)
-        validate_contents(target_key, contents, receipt["business_result"])
+        if not validate_contents(target_key, contents, receipt["business_result"], receipt_key):
+            return {"status": "FAMILY03_ADOPTION_RECEIPT_PENDING", "request_id": key,
+                    "reason": "FAMILY03_ADOPTION_RECEIPT_TARGET_UNVERIFIED",
+                    "text": "原收據已找到，仍須核對當時保存的逐項配置。"}
         return {**receipt, "target_key": target_key, "target_version": version, "version": VERSION}
 
 
@@ -221,23 +224,91 @@ def target_contents(db, client_id, version, request):
     key = targets[0][0]
     rows = db.execute(
         "SELECT a.instrument_key, a.weight_units, a.allocation_state, "
-        "i.ticker, i.exchange_code, i.quote_currency "
-        "FROM final_target_allocation AS a JOIN portfolio_instrument AS i "
+        "i.ticker, i.exchange_code, i.quote_currency, i.instrument_type, i.instrument_key "
+        "FROM final_target_allocation AS a LEFT JOIN portfolio_instrument AS i "
         "ON a.client_id=i.client_id AND a.instrument_key=i.instrument_key "
         "WHERE a.client_id=? AND a.target_key=? AND a.version_no=? ORDER BY a.instrument_key",
         (client_id, key, version),
     ).fetchall()
-    return key, rows
+    if any(row[-1] is None for row in rows):
+        raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
+    return key, [row[:-1] for row in rows]
 
 
-def validate_contents(target_key, rows, result):
+def _validate_target_shape(target_key, rows, result):
     if (result.get("family03_target_key", target_key) != target_key
             or len(rows) != result["allocations"] or any(row[2] != "ACCEPTED" for row in rows)
+            or len({row[0] for row in rows}) != len(rows)
             or sum(row[1] for row in rows) != result["weight_units"]):
         raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
+
+
+def _usd_cash(row):
+    return (row[0] == "CASH_USD" and row[6] == "CASH"
+            and row[3] in (None, "", "CASH_USD", "USD_CASH")
+            and row[4] in (None, ""))
+
+
+def _matches_snapshot(saved, current):
+    if len(saved) != len(current):
+        return False
+    for original, row in zip(saved, current):
+        original = tuple(original)
+        if original == row:
+            continue
+        # Only a documented USD-cash identity may complete this one missing field.
+        if not (_usd_cash(row) and original[5] in (None, "") and row[5] == "USD"
+                and original[:5] == row[:5] and original[6:] == row[6:]):
+            return False
+    return True
+
+
+def _snapshot_digest(target_key, rows, result, receipt_key):
+    binding = {field: receipt_key[field] for field in
+               ("request_id", "fingerprint", "operation", "file_id", "client_id")}
+    return _load("family03_confirmation").digest({
+        "binding": binding, "target_key": target_key, "version": result["version"], "rows": rows,
+    })
+
+
+def seal_contents(target_key, rows, result, receipt_key):
+    _validate_target_shape(target_key, rows, result)
+    return {**result, "family03_target_key": target_key,
+            # Retain the legacy seal so an earlier runtime can still read an untouched receipt.
+            "family03_target_sha256": _load("family03_confirmation").digest([row[:6] for row in rows]),
+            "family03_target_snapshot": [list(row) for row in rows],
+            "family03_target_snapshot_sha256": _snapshot_digest(target_key, rows, result, receipt_key)}
+
+
+def validate_contents(target_key, rows, result, receipt_key):
+    _validate_target_shape(target_key, rows, result)
+    if "family03_target_snapshot" in result or "family03_target_snapshot_sha256" in result:
+        saved = result.get("family03_target_snapshot")
+        if (not isinstance(saved, list) or any(not isinstance(row, list) or len(row) != 7 for row in saved)
+                or _snapshot_digest(target_key, saved, result, receipt_key)
+                != result.get("family03_target_snapshot_sha256")
+                or not _matches_snapshot(saved, rows)):
+            raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
+        return True
+
     expected = result.get("family03_target_sha256")
-    if expected is not None and expected != _load("family03_confirmation").digest(rows):
-        raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
+    if expected is None:
+        return False
+    digest = _load("family03_confirmation").digest
+    legacy = [row[:6] for row in rows]
+    if digest(legacy) == expected:
+        return True
+
+    # Reconstruct only historically blank USD cash metadata, then require the entire
+    # original digest. Everything else, including weights and other listings, stays exact.
+    for index, row in enumerate(rows):
+        if _usd_cash(row) and row[5] == "USD":
+            for blank in (None, ""):
+                legacy[index] = (*row[:5], blank)
+                if digest(legacy) == expected:
+                    return True
+            break
+    raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
 
 
 def verify_write(stager, staged, fresh_ledger):
@@ -255,12 +326,12 @@ def verify_write(stager, staged, fresh_ledger):
     version = expected["version"]
     with closing(sqlite3.connect(Path(remote).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         target_key, rows = target_contents(db, stager.client_id, version, key["request_id"])
-    validate_contents(target_key, rows, expected)
-    if "family03_target_sha256" not in expected:
+    if not validate_contents(target_key, rows, expected, key):
         candidate = paths["candidate"]
         if sha256(Path(candidate["path"]).read_bytes()).hexdigest() != candidate["sha256"]:
             raise ValueError("FAMILY03_ADOPTION_CANDIDATE_CHANGED")
         with closing(sqlite3.connect(Path(candidate["path"]).resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            if target_contents(db, stager.client_id, version, key["request_id"]) != (target_key, rows):
+            saved_key, saved_rows = target_contents(db, stager.client_id, version, key["request_id"])
+            if saved_key != target_key or not _matches_snapshot(saved_rows, rows):
                 raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
     return {**result, "target_key": target_key, "target_version": version, "version": VERSION}

@@ -101,11 +101,9 @@ class OnDemandMutationStager:
                 raise RuntimeError("OFFICIAL_MUTATION_NOT_STORED_IN_CANDIDATE")
             if operation == "adjust_target" and payload["request_id"].startswith("FAMILY03-ADOPT:"):
                 adoption = _load("family03_adopt", "family03_adopt.py")
-                confirmation = _load("family03_confirmation", "family03_confirmation.py")
-                target_key, rows = adoption.target_contents(db, self.client_id, result["version"], payload["request_id"])
-                adoption.validate_contents(target_key, rows, result)
-                result = {**result, "family03_target_key": target_key,
-                          "family03_target_sha256": confirmation.digest(rows)}
+                target_key, rows = adoption.target_contents(
+                    db, self.client_id, result["version"], payload["request_id"])
+                result = adoption.seal_contents(target_key, rows, result, key)
             return result
 
         mutation = _load("family_w8_mutation_writer", "official_mutations.py")

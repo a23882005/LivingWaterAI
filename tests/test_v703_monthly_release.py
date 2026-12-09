@@ -426,3 +426,80 @@ class SahmUnitMetadataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CrossYearEmploymentCalendarTests(unittest.TestCase):
+    now = dt.datetime(2026, 12, 19, 3, tzinfo=dt.timezone.utc)
+    cutoff = dt.datetime(2027, 1, 8, 13, 30, tzinfo=dt.timezone.utc)
+
+    @staticmethod
+    def source(url, data, now):
+        return dict(url=url, final_url=url, raw=data, http_status=200,
+                    response_bytes=len(data), response_sha256=hashlib.sha256(data).hexdigest(),
+                    fetched_at_utc=now.isoformat())
+
+    def setUp(self):
+        def page(month, day, ref):
+            return (f'<h1>Schedule of Selected Releases for {month}</h1>'
+                    f'<td id="d{day}"><p><strong>Employment Situation<br></strong>'
+                    f'{ref}<br>08:30 AM</p></td><p>All times on calendar are Eastern Time</p>').encode()
+        urls = [refresh._bls_month_url(x) for x in ('2026-12', '2027-01')]
+        fred = 'https://fred.stlouisfed.org/releases/calendar?rid=456&y=2026'
+        self.pages = {
+            'bls_months': {urls[0]:self.source(urls[0], page('December 2026', '1204', 'November 2026'), self.now),
+                           urls[1]:self.source(urls[1], page('January 2027', '0108', 'December 2026'), self.now)},
+            'fred_years': {2026:self.source(fred, b'<tr><td><span>Friday December 04, 2026</span></td></tr>'
+                                                  b'<tr><td><a href="/release?rid=456">Sahm Rule Recession Indicator</a></td></tr>', self.now)},
+            'fred_series':self.source(refresh.FRED_SAHM_CSV, b'observation_date,SAHMREALTIME\n2026-10-01,0.00\n2026-11-01,-0.03\n', self.now)}
+        self.items = {k:dict(observation_date='2026-11-01', status='OK', value=-0.03, method='verified',
+                        source_url=refresh.FRED_SAHM_CSV) for k in ('m18','m19','m20')}
+
+    def apply(self):
+        return refresh.apply_monthly_calendar_updates({'items':{}}, {'items':self.items}, self.pages, self.now)
+
+    def test_monthly_fallback_can_verify_bls_and_fred_without_inventing_a_date(self):
+        releases, outcomes = self.apply()
+        self.assertEqual([(k, outcomes[k]['status']) for k in self.items], [(k,'VERIFIED') for k in self.items])
+        self.assertEqual(releases['items']['m19']['next_release_at_utc'], '2027-01-08T13:30:00Z')
+        sahm = releases['items']['m18']
+        self.assertEqual(sahm['release_time_basis'], refresh.SAHM_LIVE_BASIS)
+        self.assertFalse(sahm['fred_next_release_confirmed'])
+        self.assertFalse(sahm['fred_posting_time_claimed'])
+
+    def test_expired_reread_and_at_upstream_release_fail_closed(self):
+        releases, _ = self.apply()
+        for hours, passes in ((0,True),(26,True),(27,False)):
+            now = self.now + dt.timedelta(hours=hours)
+            errs = builder._validate('m18', self.items['m18'], now.date(), releases['items'], now)
+            self.assertEqual(not errs, passes, errs)
+        for k in self.items:
+            self.assertTrue(builder._validate(k,self.items[k],self.cutoff.date(),releases['items'],self.cutoff))
+
+    def test_missing_or_revised_fred_value_does_not_block_evidenced_bls_rows(self):
+        for data in (None,b'observation_date,SAHMREALTIME\n2026-11-01,0.0\n',
+                     b'observation_date,SAHMREALTIME\n2026-11-01,-0.03\n2026-12-01,0.02\n'):
+            if data is None:
+                self.pages.pop('fred_series', None)
+            else:
+                self.pages['fred_series'] = self.source(refresh.FRED_SAHM_CSV,data,self.now)
+            _, outcomes = self.apply()
+            self.assertEqual(outcomes['m18']['status'],'RETAINED_UNVERIFIED')
+            self.assertEqual(outcomes['m19']['status'],'VERIFIED')
+            self.assertEqual(outcomes['m20']['status'],'VERIFIED')
+
+    def test_next_year_fred_date_is_read_independently(self):
+        url = 'https://fred.stlouisfed.org/releases/calendar?rid=456&y=2027'
+        self.pages['fred_years'][2027] = self.source(url,b'<tr><td><span>Friday January 08, 2027</span></td></tr>'
+                    b'<tr><td><a href="/release?rid=456">Sahm Rule Recession Indicator</a></td></tr>', self.now)
+        del self.pages['fred_series']
+        releases, _ = self.apply()
+        self.assertEqual(releases['items']['m18']['release_time_basis'],
+                         'FRED_RELEASE_DATE_WITH_CONSERVATIVE_UPSTREAM_BLS_CUTOFF')
+
+    def test_published_browser_calendar_uses_earlier_reread_expiry(self):
+        releases, _ = self.apply()
+        public = builder._published_release_calendar(releases['items'])
+        self.assertEqual(public['m18']['next_release_at_utc'], '2026-12-20T05:00:00Z')
+        self.assertEqual(public['m18']['upstream_bls_cutoff_utc'], '2027-01-08T13:30:00Z')
+        self.assertFalse(public['m18']['browser_deadline_is_publication_time'])
+        self.assertEqual(releases['items']['m18']['next_release_at_utc'], '2027-01-08T13:30:00Z')
+        self.assertEqual(public['m19'], releases['items']['m19'])

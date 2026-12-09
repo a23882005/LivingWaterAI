@@ -3,6 +3,7 @@
 import argparse
 import csv
 import datetime as dt
+from decimal import Decimal, InvalidOperation
 import hashlib
 import gzip
 import html
@@ -395,6 +396,23 @@ def _official_release_calendar(path, today):
     return result
 
 
+def _published_release_calendar(releases):
+    """Keep the existing browser expiry field bounded by the source reread."""
+    result = dict(releases)
+    row = releases.get("m18")
+    if row and row.get("release_time_basis") == "FRED_LIVE_SAME_OBSERVATION_WITH_UPSTREAM_BLS_CUTOFF":
+        try:
+            upstream = _aware_time(row["next_release_at_utc"])
+            reread_expiry = _aware_time(row["fred_series_verified_at_utc"]) + dt.timedelta(hours=26)
+        except (KeyError, TypeError, ValueError):
+            result.pop("m18")  # malformed evidence must not extend the browser's validity
+        else:
+            result["m18"] = dict(row, upstream_bls_cutoff_utc=row["next_release_at_utc"],
+                 next_release_at_utc=min(upstream, reread_expiry).isoformat().replace("+00:00", "Z"),
+                 browser_deadline_is_publication_time=False)
+    return result
+
+
 POLICY_VERIFICATION_HOURS = 26
 POLICY_SCHEMA = "fed-target-evidence-v1"
 
@@ -564,6 +582,14 @@ def _validate(key, item, today, releases=None, now_utc=None):
                     if (release is None or release["observation_month"] != obs.strftime("%Y-%m")
                             or now_utc is None or now_utc >= next_at):
                         problems.append(f"{key}: monthly data stale; no valid upcoming official release")
+                    elif key == "m18" and release.get("release_time_basis") == "FRED_LIVE_SAME_OBSERVATION_WITH_UPSTREAM_BLS_CUTOFF":
+                        try:
+                            verified = _aware_time(release["fred_series_verified_at_utc"])
+                            if (not dt.timedelta(0) <= now_utc - verified <= dt.timedelta(hours=26)
+                                    or Decimal(str(item["value"])) != Decimal(release["fred_series_verified_value"])):
+                                raise ValueError("expired or mismatched FRED evidence")
+                        except (ValueError, TypeError, KeyError, InvalidOperation):
+                            problems.append(f"{key}: monthly data stale; daily FRED reread missing or outdated")
             elif key in SLOW_MONTHLY:
                 if age > 90:
                     problems.append(f"{key}: slow monthly data over 90 days")
@@ -862,7 +888,7 @@ def build(macro_path, supplement_path, html_path, dest, batch_time=None):
         "indicators": indicators, "news": [], "leiHistory": lei_history,
         "monthlyReleaseCalendar": {
             "schema": "V70.3/monthly-official-release-calendar-v1",
-            "items": official_releases,
+            "items": _published_release_calendar(official_releases),
         },
         "wallStreetFive": _wallstreet_five_verified("data/wallstreet5_forecasts.json", today),
         "derived": {"m21": {

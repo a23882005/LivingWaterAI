@@ -342,7 +342,7 @@ def refresh_monthly_release_calendars(session, core, calendar, *, advance_servic
                 'archive_path':str(path.relative_to(ROOT)), 'archive_kind':archive_kind,
                 'archive_sha256':hashlib.sha256(path.read_bytes()).hexdigest(), 'raw':raw}
         except (OSError, ValueError) as exc:
-            print('CALENDAR_SOURCE_UNAVAILABLE',name,type(exc).__name__,flush=True)
+            print('CALENDAR_SOURCE_UNAVAILABLE', name, url, type(exc).__name__, flush=True)
     prior = core['items']['m15']
     period = prior['observation_date'][:7]
     next_period = _next_month(period)

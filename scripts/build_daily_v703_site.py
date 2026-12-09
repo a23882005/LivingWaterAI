@@ -3,6 +3,7 @@
 import argparse
 import csv
 import datetime as dt
+from decimal import Decimal, InvalidOperation
 import hashlib
 import gzip
 import html
@@ -564,6 +565,14 @@ def _validate(key, item, today, releases=None, now_utc=None):
                     if (release is None or release["observation_month"] != obs.strftime("%Y-%m")
                             or now_utc is None or now_utc >= next_at):
                         problems.append(f"{key}: monthly data stale; no valid upcoming official release")
+                    elif key == "m18" and release.get("release_time_basis") == "FRED_LIVE_SAME_OBSERVATION_WITH_UPSTREAM_BLS_CUTOFF":
+                        try:
+                            verified = _aware_time(release["fred_series_verified_at_utc"])
+                            if (not dt.timedelta(0) <= now_utc - verified <= dt.timedelta(hours=26)
+                                    or Decimal(str(item["value"])) != Decimal(release["fred_series_verified_value"])):
+                                raise ValueError("expired or mismatched FRED evidence")
+                        except (ValueError, TypeError, KeyError, InvalidOperation):
+                            problems.append(f"{key}: monthly data stale; daily FRED reread missing or outdated")
             elif key in SLOW_MONTHLY:
                 if age > 90:
                     problems.append(f"{key}: slow monthly data over 90 days")

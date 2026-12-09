@@ -108,12 +108,6 @@ def project_official_holdings(snapshot, *, evaluation_at=None, project_post_trad
     if snapshot.get('payload_digest') != _digest(tables):
         raise ValueError('HOLDINGS_SNAPSHOT_DIGEST_MISMATCH')
     at = _time(evaluation_at) if evaluation_at else None
-    if project_post_trade is not None and 'position_history' in snapshot:
-        # The current view can discard a prior row after a later zero closure.
-        # Menu 03 needs the authenticated history before applying its own cutoff.
-        tables = {**tables, 'portfolio_position': snapshot['position_history']}
-        if snapshot.get('historical_payload_digest') != _digest(tables):
-            raise ValueError('HOLDINGS_SNAPSHOT_DIGEST_MISMATCH')
     for rows in tables.values():
         for row in rows:
             if row.get('client_id', client) != client:

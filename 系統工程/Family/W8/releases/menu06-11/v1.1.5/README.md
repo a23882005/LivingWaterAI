@@ -26,7 +26,7 @@
 
 `verification/verify06_11.py --entries <原四戶 Work 目錄> --lease <原登入驗證模組目錄> --archive <組裝出的目錄> --menu04 <套入本版現金來源接線後的 04 .16 Family 目錄>`。原四戶 Work 沿已發布入口，原登入模組固定提交 eb4bee0f735fd2e5bcaab47b85c41d9e2296f264。測試會建立四份獨立的合成分析帳本，03 由合成進度替身驗接線，04 用 .16 的原現金讀取函式。另跑 `verification/verify06_resume.py`、`verification/verify06_cutoff.py` 保存既有測試。隔離測試只讀寫臨時檔，不設外部連線。
 
-回退時先保留已核對的帳本與收據。四戶原設定恢復固定 [Family.Menu06-11.CashSettlement.v1.1.3](https://drive.google.com/file/d/1GfAB26pLOfKC_MxeKo1Mqfu8yb1Qe79C/view)、提交 bd16e580365bacde8ec4877156b58a7933241858，以及發布前的 Drive 來源與指示。保留本版 04 唯讀現金來源接線，以便新寫入的舊輪次證明仍按兩個時間核對；只在未使用本版現金資料的獨立環境才一起撤下 04 接線。回退不覆寫分析帳本。
+回退時先保留已核對的帳本與收據。四戶原設定恢復固定 [Family.Menu06-11.CashSettlement.v1.1.4](https://drive.google.com/file/d/1h46AneT7DgyVsIEcpDWwuyu3Ax6RZA2i/view)、提交 6d82164a026a41a728e73502e0cd056fa91cba8e，以及發布前的 Drive 來源與指示。保留本版 04 唯讀現金來源接線，以便新寫入的舊輪次證明仍按兩個時間核對；只在未使用本版現金資料的獨立環境才一起撤下 04 接線。回退不覆寫分析帳本。
 
 ## 兩筆出金與部分領回續答
 

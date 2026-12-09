@@ -200,7 +200,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                        trusted_public_fetcher=None, trusted_account_change=None,
                        family03_market_reader=None, family03_approved_target_source=None,
                        family03_progress_path=None, family03_confirmation_source_provider=None,
-                       family03_adoption_sources=None, family03_evaluated_at=None):
+                       family03_adoption_sources=None, family03_evaluated_at=None,
+                       family03_new_holdings_round=False):
     """Return the existing W7 menu without using a permanent Python host."""
     if trusted_member_w6_receiver is not None and (
             not callable(trusted_member_w6_receiver)
@@ -311,16 +312,23 @@ def build_project_menu(*, family_login, project_name, login_account,
                 result.update({s:supplied[s] for s in missing if s in supplied})
             return result
         positions = _load(ROOT.parent/"W5"/"official_holdings_source.py","family03_positions")
+        post_trade = _load(ROOT/"post_trade_state.py","family03_post_trade_positions")
+
+        def round_holdings(snapshot, *, evaluation_at):
+            return positions.project_official_holdings(snapshot, evaluation_at=evaluation_at,
+                                                       project_post_trade=post_trade.effective_positions)
+
         def approved_document():
             reader = _load(ROOT/"approved_target_input.py", "family03_approved_reader")
             target = _load(ROOT/"family03_target.py", "family03_document_target")
             return target.approved_framework(family03_approved_target_source, client_id, reader.build_approved_target_view)
 
         guide_target = planner.menu_handler(public_entry, family_alias,
-            Path(downloaded_db_path).resolve().parent, equity, advisor, positions.project_official_holdings, market_reader=plan_prices,
+            Path(downloaded_db_path).resolve().parent, equity, advisor, round_holdings, market_reader=plan_prices,
             comparison_market_reader=lambda symbols: cached(symbols, with_evidence=True),
             document_source=approved_document if family03_approved_target_source is not None else None,
-            progress_path=family03_progress_path, target_key=target_keys[login_account])
+            progress_path=family03_progress_path, target_key=target_keys[login_account],
+            holdings_evaluated_at=family03_evaluated_at, new_holdings_round=family03_new_holdings_round)
         def fresh_adoption_preview(fresh_stager, progress_path):
             if auth.require_login() != login_account:
                 raise PermissionError("FAMILY_PROJECT_ACCOUNT_MISMATCH")

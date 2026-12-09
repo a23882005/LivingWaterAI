@@ -249,12 +249,27 @@ def target_date(value):
     return when
 
 
+def target_times(row):
+    """Use confirmation time for legacy and immediately effective targets."""
+    confirmed = row.get("confirmed_at_utc") or row.get("created_at_utc")
+    effective = row.get("effective_at_utc") or confirmed
+    undated = datetime.min.replace(tzinfo=timezone.utc)
+    return (target_date(confirmed) if confirmed else undated,
+            target_date(effective) if effective else undated)
+
+
 def selectable_target(row, cutoff):
     if row["lifecycle_state"] != "CONFIRMED" or row["completeness_state"] != "COMPLETE":
         return False
-    confirmed = row.get("confirmed_at_utc") or row.get("created_at_utc")
-    effective = row.get("effective_at_utc") or confirmed
-    return all(target_date(value) <= cutoff for value in (confirmed, effective) if value)
+    confirmed, effective = target_times(row)
+    return confirmed <= cutoff and effective <= cutoff
+
+
+def target_order(row):
+    confirmed, effective = target_times(row)
+    # At the same instant, an explicitly scheduled activation takes precedence
+    # over an immediate revision that happens to have the same timestamp.
+    return effective, effective > confirmed, confirmed, row["version_no"]
 
 
 def stock_listings(stock_weights, metadata):
@@ -289,7 +304,7 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
             preview = document_preview(final, stock_weights, revision, snapshot, approved, target_key=target_key)
             return {**preview, "股票掛牌": stock_listings(stock_weights, benchmark_metadata())}
         raise ValueError("尚缺本輪已生效的完整正式配置")
-    latest = max(eligible, key=lambda row: row["version_no"])
+    latest = max(eligible, key=target_order)
     version = latest["version_no"]
     instruments = {r["instrument_key"]: r for r in tables["portfolio_instrument"]}
     metadata = benchmark_metadata()

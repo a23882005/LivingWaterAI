@@ -180,9 +180,8 @@
   },
   "target_refresh_results": {
     "m15": {
-      "status": "VERIFIED",
-      "observation_month": "2026-11",
-      "next_release_at_utc": "2027-01-07T15:00:00Z"
+      "status": "RETAINED_UNVERIFIED",
+      "error": "KeyError: 'ism'"
     },
     "m18": {
       "status": "RETAINED_UNVERIFIED",

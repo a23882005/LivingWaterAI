@@ -1,0 +1,30 @@
+{
+  "release": "Family.Menu06-11.CashSettlement.v1.1.5",
+  "menus": [
+    6,
+    11
+  ],
+  "baseline_sha256": "f24b395b1022ade2562802abca1085c6b52e64bfc21498307b71c9205bd65184",
+  "overlay": {
+    "buy_cash": "fdf952f8f8a7a7111b013e94bced5633b8794a789eb112f22b90cdfde0474037",
+    "cash_movements": "ff9e372dec79ae96b42bc168e307bfe4b39c4de26b78d1cd2b01a76d4589788d",
+    "cash_observation": "31dc68a4fe2cf960ba22919943addf3ca0233ff4501fc3ae4335fbf537732c07",
+    "funding_handoff": "e206c8830f6a695993349ec9065e11fe93902388a55acf5c8f0c205074de5462",
+    "menu06_11_entry": "5cdf05006113e83dae62448a2acfff3f35e02358ac913cb691fa95dbfc10526c",
+    "menu06_11_flow": "572a7d67fbc1960bc3f373ff628fba644522256dadeb1222dc3ed758d2fe52fd",
+    "official_mutations": "73709151dee27a851044719226a12a787bdd5bed30b8668efd6be191556e2e89",
+    "on_demand_drive_io": "106218cd6b8ecdd870b642ffca2eee1b968321410d0b4ee9a258720a325ef3d3",
+    "on_demand_mutations": "15a65ccefc50243270409c322f015a687ab6e6bece1b42403caed493d333c095",
+    "trade_flow": "23ff0b5914e439def4f2ede356b9e3e13877edb69d4a58284a7d970fe547b3db"
+  },
+  "menu04_cash_reader": {
+    "baseline_sha256": "98faa5e92aa001b1f0a57bfeb4aa149dcd1b3fdf5e0733941034aec76426d018",
+    "files": {
+      "\u7cfb\u7d71\u5de5\u7a0b/C-\u914d\u7f6e\u6c7a\u7b56\u5f15\u64ce\uff0bMentor\u6574\u5408/\u6b63\u5f0fRuntime/contracts_c7/Family_LongTerm_V70Ceiling_v1.manifest.json": "c98df7279730f1230b57fa7c1f373545a912c201f69713e6969921f52b886521",
+      "\u7cfb\u7d71\u5de5\u7a0b/Family/W5/dependency_lock.json": "db8186116444a6ccd03543a39870db1ae861f4b6d1b39ef503b3dc666b1d870d",
+      "\u7cfb\u7d71\u5de5\u7a0b/Family/W8/menu04_account_approval.py": "dddb2e77f45b2e909d3e4b61044618342a914549b8c1a102bbc22eabe14cfa1c",
+      "\u7cfb\u7d71\u5de5\u7a0b/Family/W8/on_demand_current_sources.py": "4c7a85d0cce9995eb93e1137bf429f92a0ef4bd4fe106f4ffe3ead993af9c1bf",
+      "\u7cfb\u7d71\u5de5\u7a0b/Family/W8/w1_portfolio_observations.py": "8a9a1fa9147ed23c8925b10abdb82cc5a229c7960806e195ac006f897e757f63"
+    }
+  }
+}

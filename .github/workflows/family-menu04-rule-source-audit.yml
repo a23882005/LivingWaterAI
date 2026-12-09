@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/family-menu04-rule-source-audit.yml'
       - '系統工程/Family/W5/W5_09_SOURCE_MAPPING_SPEC.md'
+      - '系統工程/Family/W5/menu04-current-runtime.json'
   workflow_dispatch:
 
 permissions:
@@ -15,6 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: routing
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           ref: cd6d58fb4c0ad71fe79950cada70da7956b2f412
@@ -30,9 +35,16 @@ jobs:
         run: |
           python3 - <<'PY'
           import ast
+          import json
+          import runpy
           from hashlib import sha256
           from pathlib import Path
 
+          manifest = json.loads(Path("routing/系統工程/Family/W5/menu04-current-runtime.json").read_text(encoding="utf-8"))
+          assert manifest["release"] == "93433e9-menu04.16"
+          assert manifest["pack"]["entry"] == "menu04_release.py:select04"
+          assert manifest["pack"]["commit"] == "cd6d58fb4c0ad71fe79950cada70da7956b2f412"
+          assert manifest["route"] == dict(stock="V82", stock_etf="V82", bond="V75", bond_etf="V75")
           # The published ZIP has a verified overlay; these hashes were read
           # from its 351-file manifest and checked against the raw archive.
           equity = Path("verified-overlay-source/系統工程/Family/W8/broad_product_identity.py")
@@ -53,6 +65,9 @@ jobs:
           assert stock["JAPAN_RULE"] == "FAMILY-00956-VALUATION-20261117"
           assert stock["JAPAN_PE_METHOD"] == "NIKKEI_INDEX_WEIGHTED_FISCAL_YEAR_ESTIMATE"
           assert constants(bond)["RULE_SOT_VERSION"] == "債券V75.md v2.7.0"
+          stock_program = runpy.run_path(str(equity))
+          assert stock_program["classify"]("NOT_A_SUPPORTED_BROAD_ETF", {}, "") is None
+          assert stock_program["japan_profile"]("", {}) is None
           print("Pinned code includes the scoped V82 v1.22.2 mapping and V75 v2.7.0 binding.")
           print("Read-only source check; no live data, orders, full financial run, or project deployment.")
           PY

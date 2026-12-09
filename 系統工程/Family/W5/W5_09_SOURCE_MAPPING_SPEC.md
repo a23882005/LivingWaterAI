@@ -25,8 +25,7 @@ SOURCE_PACKAGE/UPSTREAM_V82/A78_A79_Runtime_W12_E07_RECHECK4_QA_PASS_完整繳�
 
 
 C. Rule SOT：
-正式現行母規則：《V82.md》，https://drive.google.com/file/d/1EObD96ptt3Io_YtTNGTWW1bms30wKguz/view（2026-12-09 讀回 v1.22.2；正式股票／股票 ETF 分析每輪以原件及核准適用域為準）。原 v1.21.0 只代表本映射建立時的基準，不是現行版。
-選單 04 債券／債券 ETF 由《債券V75.md》負責：https://drive.google.com/file/d/1ZkZXZhBMAbPjj8ESaCuVaQm5go-Lm5m6/view（同日讀回 v2.7.0）。此來源說明不替實載程式升版；執行結果須標示實載執行包及對應母規則，不能用文件版號冒充程式驗收。
+現行正式執行入口為選單 04 已發布程式，見同目錄 [執行入口索引](menu04-current-runtime.json)。股票／股票 ETF 執行同包 V82，債券／債券 ETF 執行同包 V75；不從 MD 或舊提示重算。分類原件仍可由程式接作核准資料，不能當另一套執行入口。版號與實際運算範圍依程式回件。
 工程23 TD9、24 KD/MACD/MA、25 EMV/RSI/Volume、26多週期、原章26/27 Swing、工程42/43 Right/Runaway、Work7-A Candidate治理。
 消費器：LivingWaterAI/系統工程/Family/W5/stock_engine.py::run_stock_engine；
 正式聚合：系統工程/股票V80/正式Runtime/v82_runtime_greenfield/src/livingwater_v82_runtime/core_rules.py::evaluate_technical。

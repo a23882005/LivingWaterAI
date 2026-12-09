@@ -1,0 +1,22 @@
+{
+  "release": "93433e9-menu04.16",
+  "pack": {
+    "url": "https://drive.google.com/file/d/1rV7c7aBszXCLRW5f5F9lcein3trZeHkO/view",
+    "sha256": "98faa5e92aa001b1f0a57bfeb4aa149dcd1b3fdf5e0733941034aec76426d018",
+    "commit": "cd6d58fb4c0ad71fe79950cada70da7956b2f412",
+    "entry": "menu04_release.py:select04"
+  },
+  "cash_overlay": {
+    "version": "v1.1.4",
+    "url": "https://drive.google.com/file/d/1h46AneT7DgyVsIEcpDWwuyu3Ax6RZA2i/view",
+    "sha256": "4dd397f86ab5c730fda5a5204c9671335c359dbfe7f4494fd7e9eea37480fa84",
+    "entry": "apply_menu04_cash.py"
+  },
+  "route": {
+    "stock": "V82",
+    "stock_etf": "V82",
+    "bond": "V75",
+    "bond_etf": "V75"
+  },
+  "verification_scope": "Source pins and component smoke only; household entry requires verified project work and same-round inputs; no direct execution from MD."
+}

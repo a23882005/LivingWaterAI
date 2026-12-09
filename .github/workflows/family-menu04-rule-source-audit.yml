@@ -1,0 +1,48 @@
+name: Family 04 rule source audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/family-menu04-rule-source-audit.yml'
+      - '系統工程/Family/W5/W5_09_SOURCE_MAPPING_SPEC.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-formal-release:
+    name: Read pinned 04 rule routes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cd6d58fb4c0ad71fe79950cada70da7956b2f412
+          persist-credentials: false
+      - name: Verify official scoped stock mapping and bond rule compatibility
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+
+          root = Path("系統工程")
+          equity = root / "Family/W8/broad_product_identity.py"
+          bond = root / "債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/runtime/v75_runtime/constants.py"
+
+          def constants(path):
+              return {
+                  node.targets[0].id: node.value.value
+                  for node in ast.parse(path.read_text(encoding="utf-8")).body
+                  if isinstance(node, ast.Assign) and len(node.targets) == 1
+                  and isinstance(node.targets[0], ast.Name)
+                  and isinstance(node.value, ast.Constant)
+              }
+
+          stock = constants(equity)
+          assert stock["JAPAN_RULE"] == "FAMILY-00956-VALUATION-20261117"
+          assert stock["JAPAN_PE_METHOD"] == "NIKKEI_INDEX_WEIGHTED_FISCAL_YEAR_ESTIMATE"
+          assert constants(bond)["RULE_SOT_VERSION"] == "債券V75.md v2.7.0"
+          print("Pinned code includes the scoped V82 v1.22.2 mapping and V75 v2.7.0 binding.")
+          print("Read-only source check; no live data, orders, full financial run, or project deployment.")
+          PY

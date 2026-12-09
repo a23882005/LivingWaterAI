@@ -9,7 +9,7 @@ import re
 import sqlite3
 
 
-VERSION = "Family.Menu03.AdoptAndSave.v1.0.9"
+VERSION = "Family.Menu03.AdoptAndSave.v1.0.10"
 PREFIX = "FAMILY03-ADOPT:"
 
 

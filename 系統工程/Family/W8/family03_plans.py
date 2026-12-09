@@ -453,11 +453,14 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                               progress_path=progress, holdings_cutoff=cutoff,
                               holdings_at=holdings_at, holdings_context=holding_question_context)
     def run(payload, *, preview_snapshot=None, evaluated_at=None, preview_progress=None):
-        snapshot=entry.current_snapshot() if preview_snapshot is None else preview_snapshot
+        action = payload.get("action")
+        # Only target preview needs the usual current-position projection.
+        # Questionnaire holdings apply their own cutoff to the original history.
+        snapshot = (entry.current_snapshot(apply_current_position_projection=action == "account_preview")
+                    if preview_snapshot is None else preview_snapshot)
         selected_progress = progress if preview_progress is None else Path(preview_progress)
         if not selected_progress.is_file():
             return {"status":"FAMILY03_SOURCE_REQUIRED","檔名":progress.name,"本人":member}
-        action = payload.get("action")
         if action == "progress_receipt":
             return progress_receipt(progress, member, payload, calc.reader_module())
         revision, history = read_progress(selected_progress, member, calc.reader_module())
@@ -471,7 +474,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         if history and json.loads(history[-1]["作答後有效答案"]).get("schema")!=2 and action not in ("history","start_plans","restore","lookup","account_preview"):
             # Preserve resumability of older partial interviews.
             if "review" not in json.loads(history[-1]["作答後有效答案"]):
-                q=legacy(payload)
+                q=legacy(payload, snapshot=snapshot)
                 q["新版入口"]={"action":"start_plans"}
                 q["查詢入口"]={"action":"history"}
                 return q

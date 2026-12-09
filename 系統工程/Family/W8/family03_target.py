@@ -98,9 +98,10 @@ def document_preview(final, stock_weights, revision, snapshot, pack, *, target_k
 
 def engine_role(role, ticker, kind):
     """The C engine uses a native cash identifier and no tradable ticker."""
-    native = re.fullmatch(r"([A-Z]{3})_CASH", role)
+    native = re.fullmatch(r"(?:CASH_([A-Z]{3})|([A-Z]{3})_CASH)", role)
     if native and kind == "CASH" and ticker == role:
-        return {"instrument_id":"CASH_" + native[1], "ticker":None, "currency":native[1]}
+        currency = native[1] or native[2]
+        return {"instrument_id":"CASH_" + currency, "ticker":None, "currency":currency}
     return {"instrument_id":role, "ticker":ticker}
 
 
@@ -110,7 +111,7 @@ def register_role(db, client, role, stamp):
     key = binding["instrument_id"]
     label = role["id"] + " / " + role["ticker"]
     expected = (role["kind"], binding["ticker"], label, ROLE_SOURCE + role["reference"])
-    existing = db.execute("""SELECT instrument_type,ticker,instrument_label,source_reference
+    existing = db.execute("""SELECT instrument_type,ticker,instrument_label,source_reference,quote_currency
         FROM portfolio_instrument WHERE client_id=? AND instrument_key=?""", (client, key)).fetchone()
     if existing is None:
         db.execute("""INSERT INTO portfolio_instrument
@@ -118,7 +119,13 @@ def register_role(db, client, role, stamp):
              identity_state,source_kind,as_of_utc,created_at_utc)
             VALUES (?,?,?,?,?,?,?,'KNOWN','DOCUMENT',?,?)""",
             (client,key,*expected,binding.get("currency"),stamp,stamp))
-    elif tuple(existing) != expected:
+    elif "currency" in binding:
+        # An ordinary cash catalogue entry need not carry this document's label.
+        kind, ticker, _, _, currency = existing
+        if (kind != "CASH" or ticker not in (None, key)
+                or currency not in (None, "", binding["currency"])):
+            raise ValueError("既有現金商品的幣別或類別與正式目標不同")
+    elif tuple(existing[:4]) != expected:
         raise ValueError("既有角色與本次核准文件不同")
     return key
 
@@ -297,7 +304,8 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
         if (item.get("source_reference") or "").startswith(ROLE_SOURCE):
             role, sep, ticker = item["instrument_label"].partition(" / ")
             binding = engine_role(role, ticker, item["instrument_type"])
-            if not sep or not ticker or binding["instrument_id"] != key or binding["ticker"] != item["ticker"]:
+            saved_tickers = (None, key) if "currency" in binding else (binding["ticker"],)
+            if not sep or not ticker or binding["instrument_id"] != key or item["ticker"] not in saved_tickers:
                 raise ValueError("請核對已保存的保留角色")
             roles[role] = binding
             symbol = role
@@ -307,6 +315,11 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
             if kind != "STOCK" or is_bond_label(metadata.get(item.get("ticker"), {})):
                 kind = benchmark_kind(item, metadata)
         if kind in ("BOND", "CASH"):
+            cash = roles.get(symbol) or engine_role(symbol, symbol, kind)
+            if "currency" in cash:
+                if item.get("quote_currency") not in (None, "", cash["currency"]):
+                    raise ValueError("既有現金商品的幣別與正式目標不同")
+                roles[symbol] = cash
             if symbol in retained:
                 raise ValueError("原配置有相同代碼的保留商品，請核對掛牌")
             retained[symbol] = line["weight_units"]

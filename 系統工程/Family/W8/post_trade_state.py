@@ -146,7 +146,7 @@ def append_post_trade(db, client, event_id, payload, stamp):
             "closed_positions":sum(Decimal(x[2])==0 for x in position_rows),
             "cash_accounts":len(cash_rows),"trade_authorization":"NONE"}
 
-def effective_positions(tables):
+def effective_positions(tables, *, include_zero=False):
     """Zero-inclusive sealed owner snapshots overlay immutable position history."""
     current={}
     for row in tables.get("portfolio_position",[]):
@@ -166,7 +166,7 @@ def effective_positions(tables):
             current[key]=(when,1,x["value_text"],dict(x))
     result=[]
     for (acct,inst),(when,priority,qty,row) in sorted(current.items()):
-        if Decimal(qty)==0:continue
+        if not include_zero and Decimal(qty)==0:continue
         data=dict(row)
         data.update(account_key=acct,instrument_key=inst,as_of_utc=when,quantity_decimal=qty)
         data.setdefault("cost_state","UNKNOWN")

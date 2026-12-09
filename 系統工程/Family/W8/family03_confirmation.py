@@ -152,15 +152,16 @@ def proposal_from_preview(preview, current, source, at, confirmation_ref):
     for symbol, units in preview["每百萬單位"].items():
         role = roles.get(symbol)
         template = by_symbol.get(symbol) or current_by_symbol.get(symbol)
-        if template is None and role is not None:
-            if role["ticker"] in by_symbol:
-                template = {**by_symbol[role["ticker"]], "instrument_id": role["instrument_id"]}
-            elif role["ticker"] is None and role.get("currency"):
+        if role is not None:
+            # A verified target cash role is a currency identity, even without a current balance.
+            if role["ticker"] is None and role.get("currency"):
                 template = {
                     "instrument_id": role["instrument_id"], "ticker": None,
                     "display_name": symbol, "asset_type": "CASH", "market": None,
                     "base_currency": role["currency"], "source_reference_ids": [confirmation_ref],
                 }
+            elif template is None and role["ticker"] in by_symbol:
+                template = {**by_symbol[role["ticker"]], "instrument_id": role["instrument_id"]}
         if not template:
             raise KeyError("正式商品資料 " + symbol)
         position = {field: template[field] for field in

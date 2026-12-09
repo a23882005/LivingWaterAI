@@ -128,10 +128,11 @@ def menu_handler(entry, member, folder, calc, *, market_reader=None, progress_pa
     progress = Path(progress_path) if progress_path is not None else folder / progress_name
     bench = folder/"標的績效基準資料.xlsx"
 
-    def run(payload):
+    def run(payload, *, snapshot=None):
         if set(payload)-{"reply","key","revision","question_id","edit"}:
             raise ValueError("FAMILY03_INVALID_INPUT")
-        snapshot = entry.current_snapshot()
+        if snapshot is None:
+            snapshot = entry.current_snapshot(apply_current_position_projection=False)
         if not progress.is_file():
             return {"status":"FAMILY03_SOURCE_REQUIRED","檔名":progress.name,
                     "來源":"本人專案子目錄的正式進度檔","本人":member}

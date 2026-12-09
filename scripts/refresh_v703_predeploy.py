@@ -77,6 +77,88 @@ def parse_employment_schedule(raw):
     return rows
 
 
+def _bls_month_url(month):
+    year, number = month.split('-')
+    return f'https://www.bls.gov/schedule/{year}/{number}_sched.htm'
+
+
+def parse_bls_month_employment(raw, month):
+    # The monthly grid names the reference period separately from the date.
+    year, number = map(int, month.split('-'))
+    title = dt.date(year, number, 1).strftime('%B %Y')
+    body = clean(raw)
+    if (f'Schedule of Selected Releases for {title}' not in body
+            or 'All times on calendar are Eastern Time' not in body):
+        raise ValueError('BLS monthly calendar identity/timezone mismatch')
+    rows = {}
+    for match in re.finditer(rb'<td\b[^>]*\bid="d(\d{2})(\d{2})"[^>]*>(.*?)</td>', raw, re.S | re.I):
+        if int(match[1]) != number:
+            continue
+        for paragraph in re.findall(rb'<p\b[^>]*>(.*?)</p>', match[3], re.S | re.I):
+            event = re.fullmatch(r'Employment Situation ([A-Z][a-z]+ 20\d{2}) (\d{1,2}:\d{2} [AP]M)', clean(paragraph).strip())
+            if not event:
+                continue
+            period = dt.datetime.strptime(event[1], '%B %Y').strftime('%Y-%m')
+            stamp = dt.datetime.strptime(event[2], '%I:%M %p').replace(year=year, month=number, day=int(match[2]))
+            if period in rows:
+                raise ValueError('duplicate BLS monthly Employment Situation reference month')
+            rows[period] = _eastern_time(stamp)
+    if not rows:
+        raise ValueError('BLS monthly Employment Situation missing')
+    return rows
+
+
+def employment_calendar_pair(sources, period, now):
+    following = _next_month(period)
+    try:
+        bls = sources['bls']
+        evidence = [_calendar_evidence(bls, BLS_EMP_CAL, now)]
+        rows = parse_employment_schedule(bls['raw'])
+        published, upcoming = rows[period], rows[following]
+        zone_url = _bls_month_url(upcoming.astimezone(ZoneInfo('America/New_York')).strftime('%Y-%m'))
+        zone = sources.get('bls_timezones', {}).get(zone_url) or sources['bls_timezone']
+        evidence.append(_calendar_evidence(zone, zone_url, now))
+        if 'All times on calendar are Eastern Time' not in clean(zone['raw']):
+            raise ValueError('BLS official timezone evidence missing')
+        return published, upcoming, evidence, 'BLS_EMPLOYMENT_SITUATION_EASTERN_TIME'
+    except (KeyError, ValueError):
+        if not sources.get('bls_months'):
+            raise
+    release_months = (_next_month(period), _next_month(following))
+    rows, evidence = {}, []
+    for month in release_months:
+        url = _bls_month_url(month)
+        page = sources['bls_months'][url]
+        evidence.append(_calendar_evidence(page, url, now))
+        for ref, when in parse_bls_month_employment(page['raw'], month).items():
+            if ref in rows:
+                raise ValueError('BLS monthly pages disagree on reference period')
+            rows[ref] = when
+    return rows[period], rows[following], evidence, 'BLS_OFFICIAL_MONTHLY_PAGES_EASTERN_TIME'
+
+
+FRED_SAHM_CSV = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=SAHMREALTIME'
+SAHM_LIVE_BASIS = 'FRED_LIVE_SAME_OBSERVATION_WITH_UPSTREAM_BLS_CUTOFF'
+
+
+def verify_fred_sahm_series(source, item, now):
+    evidence = _calendar_evidence(source, FRED_SAHM_CSV, now)
+    latest = None
+    reader = csv.DictReader(StringIO(source['raw'].decode('utf-8-sig')))
+    if reader.fieldnames not in (['observation_date', 'SAHMREALTIME'], ['DATE', 'SAHMREALTIME']):
+        raise ValueError('FRED SAHMREALTIME CSV identity missing')
+    for row in reader:
+        stamp = dt.date.fromisoformat(row[reader.fieldnames[0]])
+        if latest and stamp <= latest[0]:
+            raise ValueError('FRED SAHMREALTIME CSV dates not strictly increasing')
+        latest = (stamp, row['SAHMREALTIME'])
+    if (latest is None or latest[0].isoformat() != item['observation_date']
+            or latest[1] in ('', '.') or item.get('status') != 'OK'
+            or Decimal(latest[1]) != Decimal(str(item['value']))):
+        raise ValueError('FRED latest Sahm date/value differs from the verified observation')
+    return evidence
+
+
 def parse_ism_services_schedule(raw, period):
     """Read dated ISM release prose, or the actual Services calendar column."""
     text = clean(raw)
@@ -156,27 +238,30 @@ def apply_monthly_calendar_updates(calendar, core, sources, now):
                 published, upcoming, basis = parse_ism_services_schedule(source['raw'], period)
                 canonical = ISM_CAL
             else:
-                bls = sources['bls']
-                evidence = [_calendar_evidence(bls, BLS_EMP_CAL, now)]
-                rows = parse_employment_schedule(bls['raw'])
-                published, upcoming = rows[period], rows[_next_month(period)]
-                zone_url = f'https://www.bls.gov/schedule/{upcoming.year}/{upcoming.month:02d}_sched.htm'
-                zone = sources.get('bls_timezones', {}).get(zone_url) or sources['bls_timezone']
-                evidence.append(_calendar_evidence(zone, zone_url, now))
-                if 'All times on calendar are Eastern Time' not in clean(zone['raw']):
-                    raise ValueError('BLS official timezone evidence missing')
-                canonical, basis = BLS_EMP_CAL, 'BLS_EMPLOYMENT_SITUATION_EASTERN_TIME'
+                published, upcoming, evidence, basis = employment_calendar_pair(sources, period, now)
+                canonical = BLS_EMP_CAL if basis == 'BLS_EMPLOYMENT_SITUATION_EASTERN_TIME' else evidence[0]['url']
                 if key == 'm18':
-                    fred = sources['fred']
                     canonical = f'https://fred.stlouisfed.org/releases/calendar?rid=456&y={published.year}'
+                    fred = sources.get('fred_years', {}).get(published.year) or sources['fred']
                     evidence.append(_calendar_evidence(fred, canonical, now))
                     dates = parse_sahm_release_dates(fred['raw'])
-                    if published.date() not in dates or upcoming.date() not in dates:
-                        raise ValueError('FRED Sahm dates disagree with BLS release dates')
-                    # FRED publishes release dates, not an availability promise.
-                    # Expire at the verified upstream BLS release time, never
-                    # extend yesterday's Sahm value while waiting for FRED.
-                    basis = 'FRED_RELEASE_DATE_WITH_CONSERVATIVE_UPSTREAM_BLS_CUTOFF'
+                    if published.date() not in dates:
+                        raise ValueError('FRED Sahm current release date not independently confirmed')
+                    if upcoming.year != published.year and upcoming.year in sources.get('fred_years', {}):
+                        next_fred = sources['fred_years'][upcoming.year]
+                        next_url = f'https://fred.stlouisfed.org/releases/calendar?rid=456&y={upcoming.year}'
+                        evidence.append(_calendar_evidence(next_fred, next_url, now))
+                        try:
+                            dates |= parse_sahm_release_dates(next_fred['raw'])
+                        except ValueError:
+                            pass  # no announcement yet; require verified live series
+                    if upcoming.date() in dates:
+                        basis = 'FRED_RELEASE_DATE_WITH_CONSERVATIVE_UPSTREAM_BLS_CUTOFF'
+                    elif upcoming.year != published.year and 'fred_series' in sources:
+                        evidence.append(verify_fred_sahm_series(sources['fred_series'], core['items'][key], now))
+                        basis = SAHM_LIVE_BASIS
+                    else:
+                        raise ValueError('FRED Sahm next release date not independently confirmed')
             if not dt.date.fromisoformat(period + '-01') <= published.date() or not published <= now < upcoming:
                 raise ValueError('observation not yet released or next release already reached')
             row = {'observation_month':period, 'publication_date':published.date().isoformat(),
@@ -187,9 +272,13 @@ def apply_monthly_calendar_updates(calendar, core, sources, now):
                 'last_verified_at_utc':max(e['fetched_at_utc'] for e in evidence)}
             if key == 'm18':
                 row['fred_posting_time_claimed'] = False
+                if basis == SAHM_LIVE_BASIS:
+                    row['fred_next_release_confirmed'] = False
+                    row['fred_series_verified_at_utc'] = evidence[-1]['fetched_at_utc']
+                    row['fred_series_verified_value'] = str(core['items'][key]['value'])
             result['items'][key] = row
             outcomes[key] = {'status':'VERIFIED','observation_month':period,'next_release_at_utc':row['next_release_at_utc']}
-        except (ValueError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError, InvalidOperation) as exc:
             outcomes[key] = {'status':'RETAINED_UNVERIFIED','error':type(exc).__name__+': '+str(exc)}
     verified = [row['last_verified_at_utc'] for key,row in result['items'].items()
                 if key in CALENDAR_TARGETS and outcomes[key]['status']=='VERIFIED']
@@ -292,6 +381,8 @@ def refresh_monthly_release_calendars(session, core, calendar, *, advance_servic
         obtain('ism', ISM_SERVICES_RELEASES.get(period, ISM_CAL))
     calendar_core = {**core, 'items':{**core['items'], 'm15':candidate}} if candidate else core
     obtain('bls', BLS_EMP_CAL)
+    if 'bls' not in sources:
+        obtain('bls', BLS_EMP_CAL)  # one bounded retry; fallback only to another official BLS source
     try:
         rows = parse_employment_schedule(sources['bls']['raw'])
     except (ValueError, KeyError):
@@ -308,12 +399,53 @@ def refresh_monthly_release_calendars(session, core, calendar, *, advance_servic
                 sources['bls_timezones'][url] = sources.pop('bls_timezone')
         except (ValueError, KeyError):
             continue
+    sources['bls_months'] = dict(sources['bls_timezones'])
+    attempted_months = set(sources['bls_months'])
+    for key in ('m18','m19','m20'):
+        try:
+            period = core['items'][key]['observation_date'][:7]
+            employment_calendar_pair(sources, period, dt.datetime.now(dt.timezone.utc))
+            continue
+        except (KeyError, ValueError):
+            pass
+        for month in (_next_month(period), _next_month(_next_month(period))):
+            url = _bls_month_url(month)
+            if url not in attempted_months:
+                attempted_months.add(url)
+                obtain('bls_month', url)
+                if 'bls_month' in sources:
+                    sources['bls_months'][url] = sources.pop('bls_month')
     try:
-        published = rows[core['items']['m18']['observation_date'][:7]]
-        obtain('fred',f'https://fred.stlouisfed.org/releases/calendar?rid=456&y={published.year}')
+        period = core['items']['m18']['observation_date'][:7]
+        published, upcoming, _, _ = employment_calendar_pair(sources, period, dt.datetime.now(dt.timezone.utc))
+        sources['fred_years'] = {}
+        for year in sorted({published.year, upcoming.year}):
+            url = f'https://fred.stlouisfed.org/releases/calendar?rid=456&y={year}'
+            obtain('fred', url)
+            if 'fred' not in sources:
+                obtain('fred', url)
+            if 'fred' in sources:
+                sources['fred_years'][year] = sources.pop('fred')
+        if upcoming.year != published.year:
+            obtain('fred_series', FRED_SAHM_CSV)
+            if 'fred_series' not in sources:
+                obtain('fred_series', FRED_SAHM_CSV)
     except (ValueError, KeyError):
         pass
     result, outcomes = apply_monthly_calendar_updates(calendar, calendar_core, sources, dt.datetime.now(dt.timezone.utc))
+    for key in ('m18', 'm19', 'm20'):
+        outcome = outcomes[key]
+        saved = result['items'].get(key, {})
+        observation = dt.date.fromisoformat(calendar_core['items'][key]['observation_date'])
+        cutoff_day = observation + dt.timedelta(days=47)
+        today = dt.datetime.now(TPE).date()
+        if outcome['status'] != 'VERIFIED' and (cutoff_day - today).days <= 10:
+            print(f'::warning title=V70 employment calendar::{key} '
+                  f'{observation:%Y-%m} calendar not verified this run; '
+                  f'46-day check starts {cutoff_day}. See the V70 employment calendar runbook.', flush=True)
+        elif saved.get('release_time_basis') == SAHM_LIVE_BASIS:
+            print('V70_SAHM_LIVE_REREAD_OK FRED latest value verified; '
+                  'BLS timestamp is a conservative cutoff, not a FRED schedule.', flush=True)
     # The original deployment workflow already commits PCAL. Carry the small
     # referenced archives inside that file too, so a future HTTP-body change
     # cannot leave a committed calendar pointing only at an untracked CI file.

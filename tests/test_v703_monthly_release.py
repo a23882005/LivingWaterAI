@@ -494,3 +494,12 @@ class CrossYearEmploymentCalendarTests(unittest.TestCase):
         releases, _ = self.apply()
         self.assertEqual(releases['items']['m18']['release_time_basis'],
                          'FRED_RELEASE_DATE_WITH_CONSERVATIVE_UPSTREAM_BLS_CUTOFF')
+
+    def test_published_browser_calendar_uses_earlier_reread_expiry(self):
+        releases, _ = self.apply()
+        public = builder._published_release_calendar(releases['items'])
+        self.assertEqual(public['m18']['next_release_at_utc'], '2026-12-20T05:00:00Z')
+        self.assertEqual(public['m18']['upstream_bls_cutoff_utc'], '2027-01-08T13:30:00Z')
+        self.assertFalse(public['m18']['browser_deadline_is_publication_time'])
+        self.assertEqual(releases['items']['m18']['next_release_at_utc'], '2027-01-08T13:30:00Z')
+        self.assertEqual(public['m19'], releases['items']['m19'])

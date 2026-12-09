@@ -67,7 +67,7 @@ class OfficialFamilyEntry:
         # Coordinator performs the durable session revocation/ACL check again.
         return principal
 
-    def current_snapshot(self):
+    def current_snapshot(self, *, apply_current_position_projection=True):
         principal = self._principal()
         # The server-owned B06 resource table binds "personal" to exactly the
         # authorized member's official Google Drive SQLite ID.
@@ -83,6 +83,8 @@ class OfficialFamilyEntry:
             snapshot = _read_existing_w5(db, self.client_id)
         if snapshot.get("source_sha256") != sha or snapshot.get("client_id") != self.client_id:
             raise PermissionError("OFFICIAL_CLIENT_SNAPSHOT_MISMATCH")
+        if not apply_current_position_projection:
+            return snapshot
         # Project the latest sealed owner-confirmed post-trade quantities,
         # including explicit zero closures. The original W1 history remains
         # immutable and available separately for provenance/auditing.

@@ -336,14 +336,15 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
     bench=folder/"標的績效基準資料.xlsx"
     legacy=guide.menu_handler(entry,member,folder,calc,market_reader=market_reader,
                               progress_path=progress)
-    def run(payload):
-        snapshot=entry.current_snapshot()
-        if not progress.is_file():
+    def run(payload, *, preview_snapshot=None, evaluated_at=None, preview_progress=None):
+        snapshot=entry.current_snapshot() if preview_snapshot is None else preview_snapshot
+        selected_progress = progress if preview_progress is None else Path(preview_progress)
+        if not selected_progress.is_file():
             return {"status":"FAMILY03_SOURCE_REQUIRED","檔名":progress.name,"本人":member}
         action = payload.get("action")
         if action == "progress_receipt":
             return progress_receipt(progress, member, payload, calc.reader_module())
-        revision, history = read_progress(progress, member, calc.reader_module())
+        revision, history = read_progress(selected_progress, member, calc.reader_module())
         for f,file_id in ((pool,POOL_ID),(bench,calc.BOOK_ID)):
             if not f.is_file():
                 return {"status":"FAMILY03_SOURCE_REQUIRED","檔名":f.name,"file_id":file_id}
@@ -368,7 +369,8 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             return target.account_preview(snapshot, final, weights(final["配置"]) if final else {},
                                           revision, document_source,
                                           target_key=target_key,
-                                          benchmark_metadata=lambda: calc.workbook(bench)[0])
+                                          benchmark_metadata=lambda: calc.workbook(bench)[0],
+                                          evaluated_at=evaluated_at)
         if action=="lookup":
             symbol=str(payload.get("symbol","")).strip().upper()
             if set(payload)!={"action","symbol"} or not 1<=len(symbol)<=25 or any(

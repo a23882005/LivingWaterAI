@@ -1,4 +1,5 @@
 """Adopt one exact account preview from the existing authenticated project."""
+from contextlib import closing
 from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -8,7 +9,7 @@ import re
 import sqlite3
 
 
-VERSION = "Family.Menu03.AdoptAndSave.v1.0.8"
+VERSION = "Family.Menu03.AdoptAndSave.v1.0.9"
 PREFIX = "FAMILY03-ADOPT:"
 
 
@@ -23,8 +24,22 @@ def option(preview, client_id, file_id):
     if preview.get("status") != "FAMILY03_ACCOUNT_PREVIEW":
         return preview
     bridge = _load("family03_confirmation")
-    binding = bridge.preview_binding(preview, client_id=client_id, file_id=file_id)
+    binding = {"client_id": client_id, "file_id": file_id, "preview": comparable_preview(preview)}
     return {**preview, "採用並儲存": {"action": "adopt_account", "preview_key": bridge.digest(binding)}}
+
+
+def comparable_preview(preview):
+    return {k: v for k, v in preview.items() if k not in ("帳本摘要", "採用並儲存")}
+
+
+def changed_preview(stager, before, after):
+    old, new = comparable_preview(before), comparable_preview(after)
+    return {"status": "FAMILY03_ADOPTION_PREVIEW_STALE",
+            "preview": option(after, stager.client_id, stager.file_id),
+            "差異": {key: {"原預覽": old.get(key), "新預覽": new.get(key)}
+                   for key in old.keys() | new.keys() if old.get(key) != new.get(key)
+                   and key not in ("revision", "進度檔摘要")},
+            "text": "原預覽的配置或來源已有更新，請查看新版預覽。"}
 
 
 def request_id(payload):
@@ -45,7 +60,7 @@ def recover(stager, key):
     actual = stager.drive.inspect(stager.original, stager.binding)
     if actual["sha256"] != stager.source_sha:
         raise RuntimeError("OFFICIAL_DB_SOURCE_CHANGED")
-    with sqlite3.connect(stager.original.as_uri() + "?mode=ro", uri=True) as db:
+    with closing(sqlite3.connect(stager.original.as_uri() + "?mode=ro", uri=True)) as db:
         table = stager.receipts.RECEIPTS
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is None:
             return None
@@ -57,12 +72,9 @@ def recover(stager, key):
                        "file_id": stager.file_id, "client_id": stager.client_id}
         receipt = stager.recover_receipt(receipt_key, stager.original, stager.file_id)
         version = receipt["business_result"]["version"]
-        targets = db.execute("SELECT target_key FROM final_target_version WHERE client_id=? AND version_no=? "
-                             "AND origin_source_ref=? AND lifecycle_state='CONFIRMED' AND completeness_state='COMPLETE'",
-                             (stager.client_id, version, _reference(key))).fetchall()
-        if len(targets) != 1:
-            raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
-        return {**receipt, "target_key": targets[0][0], "target_version": version, "version": VERSION}
+        target_key, contents = target_contents(db, stager.client_id, version, key)
+        validate_contents(target_key, contents, receipt["business_result"])
+        return {**receipt, "target_key": target_key, "target_version": version, "version": VERSION}
 
 
 def adopt(*, payload, get_preview, stager, read_original_inputs, benchmark):
@@ -104,7 +116,11 @@ def adopt(*, payload, get_preview, stager, read_original_inputs, benchmark):
 
     def save(verified):
         record = {**verified["record"], "source_reference": _reference(key)}
-        return stager.stage("adjust_target", {**verified, "request_id": key, "record": record})
+        request = {**verified, "request_id": key, "record": record}
+        result = stager.stage("adjust_target", request)
+        if result["status"] == "STAGED_NOT_PERSISTED":
+            result = {**result, "confirmed_request": request, "confirmed_preview": preview}
+        return result
 
     # Work6 and the existing SQLite writer keep their original internal contract.
     engine_payload = {"action": "confirm_account", "owner_confirmed": True,
@@ -119,32 +135,132 @@ def adopt(*, payload, get_preview, stager, read_original_inputs, benchmark):
     return {**result, "adoption_version": VERSION}
 
 
+def restage(staged, fresh_stager):
+    replacement = fresh_stager.stage("adjust_target", staged["confirmed_request"])
+    if replacement["receipt_key"] != staged["receipt_key"]:
+        raise ValueError("FAMILY03_ADOPTION_REPLAY_BINDING_MISMATCH")
+    return {**staged, **replacement}
+
+
+class SharedAdoptionWriteback:
+    """One 03 attempt using the 06/11 Docs lease for this ledger."""
+
+    def __init__(self, stager, staged, document_id, progress_file_id):
+        if not progress_file_id or progress_file_id == stager.file_id:
+            raise ValueError("DOCS03_DISTINCT_SOURCE_IDS_REQUIRED")
+        self.stager = stager
+        self.staged = staged
+        self.progress_file_id = progress_file_id
+        self.lease = stager.writer.docs_writeback(staged, document_id)
+        self.checked = None
+
+    def acquire_args(self, document):
+        return self.lease.acquire_args(document)
+
+    def check_current(self, document, *, fresh_ledger, fresh_progress, refresh_preview):
+        self.lease._owned(document)
+        stager, staged = self.stager, self.staged
+        fresh_stager = stager.for_fresh_download(*fresh_ledger)
+        saved = recover(fresh_stager, staged["request_id"])
+        if saved is not None:
+            return saved
+        work_id, work_path = fresh_progress
+        if work_id != self.progress_file_id or Path(work_path).name != (
+                stager.family_alias + "_03_股票配置選擇進度.xlsx"):
+            raise PermissionError("FAMILY03_ADOPTION_FILE_BINDING_MISMATCH")
+        before = staged["confirmed_preview"]
+        current = refresh_preview(fresh_stager, work_path)
+        if current["status"] == "FAMILY03_ACCOUNT_PREVIEW" and (
+                current["帳本摘要"] != fresh_stager.source_sha
+                or current["進度檔摘要"] != sha256(Path(work_path).read_bytes()).hexdigest()):
+            raise ValueError("FAMILY03_ADOPTION_FRESH_PREVIEW_BINDING_MISMATCH")
+        if comparable_preview(current) != comparable_preview(before):
+            return changed_preview(stager, before, current)
+        if fresh_stager.source_sha != staged["writeback_plan"]["source"]["sha256"]:
+            return {"status": "FAMILY03_SHARED_RESTAGED", "staged": restage(staged, fresh_stager)}
+        self.checked = (fresh_stager.original, Path(work_path), current["進度檔摘要"])
+        return {"status": "FAMILY03_SHARED_SOURCE_CHECKED"}
+
+    def authorize(self, document, *, backup_ledger):
+        if self.checked is None:
+            raise PermissionError("FAMILY03_ADOPTION_FRESH_CHECK_REQUIRED")
+        source, progress, expected = self.checked
+        if sha256(progress.read_bytes()).hexdigest() != expected:
+            return {"status": "FAMILY03_ADOPTION_PREVIEW_STALE",
+                    "request_id": self.staged["request_id"],
+                    "text": "股票方案已有更新，請顯示新版預覽。"}
+        backup_id, backup_path = backup_ledger
+        return self.lease.authorize(
+            document, source, backup_path, backup_id,
+            candidate_file_uri=self.staged["writeback_plan"]["candidate"]["path"],
+            local_upload_supported=True)
+
+    def verify(self, document, fresh_ledger):
+        file_id, path = fresh_ledger
+        return self.lease.verify(document, path, file_id, verify_operation=lambda remote, actual_id:
+                                 verify_write(self.stager, self.staged, (actual_id, remote)))
+
+    def release_args(self, document):
+        return self.lease.release_args(document)
+
+
+
 def authorize(stager, staged, *, fresh_ledger, backup_ledger, fresh_progress, progress_file_id):
-    """Authorize the existing Drive write only after the live workbook and ledger match."""
-    plan = staged["writeback_plan"]
-    fresh_id, fresh_file = fresh_ledger
-    backup_id, backup_file = backup_ledger
-    progress_id, progress_file = fresh_progress
-    if (fresh_id != stager.file_id or plan["file_id"] != stager.file_id
-            or progress_id != progress_file_id or Path(progress_file).name !=
-            stager.family_alias + "_03_股票配置選擇進度.xlsx"):
-        raise PermissionError("FAMILY03_ADOPTION_FILE_BINDING_MISMATCH")
-    if stager.drive.inspect(fresh_file, stager.binding)["sha256"] != plan["source"]["sha256"]:
-        result = stager.recover_receipt(staged["receipt_key"], fresh_file, fresh_id)
-        if result is not None:
-            return {**result, "target_version": result["business_result"]["version"]}
-        return {"status": "FAMILY03_ADOPTION_PREVIEW_STALE", "text": "帳本已有更新，請顯示新版預覽。"}
-    if sha256(Path(progress_file).read_bytes()).hexdigest() != staged["progress_sha256"]:
-        return {"status": "FAMILY03_ADOPTION_PREVIEW_STALE", "text": "股票方案已有更新，請顯示新版預覽。"}
-    return stager.writer.authorize_update(plan, fresh_file, backup_file, backup_id,
-                                          candidate_file_uri=plan["candidate"]["path"], local_upload_supported=True)
+    """Legacy direct upload is no longer a valid path for this operation."""
+    return {"status": "SHARED_DOCS_WRITER_REQUIRED", "request_id": staged["request_id"]}
+
+
+def target_contents(db, client_id, version, request):
+    targets = db.execute(
+        "SELECT target_key FROM final_target_version WHERE client_id=? AND version_no=? "
+        "AND origin_source_ref=? AND lifecycle_state='CONFIRMED' AND completeness_state='COMPLETE'",
+        (client_id, version, _reference(request)),
+    ).fetchall()
+    if len(targets) != 1:
+        raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
+    key = targets[0][0]
+    rows = db.execute(
+        "SELECT a.instrument_key, a.weight_units, a.allocation_state, "
+        "i.ticker, i.exchange_code, i.quote_currency "
+        "FROM final_target_allocation AS a JOIN portfolio_instrument AS i "
+        "ON a.client_id=i.client_id AND a.instrument_key=i.instrument_key "
+        "WHERE a.client_id=? AND a.target_key=? AND a.version_no=? ORDER BY a.instrument_key",
+        (client_id, key, version),
+    ).fetchall()
+    return key, rows
+
+
+def validate_contents(target_key, rows, result):
+    if (result.get("family03_target_key", target_key) != target_key
+            or len(rows) != result["allocations"] or any(row[2] != "ACCEPTED" for row in rows)
+            or sum(row[1] for row in rows) != result["weight_units"]):
+        raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
+    expected = result.get("family03_target_sha256")
+    if expected is not None and expected != _load("family03_confirmation").digest(rows):
+        raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
 
 
 def verify_write(stager, staged, fresh_ledger):
     file_id, remote = fresh_ledger
-    result = stager.recover_receipt(staged["receipt_key"], remote, file_id)
+    key = staged["receipt_key"]
+    paths = staged["writeback_plan"]
+    if Path(remote).resolve() in {Path(paths[name]["path"]).resolve() for name in ("source", "candidate")}:
+        raise PermissionError("FAMILY03_ADOPTION_FRESH_REMOTE_READBACK_REQUIRED")
+    result = stager.recover_receipt(key, remote, file_id)
     if result is None:
-        return {"status": "FAMILY03_ADOPTION_RECEIPT_PENDING"}
-    if result["sha256"] != staged["writeback_plan"]["candidate"]["sha256"]:
-        raise ValueError("FAMILY03_ADOPTION_REMOTE_BYTES_MISMATCH")
-    return {**result, "target_version": result["business_result"]["version"], "version": VERSION}
+        return {"status": "FAMILY03_ADOPTION_RECEIPT_PENDING", "request_id": key["request_id"]}
+    expected = staged["business_result"]
+    if result["business_result"] != expected:
+        raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
+    version = expected["version"]
+    with closing(sqlite3.connect(Path(remote).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        target_key, rows = target_contents(db, stager.client_id, version, key["request_id"])
+    validate_contents(target_key, rows, expected)
+    if "family03_target_sha256" not in expected:
+        candidate = paths["candidate"]
+        if sha256(Path(candidate["path"]).read_bytes()).hexdigest() != candidate["sha256"]:
+            raise ValueError("FAMILY03_ADOPTION_CANDIDATE_CHANGED")
+        with closing(sqlite3.connect(Path(candidate["path"]).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            if target_contents(db, stager.client_id, version, key["request_id"]) != (target_key, rows):
+                raise ValueError("FAMILY03_ADOPTION_RECEIPT_TARGET_MISMATCH")
+    return {**result, "target_key": target_key, "target_version": version, "version": VERSION}

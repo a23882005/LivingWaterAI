@@ -200,7 +200,7 @@ def build_project_menu(*, family_login, project_name, login_account,
                        trusted_public_fetcher=None, trusted_account_change=None,
                        family03_market_reader=None, family03_approved_target_source=None,
                        family03_progress_path=None, family03_confirmation_source_provider=None,
-                       family03_adoption_sources=None):
+                       family03_adoption_sources=None, family03_evaluated_at=None):
     """Return the existing W7 menu without using a permanent Python host."""
     if trusted_member_w6_receiver is not None and (
             not callable(trusted_member_w6_receiver)
@@ -320,19 +320,32 @@ def build_project_menu(*, family_login, project_name, login_account,
             Path(downloaded_db_path).resolve().parent, equity, advisor, positions.project_official_holdings, market_reader=plan_prices,
             document_source=approved_document if family03_approved_target_source is not None else None,
             progress_path=family03_progress_path, target_key=target_keys[login_account])
+        def fresh_adoption_preview(fresh_stager, progress_path):
+            if auth.require_login() != login_account:
+                raise PermissionError("FAMILY_PROJECT_ACCOUNT_MISMATCH")
+            snapshot = official._read_existing_w5(fresh_stager.original, client_id)
+            if snapshot["source_sha256"] != fresh_stager.source_sha:
+                raise RuntimeError("FAMILY_DRIVE_SOURCE_CHANGED")
+            return guide_target({"action":"account_preview"}, preview_snapshot=snapshot,
+                                preview_progress=progress_path, evaluated_at=family03_evaluated_at)
+
+        def current_adoption_preview():
+            return guide_target({"action":"account_preview"}, evaluated_at=family03_evaluated_at)
+
         def adjust_target(payload):
             if payload.get("action") == "account_preview":
                 if family03_adoption_sources is None:
                     return guide_target(payload)
                 adoption = _load(ROOT/"family03_adopt.py", "family03_adopt")
-                return adoption.option(guide_target(payload), client_id, official_drive_file_id)
+                return adoption.option(guide_target(payload, evaluated_at=family03_evaluated_at),
+                                       client_id, official_drive_file_id)
             if payload.get("action") == "adopt_account":
                 if target_writer is None or family03_adoption_sources is None:
                     return {"status":"FAMILY03_SOURCE_REQUIRED","缺項":"採用並儲存的正式來源接線"}
                 entry = _load(ROOT/"docs03_receipt_entry.py", "family03_native_adoption")
                 return entry.run_project_docs03_adoption(payload=payload,
-                    get_preview=lambda: guide_target({"action":"account_preview"}),
-                    stager=stager, **family03_adoption_sources)
+                    get_preview=current_adoption_preview,
+                    stager=stager, refresh_preview=fresh_adoption_preview, **family03_adoption_sources)
             if payload.get("action") == "confirm_account":
                 if target_writer is None:
                     return {"status":"FAMILY03_SOURCE_REQUIRED","缺項":"本人帳本寫回暫存目錄"}

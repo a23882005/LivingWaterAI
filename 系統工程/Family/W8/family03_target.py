@@ -1,4 +1,5 @@
 """Translate confirmed sleeve percentages and register target-only catalogue instruments."""
+from datetime import datetime, timezone
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
@@ -159,7 +160,7 @@ def resolve_target_rows(db, client, record, folder, calc, planner, stamp):
                    if approved_market and market_key(exch) == approved_market and cur == currency]
         if len(matches) == 1:
             key = matches[0]
-        elif any(exch is not None or cur not in (None, currency) for _, exch, cur in found):
+        elif len(matches) > 1 or not approved_market:
             raise ValueError("既有代碼須核對掛牌，請使用已核實的本人商品識別")
         else:
             key = "TARGET03-" + sha256(f"{client}:{symbol}:{exchange}:{currency}".encode()).hexdigest()[:24]
@@ -234,26 +235,57 @@ def benchmark_kind(instrument, metadata):
     return None
 
 
+def target_date(value):
+    when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if when.utcoffset() is None:
+        raise ValueError("FAMILY03_TARGET_TIMEZONE_REQUIRED")
+    return when
+
+
+def selectable_target(row, cutoff):
+    if row["lifecycle_state"] != "CONFIRMED" or row["completeness_state"] != "COMPLETE":
+        return False
+    confirmed = row.get("confirmed_at_utc") or row.get("created_at_utc")
+    effective = row.get("effective_at_utc") or confirmed
+    return all(target_date(value) <= cutoff for value in (confirmed, effective) if value)
+
+
+def stock_listings(stock_weights, metadata):
+    return {symbol: (market_key(metadata.get(symbol, {}).get("主要掛牌/市場")),
+                     metadata.get(symbol, {}).get("基礎幣別"))
+            for symbol in stock_weights}
+
+
 def account_preview(snapshot, final, stock_weights, revision, document_source=None, *,
-                    target_key, benchmark_metadata):
+                    target_key, benchmark_metadata, evaluated_at=None):
     """Use the member’s established account target for both preview and confirmation."""
     if not final:
         raise ValueError("請先指定本人的股票方案")
     if any(retired_ticker(symbol) for symbol in stock_weights):
         return {"status":"FAMILY03_RETIRED_LISTING", "text":"此舊方案含歷史掛牌。現行採用倫敦美元 VALU，舊方案與本戶原目標保留。"}
     tables = snapshot["tables"]
-    versions = [row for row in tables["final_target_version"] if row["target_key"] == target_key]
-    if not versions:
+    cutoff = target_date(evaluated_at) if isinstance(evaluated_at, str) else (
+        evaluated_at or datetime.now(timezone.utc))
+    if cutoff.utcoffset() is None:
+        raise ValueError("FAMILY03_TARGET_TIMEZONE_REQUIRED")
+    eligible = [
+        row for row in tables["final_target_version"]
+        if row["target_key"] == target_key and row.get("client_id") == snapshot.get("client_id")
+        and selectable_target(row, cutoff)
+    ]
+    if not eligible:
         if document_source is not None:
-            return document_preview(final, stock_weights, revision, snapshot, document_source(),
-                                    target_key=target_key)
-        raise ValueError("尚缺已確認的全帳戶配置，請先由原流程建立資產框架")
-    latest = max(versions, key=lambda row: row["version_no"])
-    if latest["lifecycle_state"] != "CONFIRMED" or latest["completeness_state"] != "COMPLETE":
-        raise ValueError("最新全帳戶配置仍待確認或補齊")
+            approved = document_source()
+            available_at = approved["trusted_approved_target_source"].get("source_available_at")
+            if available_at and target_date(available_at) > cutoff:
+                raise ValueError("尚缺本輪已生效的完整正式配置")
+            preview = document_preview(final, stock_weights, revision, snapshot, approved, target_key=target_key)
+            return {**preview, "股票掛牌": stock_listings(stock_weights, benchmark_metadata())}
+        raise ValueError("尚缺本輪已生效的完整正式配置")
+    latest = max(eligible, key=lambda row: row["version_no"])
     version = latest["version_no"]
     instruments = {r["instrument_key"]: r for r in tables["portfolio_instrument"]}
-    metadata = None
+    metadata = benchmark_metadata()
     equity_units, retained, existing = 0, {}, {}
     roles = {}
     for line in tables["final_target_allocation"]:
@@ -269,23 +301,26 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
                 raise ValueError("請核對已保存的保留角色")
             roles[role] = binding
             symbol = role
-        if symbol in existing:
-            raise ValueError("原配置有相同代碼的不同商品，請核對掛牌")
-        if symbol != VALU_IDENTITY["symbol"] or (
-                market_key(item.get("exchange_code")) == market_key(VALU_IDENTITY["listing"]["exchange"])
-                and item.get("quote_currency") == VALU_IDENTITY["listing"]["currency"]):
-            existing[symbol] = key
         kind = item["instrument_type"]
         if kind in ("ETF", "UNKNOWN", "STOCK"):
-            if metadata is None:
-                metadata = benchmark_metadata()
             # Some legacy holdings imports labelled listed bond ETFs STOCK.
             if kind != "STOCK" or is_bond_label(metadata.get(item.get("ticker"), {})):
                 kind = benchmark_kind(item, metadata)
         if kind in ("BOND", "CASH"):
+            if symbol in retained:
+                raise ValueError("原配置有相同代碼的保留商品，請核對掛牌")
             retained[symbol] = line["weight_units"]
+            existing[symbol] = key
         elif kind == "STOCK":
             equity_units += line["weight_units"]
+            approved = metadata.get(symbol, {})
+            market = market_key(approved.get("主要掛牌/市場"))
+            currency = approved.get("基礎幣別")
+            if (market and currency and market_key(item.get("exchange_code")) == market
+                    and item.get("quote_currency") == currency):
+                if symbol in existing:
+                    raise ValueError("同一掛牌有多個原商品鍵，請核對")
+                existing[symbol] = key
         else:
             raise ValueError("請核對原配置的資產類別：" + symbol)
     units = whole_account_weights(equity_units, stock_weights, retained)
@@ -296,6 +331,7 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
     return {"status":"FAMILY03_ACCOUNT_PREVIEW", "唯讀":True, "股票方案":final["方案"],
             "原全帳戶目標":target_key, "原全帳戶版本":version, "原股票占比單位":equity_units, "每百萬單位":units,
             "保留部位":retained, "角色對照":roles, "allocations":rows, "revision":revision, "進度檔摘要":revision,
+            "股票掛牌": stock_listings(stock_weights, metadata),
             "帳本摘要":snapshot["source_sha256"]}
 
 
@@ -328,6 +364,10 @@ def confirmed_request(preview, payload, client):
                 raise ValueError("確認結果與已核准角色的商品身分不同")
         elif symbol in preview.get("角色對照", {}):
             raise ValueError("缺少已核准的角色識別")
+        listing = preview.get("股票掛牌", {}).get(symbol)
+        if listing is not None and (
+                not all(listing) or (market_key(line.get("market")), line.get("base_currency")) != tuple(listing)):
+            raise ValueError("正式確認結果與預覽的商品掛牌或幣別不同")
         weight = line["weight"]
         if symbol in verified or weight["value_state"] != "KNOWN":
             raise ValueError("全帳戶確認有重複標的或未知比例")

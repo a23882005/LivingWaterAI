@@ -7,6 +7,8 @@ serialized by the caller; source rechecking is not a distributed atomic lock.
 from dataclasses import dataclass
 from pathlib import Path
 import hashlib
+import json
+import secrets
 import re
 import sqlite3
 
@@ -100,6 +102,38 @@ class OnDemandWriteback:
             if current != plan[part]:
                 raise ValueError('LOCAL_FILE_CHANGED')
 
+    def docs_writeback(self, staged, document_id, *, checks=()):
+        """Bind a staged menu result, including the original 03 receipt format."""
+        if staged.get('status') == 'DB_WRITEBACK_REQUIRED' and 'result' in staged:
+            staged = staged['result']
+        status = staged.get('status')
+        review = (status == 'DB_WRITEBACK_REQUIRED' and staged.get('operation') in
+                  ('save_holdings_review', 'adopt_holdings_review'))
+        if status != 'STAGED_NOT_PERSISTED' and not review:
+            raise ValueError('DOCS_WRITEBACK_REQUIRES_STAGED_RESULT')
+        plan = dict(staged['writeback_plan'])
+        self._plan(plan)
+        mode = plan.get('writeback_mode')
+        if mode == 'DOCS_SERIALIZED' and plan.get('writeback_document_id', document_id) != document_id:
+            raise PermissionError('WRONG_WRITEBACK_DOCUMENT')
+        if mode not in (None, 'DOCS_SERIALIZED'):
+            raise ValueError('INCOMPATIBLE_STAGED_WRITEBACK_MODE')
+        plan.update(writeback_mode='DOCS_SERIALIZED', writeback_document_id=document_id)
+        readback_checks = [*staged.get('readback_checks', ()), *checks]
+        key = staged.get('receipt_key')
+        if key is not None:
+            if (key['client_id'], key['file_id'], key['operation'], key['request_id']) != (
+                    self.binding.client_id, self.binding.file_id, staged['operation'], staged['request_id']):
+                raise PermissionError('RECEIPT_BINDING_MISMATCH')
+            sql = 'SELECT fingerprint,result FROM _family_io_receipts WHERE subject=? AND request_id=?'
+            params = ('account:' + self.binding.account, key['request_id'])
+            with sqlite3.connect(Path(plan['candidate']['path']).as_uri() + '?mode=ro', uri=True) as db:
+                row = db.execute(sql, params).fetchone()
+            if row is None or row[0] != key['fingerprint'] or json.loads(row[1]) != staged['business_result']:
+                raise ValueError('MUTATION_RECEIPT_MISMATCH')
+            readback_checks.append((sql, params, [row]))
+        return DocsWriteback(self, plan, readback_checks, document_id)
+
     def authorize_update(self, plan, fresh_remote, backup_remote, backup_file_id,
                          *, candidate_file_uri=None, local_upload_supported=False):
         """Check the source backup and bind the actual connector artifact.
@@ -110,6 +144,17 @@ class OnDemandWriteback:
         This check remains a preflight, not a distributed compare-and-swap.
         """
         self._plan(plan)
+        if plan.get('writeback_mode') == 'DOCS_SERIALIZED':
+            return {'status': 'SHARED_DOCS_WRITER_REQUIRED'}
+        if plan.get('writeback_mode') == 'SERIALIZED_REVIEW':
+            return {'status': 'SHARED_REVIEW_WRITER_REQUIRED'}
+        if plan.get('writeback_mode') == 'SERIALIZED_MUTATION':
+            return {'status': 'SHARED_DB_WRITER_REQUIRED'}
+        return self._connector_update(plan, fresh_remote, backup_remote, backup_file_id,
+                                      candidate_file_uri, local_upload_supported)
+
+    def _connector_update(self, plan, fresh_remote, backup_remote, backup_file_id,
+                          candidate_file_uri, local_upload_supported):
         if not backup_file_id or backup_file_id == self.binding.file_id:
             raise ValueError('DISTINCT_REMOTE_BACKUP_REQUIRED')
         for path in (fresh_remote, backup_remote):
@@ -166,6 +211,104 @@ class OnDemandWriteback:
                 'size': result['size'], 'integrity_check': 'ok',
                 'foreign_key_errors': 0, 'field_checks': len(checks),
                 'trade_authorization': 'NONE'}
+
+
+class DocsWriteback:
+    """Build requests for the native Docs/Drive tools; never perform network I/O.
+
+    Keep one instance per attempt. The trusted executor must freshly read the
+    native documents and Drive files between calls. All writers of a ledger must
+    use the same dedicated document before this route can be activated.
+    """
+
+    def __init__(self, writer, plan, checks, document_id):
+        writer._plan(plan)
+        if (not re.fullmatch(r'[A-Za-z0-9_-]+', document_id)
+                or plan.get('writeback_mode') != 'DOCS_SERIALIZED'
+                or plan.get('writeback_document_id') != document_id or not checks):
+            raise ValueError('DOCS_WRITEBACK_BINDING_REQUIRED')
+        self.writer, self.plan, self.checks = writer, plan, checks
+        self.document_id = document_id
+        self.free = self.initial_line(writer.binding.file_id)
+        self.held = self.free.removesuffix('FREE') + ':'.join((
+            'HELD', secrets.token_hex(16), plan['source']['sha256'], plan['candidate']['sha256']))
+        self._acquire_revision = None
+        self._upload_issued = False
+        self._verified = False
+        self._closing = False
+
+    @staticmethod
+    def initial_line(file_id):
+        return f'LW_WRITEBACK_V1:{hashlib.sha256(file_id.encode()).hexdigest()}:FREE'
+
+    def _state(self, document):
+        if document.get('documentId') != self.document_id or not document.get('revisionId'):
+            raise PermissionError('WRONG_WRITEBACK_DOCUMENT')
+        tabs = document.get('tabs', [])
+        if len(tabs) != 1:
+            raise ValueError('WRITEBACK_DOCUMENT_REQUIRES_ONE_TAB')
+        tab = tabs[0]
+        body = tab.get('documentTab', tab)['body']['content']
+        paragraphs = [item['paragraph'] for item in body if 'paragraph' in item]
+        if len(paragraphs) != 1 or not all('paragraph' in item or 'sectionBreak' in item for item in body):
+            raise ValueError('WRITEBACK_DOCUMENT_REQUIRES_ONE_LINE')
+        line = ''.join(item['textRun']['content'] for item in paragraphs[0]['elements'])
+        tab_id = tab.get('tabId') or tab.get('tabProperties', {}).get('tabId')
+        if (not tab_id or not line.endswith('\n') or '\n' in line[:-1]
+                or not line.startswith(self.free.removesuffix('FREE'))):
+            raise ValueError('INVALID_WRITEBACK_DOCUMENT_STATE')
+        return document['revisionId'], tab_id, line[:-1]
+
+    def _patch(self, rev, tab_id, before, after):
+        return {'document_id': self.document_id,
+                'write_control': {'requiredRevisionId': rev},
+                'requests': [{'replaceAllText': {'containsText': {'text': before, 'matchCase': True},
+                                                 'replaceText': after,
+                                                 'tabsCriteria': {'tabIds': [tab_id]}}}]}
+
+    def acquire_args(self, document):
+        self.writer._admit()
+        if self._acquire_revision is not None:
+            raise RuntimeError('WRITEBACK_CLAIM_ALREADY_ISSUED')
+        rev, tab, line = self._state(document)
+        if line != self.free:
+            raise RuntimeError('SHARED_WRITEBACK_BUSY')
+        self._acquire_revision = rev
+        return self._patch(rev, tab, self.free, self.held)
+
+    def _owned(self, document):
+        rev, tab, line = self._state(document)
+        if self._acquire_revision is None or rev == self._acquire_revision or line != self.held:
+            raise PermissionError('WRITEBACK_CLAIM_NOT_VERIFIED')
+        return rev, tab
+
+    def authorize(self, document, fresh_remote, backup_remote, backup_file_id, *,
+                  candidate_file_uri=None, local_upload_supported=False):
+        self.writer._plan(self.plan)
+        if self._upload_issued or self._closing:
+            raise RuntimeError('WRITEBACK_ATTEMPT_REQUIRES_READBACK')
+        self._owned(document)
+        result = self.writer._connector_update(self.plan, fresh_remote, backup_remote, backup_file_id,
+                                               candidate_file_uri, local_upload_supported)
+        self._upload_issued = result['status'] == 'READY_NOT_PERSISTED'
+        return result
+
+    def verify(self, document, remote, remote_file_id, *, verify_operation=None):
+        if not self._upload_issued:
+            raise RuntimeError('WRITEBACK_UPLOAD_NOT_AUTHORIZED')
+        self._owned(document)
+        result = (self.writer.verify_readback(self.plan, remote, remote_file_id, self.checks)
+                  if verify_operation is None else verify_operation(remote, remote_file_id))
+        self._verified = result["status"] == "PERSISTED_REMOTE_VERIFIED"
+        return result
+
+    def release_args(self, document):
+        self.writer._admit()
+        if self._upload_issued and not self._verified:
+            raise RuntimeError('WRITEBACK_RESULT_UNRESOLVED')
+        rev, tab = self._owned(document)
+        self._closing = True
+        return self._patch(rev, tab, self.held, self.free)
 
 
 def for_project(auth, *, login_account, client_id, file_id, family_alias):

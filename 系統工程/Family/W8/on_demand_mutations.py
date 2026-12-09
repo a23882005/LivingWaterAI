@@ -6,6 +6,7 @@ working copy. It never directly alters Google Drive or claims a local file was
 saved. The separate on_demand_drive_io + authenticated Drive tool must back up,
 persist to the SAME Drive ID, then verify remote bytes and edited fields.
 """
+from copy import copy
 from pathlib import Path
 import importlib.util
 import os
@@ -40,6 +41,7 @@ class OnDemandMutationStager:
         self.family_alias=family_alias
         self.file_id=official_drive_file_id
         self.original=Path(downloaded_db_path).resolve(strict=True)
+        self.target_source_dir=self.original.parent
         self.source_sha=verified_drive_sha256
         self.staging_dir=Path(staging_dir).resolve(strict=True)
         if not self.staging_dir.is_dir() or self.staging_dir.is_symlink():
@@ -50,6 +52,16 @@ class OnDemandMutationStager:
         self.binding=self.drive.Binding(
             login_account,client_id,official_drive_file_id,family_alias)
         self.writer=self.drive.OnDemandWriteback(self.binding,auth.require_login)
+
+    def for_fresh_download(self, file_id, path):
+        if file_id != self.file_id:
+            raise PermissionError("RECEIPT_BINDING_MISMATCH")
+        self.writer._admit()
+        info = self.drive.inspect(path, self.binding)
+        fresh = copy(self)
+        fresh.original = Path(info["path"])
+        fresh.source_sha = info["sha256"]
+        return fresh
 
     def stage(self,operation,payload):
         if operation not in OPERATIONS:
@@ -80,13 +92,20 @@ class OnDemandMutationStager:
                     isinstance(item, dict) and ("candidate_ticker" in item or "approved_role" in item)
                     for item in row.get("allocations", []) or []):
                 target = _load("family03_target", "family03_target.py")
-                data["record"] = target.resolve_target_rows(
-                    db, self.client_id, row, self.original.parent,
+                data = {**data, "record": target.resolve_target_rows(
+                    db, self.client_id, row, self.target_source_dir,
                     _load("family03_equity", "equity_sleeve.py"),
-                    _load("family03_plans", "family03_plans.py"), mutation.now())
+                    _load("family03_plans", "family03_plans.py"), mutation.now())}
             result = mutation.make_writer(operation, self.client_id)(db, data)
             if not isinstance(result, dict) or result.get("status") != "STORED":
                 raise RuntimeError("OFFICIAL_MUTATION_NOT_STORED_IN_CANDIDATE")
+            if operation == "adjust_target" and payload["request_id"].startswith("FAMILY03-ADOPT:"):
+                adoption = _load("family03_adopt", "family03_adopt.py")
+                confirmation = _load("family03_confirmation", "family03_confirmation.py")
+                target_key, rows = adoption.target_contents(db, self.client_id, result["version"], payload["request_id"])
+                adoption.validate_contents(target_key, rows, result)
+                result = {**result, "family03_target_key": target_key,
+                          "family03_target_sha256": confirmation.digest(rows)}
             return result
 
         mutation = _load("family_w8_mutation_writer", "official_mutations.py")

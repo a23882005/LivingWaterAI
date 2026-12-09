@@ -18,17 +18,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: cd6d58fb4c0ad71fe79950cada70da7956b2f412
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 8ac9e19fb9510f9dd5847f009db675ad8f7d50b8
+          path: verified-overlay-source
           persist-credentials: false
       - name: Verify official scoped stock mapping and bond rule compatibility
         shell: bash
         run: |
           python3 - <<'PY'
           import ast
+          from hashlib import sha256
           from pathlib import Path
 
-          root = Path("系統工程")
-          equity = root / "Family/W8/broad_product_identity.py"
-          bond = root / "債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/runtime/v75_runtime/constants.py"
+          # The published ZIP has a verified overlay; these hashes were read
+          # from its 351-file manifest and checked against the raw archive.
+          equity = Path("verified-overlay-source/系統工程/Family/W8/broad_product_identity.py")
+          bond = Path("base/系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/runtime/v75_runtime/constants.py")
+          assert sha256(equity.read_bytes()).hexdigest() == "8f2a6dc1f6e9240b10d3bec199992e2f9411e42837b9c5e0afaa32028d507d9c"
+          assert sha256(bond.read_bytes()).hexdigest() == "37581e8e9b1d3565d40a5ac5e62e098692858506c87e81c2aca91ef987f619e7"
 
           def constants(path):
               return {

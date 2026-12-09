@@ -5,6 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 import json
 from decimal import Decimal
+from math import isclose
 import os
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ import uuid
 ROLES = ("主軸", "衛星", "繁星")
 SLOTS = ("方案一", "方案二", "方案三")
 BENCH = ("VT", "VOO", "QQQ")
+COMPARISON_VERSION = "Family.Menu03.AdoptAndSave.v1.0.12"
 POOL_NAME = "家人版03_股票配置候選池_主軸衛星繁星_20261122.xlsx"
 POOL_ID = "19iRgc-lwC_xp3lvYMqsq_b0zmA2E02Cn"
 HISTORY = "查詢舊方案"
@@ -235,17 +237,67 @@ def explain_choices(plans, rows, guide):
     return reports
 
 
+def price_period(days):
+    return {"起日": min(days) if days else None, "迄日": max(days) if days else None,
+            "共同觀察筆數": len(days)}
+
+
+def comparison_prices(original, original_basis, update):
+    """Keep the verified observations when a partial update cannot extend them."""
+    prices = original
+    method = "原歷史" if original else "缺行情"
+    decision = {}
+    if update:
+        candidate = update.get("series")
+        basis = update.get("basis")
+        reason = update.get("error")
+        decision["更新來源"] = update["source"]
+        if candidate:
+            window = price_period(candidate[1])
+            decision["更新期間"] = {"起日": window["起日"], "迄日": window["迄日"], "筆數": len(candidate[1])}
+        standalone = update.get("standalone") and not original
+        if not reason and not standalone and (not basis or original and basis != original_basis):
+            reason = "還原基準未核對"
+        if not reason and not original:
+            prices, method = candidate, "既有單一來源" if standalone else "本輪已核行情"
+        elif not reason:
+            previous = original[1]
+            incoming = candidate[1]
+            if max(incoming) <= max(previous):
+                reason = "更新未晚於原歷史"
+            elif previous.keys() <= incoming.keys():
+                prices, method = candidate, "完整更新"
+            else:
+                overlap = previous.keys() & incoming.keys()
+                if not overlap:
+                    reason = "沒有重疊日期"
+                elif any(not isclose(previous[day], incoming[day], rel_tol=1e-9)
+                         for day in overlap):
+                    reason = "重疊價格不一致"
+                else:
+                    # Keep the exact original values for the overlapping dates.
+                    prices, method = (original[0], {**incoming, **previous}), "原歷史加相容更新"
+        if reason:
+            decision["未採用原因"] = reason
+    window = price_period(prices[1] if prices else ())
+    return prices, {**decision, "採用": method, "起日": window["起日"], "迄日": window["迄日"],
+                    "筆數": window["共同觀察筆數"]}
+
+
 def six(plans, prices, exposures, calc, single_stocks=()):
     allocation=[weights(p) for p in plans]+[{s:100} for s in BENCH]
     relevant=set().union(*allocation)
     missing=sorted(s for s in relevant if not prices.get(s))
     common={}
+    dates=set()
     if not missing and len({prices[s][0] for s in relevant})==1:
         dates=set.intersection(*(set(prices[s][1]) for s in relevant))
         common={s:(prices[s][0],{d:prices[s][1][d] for d in dates}) for s in relevant}
+    period = price_period(dates)
     rows=[]
     for label,w in zip((*SLOTS,*BENCH),allocation):
         h=(calc.simulate(w,common) if common else {"狀態":"待補六組共同幣別與共同日線","缺行情":missing})
+        h.update(period)
         look=calc.exposure(w,exposures)
         biggest=max(w,key=w.get)
         rows.append({"名稱":label,"股票桶百分比":w,"歷史試算":h,"共同曝險":look,
@@ -328,7 +380,8 @@ def progress_receipt(path, member, payload, reader):
 
 
 def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
-                 target_key, market_reader=None, document_source=None, progress_path=None):
+                 target_key, market_reader=None, comparison_market_reader=None,
+                 document_source=None, progress_path=None):
     folder=Path(folder)
     progress_name = member + "_03_股票配置選擇進度.xlsx"
     progress = Path(progress_path) if progress_path is not None else folder / progress_name
@@ -486,7 +539,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             elif key=="compare":
                 title="六組使用共同觀察日。看過結果後，你想修改哪一案，或指定最後方案？"
                 options=["調整"+s for s in SLOTS]+["指定"+s for s in SLOTS]+["回三方案"]
-                info["六組比較"]=evaluate(st["plans"],True)
+                info.update(evaluate(st["plans"], True), 唯讀=True)
                 info["本人偏好對照"]=explain_choices(st["plans"],info["六組比較"],guide)
                 lesson="review"
 
@@ -610,15 +663,34 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         symbols=set().union(*(weights(p) for p in plans))
         if all_six:
             symbols.update(BENCH)
-        prices=market_data(symbols,meta)
+            prices, price_decisions = comparison_market_data(symbols, meta)
+        else:
+            prices=market_data(symbols,meta)
         prices=calc.common_currency(prices,market_reader)
         catalog=pool_rows(pool)
         stocks={s for s in catalog["繁星"] if "ETF" not in catalog["繁星"][s]["名稱"]} | {"ZTS"}
         exposures=calc.direct_exposures(symbols,stocks,exposures)
         if all_six:
-            return six(plans,prices,exposures,calc,stocks)
+            rows = six(plans, prices, exposures, calc, stocks)
+            common = rows[0]["歷史試算"]
+            return {"比較版號": COMPARISON_VERSION, "六組比較": rows, "六組行情採用": price_decisions,
+                    "六組共同期間": {field: common[field] for field in ("起日", "迄日", "共同觀察筆數")}}
         w=weights(plans[0])
         return {"歷史試算":calc.simulate(w,prices),"共同曝險":calc.exposure(w,exposures)}
+
+    def comparison_market_data(symbols, meta):
+        names = tuple(sorted(symbols))
+        updates = comparison_market_reader(names) if comparison_market_reader else {}
+        missing = tuple(s for s in names if s not in updates)
+        supplied = market_reader(missing) if missing and market_reader else {}
+        selected, decisions = {}, {}
+        for symbol in names:
+            original, basis = calc.series(symbol, meta.get(symbol, {}), with_basis=True)
+            update = updates.get(symbol)
+            if update is None and (standalone := supplied.get(symbol)) and standalone[1]:
+                update = {"source": "既有行情讀取", "series": standalone, "standalone": True}
+            selected[symbol], decisions[symbol] = comparison_prices(original, basis, update)
+        return selected, decisions
 
     def market_data(symbols,meta):
         prices={s:calc.series(s,meta.get(s,{})) for s in sorted(symbols)}

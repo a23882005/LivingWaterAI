@@ -246,6 +246,8 @@ def resolve_analysis_market(instrument, repo_root, evaluation_at):
         raise ValueError('ANALYSIS_MARKET_ALIAS_IDENTITY_MISMATCH')
     exchange=instrument.get('exchange_code')
     exchange_aliases = ('LSE',) if row['reference_exchange'] == 'XLON' else ()
+    if symbol == '0050' and row['reference_exchange'] == 'XTAI':
+        exchange_aliases = ('TWSE',)
     if exchange not in (None, '', row['reference_exchange'], *exchange_aliases):
         raise ValueError('ANALYSIS_MARKET_ALIAS_EXCHANGE_MISMATCH')
     if row['verified_on']>_time(evaluation_at).date().isoformat():

@@ -7,9 +7,9 @@
     "entry": "menu04_release.py:select04"
   },
   "cash_overlay": {
-    "version": "v1.1.7",
-    "url": "https://drive.google.com/file/d/1caaMTpKPCblvXPfhFluKdFmntbH9DRme/view",
-    "sha256": "31a6731eaf8d70d6ede39278e275b8b9117c62b0845c909bd0f0675c184b28a8",
+    "version": "v1.1.8",
+    "url": "https://drive.google.com/file/d/1hqIxz876S4GoHZKU81GrPwwSbnzxuuAf/view",
+    "sha256": "75098fcfe214adf22240fcfc1d1df5b2fb3af04ce7fa171fa4f17786dd5553b3",
     "entry": "apply_menu04_cash.py"
   },
   "route": {

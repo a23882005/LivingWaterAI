@@ -1,0 +1,29 @@
+name: Family login file checks
+
+on:
+  push:
+    paths:
+      - '系統工程/Family/W8/family_login_check.py'
+      - '系統工程/Family/W8/tests/test_family_login_check.py'
+      - '.github/workflows/family-login-check.yml'
+  pull_request:
+    paths:
+      - '系統工程/Family/W8/family_login_check.py'
+      - '系統工程/Family/W8/tests/test_family_login_check.py'
+      - '.github/workflows/family-login-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test the four-household login guard
+        working-directory: 系統工程/Family/W8
+        run: PYTHONPATH=. python -m unittest discover -s tests -p test_family_login_check.py -v

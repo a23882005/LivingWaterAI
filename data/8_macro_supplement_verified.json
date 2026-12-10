@@ -38,26 +38,37 @@
           "notes": "原始官方 HTTP，SHA256 486f7ae68e915a0f9fe5c5ee1e3dded4088421aa8cc6d7dda176289c6cdbf016；data/audit/fed_target_evidence_20261211T024446TPE_table.html.gz"
         },
         {
-          "site": "federalreserve.gov",
-          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm?v=2",
+          "site": "stlouisfed.org",
+          "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARL",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-12-11T02:44:46+08:00",
-          "value": "4.00-4.25",
+          "checked_at": "2026-11-29T13:58:31+00:00",
+          "value": 3.75,
           "unit": "%",
-          "observation_date": "2026-12-10",
-          "notes": "原始官方 HTTP，SHA256 ffd360af6f4fe7cb07012f9b4d5a0b0ead16c4c0b0d5984eeacf0688c25a6f60；data/audit/fed_target_evidence_20261211T024446TPE_fomc.html.gz"
+          "observation_date": "2026-09-17",
+          "notes": "HTTP 200; SHA256 b8fb2eb83d2a8717d23a5c10091f9a1fe0b6eadd686f34502f6795c8bc32770d；核對目標下限，非完整上下限；歷史交叉查核，非本次升息依據。"
         },
         {
-          "site": "federalreserve.gov",
-          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a1.htm",
+          "site": "tradingeconomics.com",
+          "url": "https://tradingeconomics.com/united-states/interest-rate",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-12-11T02:44:46+08:00",
-          "value": "4.00-4.25",
+          "checked_at": "2026-11-29T13:58:31+00:00",
+          "value": 3.875,
           "unit": "%",
-          "observation_date": "2026-12-10",
-          "notes": "原始官方 HTTP，SHA256 19b4b13ed9a86330cd5bb60d2c7eafc903015efae0fa8477bd5084e1a8c88ae1；data/audit/fed_target_evidence_20261211T024446TPE_implementation.html.gz"
+          "observation_date": "2026-09-17",
+          "notes": "HTTP 200; SHA256 f0516dbece8ede9276c23677bdb76868fe70e9a9d8494bb291f92ea35bf7e3b2；政策區間 3.75–4.00% 交叉核對，生效日以官方為準；歷史交叉查核，非本次升息依據。"
+        },
+        {
+          "site": "investing.com",
+          "url": "https://www.investing.com/economic-calendar/interest-rate-decision-168",
+          "metric_or_horizon": "Fed目前目標利率區間中點",
+          "status": "METRIC_MISMATCH",
+          "checked_at": "2026-11-29T13:58:31+00:00",
+          "value": null,
+          "unit": "%",
+          "observation_date": null,
+          "notes": "HTTP 200; SHA256 79fd5e9c53cd22dbd808ccb228bd15b2f23abde2c37fc9e337e9f6c93cc912eb；顯示 4.00%，無相應已核實的目標區間下限；歷史交叉查核，非本次升息依據。"
         }
       ],
       "source_evidence": {

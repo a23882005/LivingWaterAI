@@ -5,13 +5,15 @@ on:
       - '.github/workflows/family-menu04-rule-source-audit.yml'
       - '系統工程/Family/W5/W5_09_SOURCE_MAPPING_SPEC.md'
       - '系統工程/Family/W5/menu04-current-runtime.json'
-      - '系統工程/Family/W8/releases/menu04/**'
+      - '系統工程/Family/W8/releases/menu06-11/**'
+      - '系統工程/Family/W8/menu06-11-current-runtime.json'
   push:
     branches: [main]
     paths:
       - '.github/workflows/family-menu04-rule-source-audit.yml'
       - '系統工程/Family/W5/menu04-current-runtime.json'
-      - '系統工程/Family/W8/releases/menu04/**'
+      - '系統工程/Family/W8/releases/menu06-11/**'
+      - '系統工程/Family/W8/menu06-11-current-runtime.json'
   workflow_dispatch:
 
 permissions:
@@ -36,11 +38,6 @@ jobs:
         with:
           ref: 8ac9e19fb9510f9dd5847f009db675ad8f7d50b8
           path: verified-overlay-source
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: d663acce2f36e5c43abc97d78e74977e8eff50db
-          path: verified-cash-source
           persist-credentials: false
       - name: Verify official scoped stock mapping and bond rule compatibility
         shell: bash
@@ -98,36 +95,33 @@ jobs:
               return sha256(path.read_bytes()).hexdigest()
 
           index = json.loads(Path("routing/系統工程/Family/W5/menu04-current-runtime.json").read_text(encoding="utf-8"))
+          funding = json.loads(Path("routing/系統工程/Family/W8/menu06-11-current-runtime.json").read_text(encoding="utf-8"))
           cash = index["cash_overlay"]
-          # These pins were verified against the private published Drive archive
-          # before the public, credential-free audit was configured.
-          assert cash["version"] == "v1.1.11", "Unexpected cash release version"
-          assert cash["sha256"] == "9f0e199d62ac77140dd81ec9d3404431feddc35177e5db3eab7c0978804d03aa", "Cash archive pin differs"
-          assert cash["entry"] == "apply_menu04_cash.py", "Unexpected cash assembly entry"
-
-          root = Path("verified-cash-source/系統工程/Family/W8/releases/menu06-11") / cash["version"]
-          companion = Path("routing/系統工程/Family/W8/releases/menu04") / index["release"] / ("cash-" + cash["version"])
-          mirrored_overrides = {"README.md", "RELEASE.json", "SHA256SUMS.txt", "apply_menu04_cash.py"}
-          assert {path.name for path in companion.iterdir()} == mirrored_overrides
-          checksum_file = companion / "SHA256SUMS.txt"
-          assert digest(checksum_file) == "1c4c2846b2c5a2c2871bf9b01cb4741642735bd63a23d392d7839c9eb09b0fff", "Cash checksum list differs"
-          sums = {}
-          for line in checksum_file.read_text(encoding="utf-8").splitlines():
+          assert funding["release"] == "Family.Menu06-11.CashSettlement." + cash["version"]
+          assert funding["menus"] == [6, 11]
+          assert funding["menu04_engine"] == index["release"]
+          assert cash["version"] == "v1.2.0"
+          assert cash["sha256"] == funding["pack"]["sha256"] == "dcaf7a738a51c2475c518a4e9c7cc7c5ea206bbc25117851d356ad4b237e92c9"
+          assert cash["url"] == funding["pack"]["url"]
+          assert cash["entry"] == "apply_menu04_cash.py"
+          root = Path("routing/系統工程/Family/W8/releases/menu06-11") / cash["version"]
+          checks = {}
+          for line in (root / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
               expected, name = line.split("  ", 1)
-              sums[name] = expected
-              origin = companion if name in mirrored_overrides else root
-              assert digest(origin / name) == expected, f"Cash release file differs: {name}"
-
-          release = json.loads((companion / "RELEASE.json").read_text(encoding="utf-8"))
-          assert release["release"] == f"Family.Menu06-11.CashSettlement.{cash['version']}", "Indexed and mirrored cash versions differ"
+              assert name not in checks
+              assert digest(root / name) == expected, f"Cash release file differs: {name}"
+              checks[name] = expected
+          assert len(checks) == 28
+          release = json.loads((root / "RELEASE.json").read_text(encoding="utf-8"))
+          assert release["release"] == funding["release"]
+          assert release["baseline_sha256"] == funding["baseline_sha256"]
           reader = release["menu04_cash_reader"]
-          assert reader["baseline_sha256"] == index["pack"]["sha256"], "Cash reader requires another 04 engine"
-          assert reader["baseline_release"] == index["release"], "Cash reader baseline version differs"
-          assert reader["source_cash_archive_sha256"] == "492154b9baecdb2e723d57899399c14deed1f7408857000c3fbb7fbfcf25941e"
-          assert cash["entry"] in sums, "Cash assembly entry is missing from release checksums"
+          assert reader["baseline_sha256"] == index["pack"]["sha256"]
+          assert reader["baseline_release"] == index["release"]
           for name, expected in reader["files"].items():
-              assert sums[f"runtime/menu04/{name}"] == expected, f"Reader manifest differs: {name}"
-          assert sums["runtime/core/系統工程/Family/W8/cash_observation.py"] == release["overlay"]["cash_observation"]
-          print(f"04 engine {index['release']}; cash {cash['version']}; verified {len(sums)} mirrored files.")
-          print("Published archive SHA-256 pin checked; live Drive archive and household runs are verified separately.")
+              assert checks[f"runtime/menu04/{name}"] == expected
+          for name, expected in release["overlay"].items():
+              assert checks[f"runtime/core/系統工程/Family/W8/{name}.py"] == expected
+          assert cash["entry"] in checks and funding["pack"]["entry"] in checks
+          print(f"Menu 04 {index['release']} and Menu 06/11 {release['release']}: verified {len(checks)} mirrored files.")
           PY

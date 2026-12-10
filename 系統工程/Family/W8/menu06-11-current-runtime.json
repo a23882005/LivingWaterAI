@@ -1,0 +1,15 @@
+{
+  "release": "Family.Menu06-11.CashSettlement.v1.2.0",
+  "menus": [
+    6,
+    11
+  ],
+  "baseline_sha256": "f24b395b1022ade2562802abca1085c6b52e64bfc21498307b71c9205bd65184",
+  "pack": {
+    "url": "https://drive.google.com/file/d/1U0m59EMw71Ao8CwdcXA7kmQ65AZFjJnN/view?usp=drivesdk",
+    "sha256": "dcaf7a738a51c2475c518a4e9c7cc7c5ea206bbc25117851d356ad4b237e92c9",
+    "entry": "apply_release.py",
+    "manifest": "SHA256SUMS.txt"
+  },
+  "menu04_engine": "93433e9-menu04.17"
+}

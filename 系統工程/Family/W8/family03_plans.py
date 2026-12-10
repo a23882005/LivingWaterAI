@@ -454,7 +454,7 @@ def progress_receipt(path, member, payload, reader):
 
 
 def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
-                 target_key, market_reader=None, comparison_market_reader=None,
+                 target_key, lookup_symbol, market_reader=None, comparison_market_reader=None,
                  document_source=None, progress_path=None, holdings_evaluated_at=None,
                  new_holdings_round=False):
     folder=Path(folder)
@@ -514,13 +514,20 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                                           benchmark_metadata=lambda: calc.workbook(bench)[0],
                                           evaluated_at=evaluated_at)
         if action=="lookup":
-            symbol=str(payload.get("symbol","")).strip().upper()
-            if set(payload)!={"action","symbol"} or not 1<=len(symbol)<=25 or any(
-                    c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.=-^" for c in symbol):
+            requested=str(payload.get("symbol","")).strip().upper()
+            if set(payload)!={"action","symbol"} or not 1<=len(requested)<=25 or any(
+                    c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.=-^" for c in requested):
                 raise ValueError("請使用核實掛牌的商品代碼")
+            symbol = lookup_symbol(requested)
+            if symbol is None:
+                return {"status":"FAMILY03_RESEARCH", "代碼":requested, "唯讀":True,
+                        "單檔歷史":calc.simulate({requested:100}, {}), "候選池":[],
+                        "行情採用":{"採用":"缺行情", "未採用原因":"掛牌代碼未核對",
+                                    "起日":None, "迄日":None, "筆數":0}}
             meta,_=calc.workbook(bench)
             prices, decisions = comparison_market_data([symbol], meta)
             return {"status":"FAMILY03_RESEARCH","代碼":symbol,"唯讀":True,
+                    **({"查詢代碼":requested} if requested != symbol else {}),
                     "單檔歷史":calc.simulate({symbol:100},prices), "行情採用":decisions[symbol],
                     "候選池":[r for r in ROLES if symbol in catalog[r]],
                     "補入方式":"想列入共用名單時，依核准分類更新 B 候選表，重新開啟 03 即會讀入。"}

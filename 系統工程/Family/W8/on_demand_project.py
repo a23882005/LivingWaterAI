@@ -326,6 +326,7 @@ def build_project_menu(*, family_login, project_name, login_account,
         guide_target = planner.menu_handler(public_entry, family_alias,
             Path(downloaded_db_path).resolve().parent, equity, advisor, round_holdings, market_reader=plan_prices,
             comparison_market_reader=lambda symbols: cached(symbols, with_evidence=True),
+            lookup_symbol=prices.lookup_symbol,
             document_source=approved_document if family03_approved_target_source is not None else None,
             progress_path=family03_progress_path, target_key=target_keys[login_account],
             holdings_evaluated_at=family03_evaluated_at, new_holdings_round=family03_new_holdings_round)

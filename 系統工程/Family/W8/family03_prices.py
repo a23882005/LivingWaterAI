@@ -20,6 +20,21 @@ LISTINGS[VALU_IDENTITY["symbol"]]=(VALU_IDENTITY["market_data"]["yahoo_symbol"],
 LISTINGS["USDTWD"]=("TWD=X","TWD_PER_USD")
 
 
+def lookup_symbol(requested):
+    """Only map an exact provider listing to its registered product key."""
+    if requested in VALU_IDENTITY["active_selection"]["retired_tickers"]:
+        return None
+    if requested in LISTINGS:
+        return requested
+    matches = [symbol for symbol, (listing, _) in LISTINGS.items()
+               if symbol != "USDTWD" and requested == listing]
+    if len(matches) == 1:
+        return matches[0]
+    if matches or "." in requested:
+        return None
+    return requested
+
+
 def unverified_fallback_allowed(symbol):
     ticker=symbol.upper().partition(".")[0]
     return ticker != VALU_IDENTITY["symbol"] and ticker not in VALU_IDENTITY["active_selection"]["retired_tickers"]

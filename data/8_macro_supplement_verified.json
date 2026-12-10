@@ -5,25 +5,25 @@
   "items": {
     "m06_rate": {
       "label": "Fed目前目標利率區間中點",
-      "value": 3.875,
+      "value": 4.125,
       "unit": "%",
-      "observation_date": "2026-09-17",
+      "observation_date": "2026-12-10",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
-      "method": "Federal Reserve官方政策頁現行目標區間3.75%–4.00%之算術中點；並以FRED/ALFRED 2026-11-06每日序列交叉核對；未使用有效聯邦基金利率",
+      "method": "Federal Reserve 官方現行政策表核對上下限；以同次會議官方公告及實施說明核對發布日與生效日；取算術中點。",
       "status": "OK",
-      "detail": "Fed官方當期目標3.75–4.00%，真實HTTP原文SHA256=6971caa6ee84e1ababf7b192d4b8644387013071b71fdf303c8fc57462a5580e，稽核檔data/audit/fed_target_evidence_20261209T155732Z.html.gz",
-      "retrieval_time": "2026-12-09T23:57:32+08:00",
-      "publication_date": "2026-09-16",
-      "vintage": "current target range effective 2026-09-17; maintained by FOMC 2026-10-28; FRED/ALFRED corroboration through 2026-11-10",
+      "detail": "Fed 官方當期目標 4.00–4.25%，中點 4.125%；政策表、決議公告及實施說明原始 HTTP 回應已歸檔。政策表 SHA256=486f7ae68e915a0f9fe5c5ee1e3dded4088421aa8cc6d7dda176289c6cdbf016，稽核檔 data/audit/fed_target_evidence_20261211T024446TPE_table.html.gz",
+      "retrieval_time": "2026-12-11T02:44:46+08:00",
+      "publication_date": "2026-12-09",
+      "vintage": "2026-12-09 FOMC decision; target range effective 2026-12-10",
       "policy_schema": "fed-target-evidence-v1",
-      "effective_date": "2026-09-17",
+      "effective_date": "2026-12-10",
       "lower_bound": {
-        "value": 3.75,
-        "effective_date": "2026-09-17"
+        "value": 4,
+        "effective_date": "2026-12-10"
       },
       "upper_bound": {
-        "value": 4,
-        "effective_date": "2026-09-17"
+        "value": 4.25,
+        "effective_date": "2026-12-10"
       },
       "candidate_checks": [
         {
@@ -31,65 +31,65 @@
           "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-12-09T23:57:32+08:00",
-          "value": "3.75-4.00",
+          "checked_at": "2026-12-11T02:44:46+08:00",
+          "value": "4.00-4.25",
           "unit": "%",
-          "observation_date": "2026-09-17",
-          "notes": "原始官方HTTP已保存並實算SHA256"
+          "observation_date": "2026-12-10",
+          "notes": "原始官方 HTTP，SHA256 486f7ae68e915a0f9fe5c5ee1e3dded4088421aa8cc6d7dda176289c6cdbf016；data/audit/fed_target_evidence_20261211T024446TPE_table.html.gz"
         },
         {
-          "site": "stlouisfed.org",
-          "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARL",
+          "site": "federalreserve.gov",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm?v=2",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-11-29T13:58:31+00:00",
-          "value": 3.75,
+          "checked_at": "2026-12-11T02:44:46+08:00",
+          "value": "4.00-4.25",
           "unit": "%",
-          "observation_date": "2026-09-17",
-          "notes": "HTTP 200; SHA256 b8fb2eb83d2a8717d23a5c10091f9a1fe0b6eadd686f34502f6795c8bc32770d；核對目標下限，非完整上下限"
+          "observation_date": "2026-12-10",
+          "notes": "原始官方 HTTP，SHA256 ffd360af6f4fe7cb07012f9b4d5a0b0ead16c4c0b0d5984eeacf0688c25a6f60；data/audit/fed_target_evidence_20261211T024446TPE_fomc.html.gz"
         },
         {
-          "site": "tradingeconomics.com",
-          "url": "https://tradingeconomics.com/united-states/interest-rate",
+          "site": "federalreserve.gov",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a1.htm",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-11-29T13:58:31+00:00",
-          "value": 3.875,
+          "checked_at": "2026-12-11T02:44:46+08:00",
+          "value": "4.00-4.25",
           "unit": "%",
-          "observation_date": "2026-09-17",
-          "notes": "HTTP 200; SHA256 f0516dbece8ede9276c23677bdb76868fe70e9a9d8494bb291f92ea35bf7e3b2；政策區間 3.75–4.00% 交叉核對，生效日以官方為準"
-        },
-        {
-          "site": "investing.com",
-          "url": "https://www.investing.com/economic-calendar/interest-rate-decision-168",
-          "metric_or_horizon": "Fed目前目標利率區間中點",
-          "status": "METRIC_MISMATCH",
-          "checked_at": "2026-11-29T13:58:31+00:00",
-          "value": null,
-          "unit": "%",
-          "observation_date": null,
-          "notes": "HTTP 200; SHA256 79fd5e9c53cd22dbd808ccb228bd15b2f23abde2c37fc9e337e9f6c93cc912eb；顯示 4.00%，無相應已核實的目標區間下限"
+          "observation_date": "2026-12-10",
+          "notes": "原始官方 HTTP，SHA256 19b4b13ed9a86330cd5bb60d2c7eafc903015efae0fa8477bd5084e1a8c88ae1；data/audit/fed_target_evidence_20261211T024446TPE_implementation.html.gz"
         }
       ],
       "source_evidence": {
         "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
-        "checked_at": "2026-12-09T23:57:32+08:00",
+        "checked_at": "2026-12-11T02:44:46+08:00",
         "result": "CURRENT_CONFIRMED",
-        "excerpt": "2026 official current target: September 17 3.75-4.00; original response archived",
-        "response_sha256": "6971caa6ee84e1ababf7b192d4b8644387013071b71fdf303c8fc57462a5580e",
-        "effective_date": "2026-09-17",
-        "publication_date": "2026-09-16",
+        "excerpt": "Federal Reserve 2026 target table: December 10; increase 25 bps; range 4.00–4.25%. FOMC statement issued December 9; implementation note confirms December 10 effective date.",
+        "response_sha256": "486f7ae68e915a0f9fe5c5ee1e3dded4088421aa8cc6d7dda176289c6cdbf016",
+        "effective_date": "2026-12-10",
+        "publication_date": "2026-12-09",
         "lower_bound": {
-          "value": 3.75,
-          "effective_date": "2026-09-17"
+          "value": 4,
+          "effective_date": "2026-12-10"
         },
         "upper_bound": {
-          "value": 4,
-          "effective_date": "2026-09-17"
+          "value": 4.25,
+          "effective_date": "2026-12-10"
         },
-        "value": 3.875
+        "value": 4.125,
+        "current_table_archive": "data/audit/fed_target_evidence_20261211T024446TPE_table.html.gz",
+        "dated_publication": {
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm?v=2",
+          "response_sha256": "ffd360af6f4fe7cb07012f9b4d5a0b0ead16c4c0b0d5984eeacf0688c25a6f60",
+          "archive": "data/audit/fed_target_evidence_20261211T024446TPE_fomc.html.gz"
+        },
+        "implementation_note": {
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a1.htm",
+          "response_sha256": "19b4b13ed9a86330cd5bb60d2c7eafc903015efae0fa8477bd5084e1a8c88ae1",
+          "archive": "data/audit/fed_target_evidence_20261211T024446TPE_implementation.html.gz"
+        }
       },
-      "last_verified_at": "2026-12-09T23:57:32+08:00"
+      "last_verified_at": "2026-12-11T02:44:46+08:00"
     },
     "m06_inf": {
       "label": "未來12個月通膨預期",

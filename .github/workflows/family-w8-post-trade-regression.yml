@@ -176,12 +176,17 @@ jobs:
       - name: Validate completed-bar alternative history receipts
         if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
         run: python .github/scripts/run_w8_suite.py 'test_import_observed_history.py'
-      - name: Run existing approved target input and original Family boundary
+      - name: Run legacy approved target input
         if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
         env:
           PYTHONPATH: 系統工程/Family/W5:系統工程/Family/W5/tests
         run: |
           python .github/scripts/run_w8_suite.py 'test_approved_target_input.py'
-          python -m pytest '系統工程/Family/W5/tests/test_family_boundary.py' '系統工程/Family/W5/tests/test_family_runner.py' '系統工程/Family/W5/tests/test_c7_engine.py' -q
-          python -m pytest '系統工程/Family/W5/tests/test_family_technical.py' '系統工程/Family/W5/tests/test_technical_source_bridge.py' -q
-
+      - name: Run original Family W5 boundary and technical tests
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PYTHONPATH: 系統工程/Family/W5:系統工程/Family/W5/tests
+        run: |
+          for suite in test_family_boundary test_family_runner test_c7_engine test_family_technical test_technical_source_bridge; do
+            python -m pytest "系統工程/Family/W5/tests/${suite}.py" -q
+          done

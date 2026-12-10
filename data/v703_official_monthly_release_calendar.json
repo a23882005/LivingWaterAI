@@ -1,6 +1,6 @@
 {
   "schema": "V70.3/monthly-official-release-calendar-v1",
-  "checked_at_utc": "2026-12-09T03:17:24.819125+00:00",
+  "checked_at_utc": "2026-12-10T18:48:32.663176+00:00",
   "explanation": "Official next data publication, not observation month age. Never use a past date to certify freshness. Fail closed when record's observation month mismatches.",
   "items": {
     "m04": {
@@ -28,15 +28,15 @@
           "url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
           "final_url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
           "http_status": 200,
-          "fetched_at_utc": "2026-12-09T03:17:24.819125+00:00",
-          "response_sha256": "32e3009e69b2460f76a9c3ef8fff0870a524f050a1c985f3538fd9608d9e20d6",
+          "fetched_at_utc": "2026-12-10T18:48:32.663176+00:00",
+          "response_sha256": "0ede5b68bcd7c33ffecd9a19e2a19ef22eba911742ebd92fff6bbbdd072f40f4",
           "response_bytes": 273199,
-          "archive_path": "data/audit/monthly_calendar_facts_2fc2c8e27b78fac56c4698cf17c0532de217a09a3490d97c0e730638cc00acbe.json",
+          "archive_path": "data/audit/monthly_calendar_facts_22b8040d8e96226cab2a0b97a608e1e883ff15aa49497257475c175ddf4fe6a4.json",
           "archive_kind": "EXTRACTED_CALENDAR_FACTS_JSON",
-          "archive_sha256": "2fc2c8e27b78fac56c4698cf17c0532de217a09a3490d97c0e730638cc00acbe"
+          "archive_sha256": "22b8040d8e96226cab2a0b97a608e1e883ff15aa49497257475c175ddf4fe6a4"
         }
       ],
-      "last_verified_at_utc": "2026-12-09T03:17:24.819125+00:00"
+      "last_verified_at_utc": "2026-12-10T18:48:32.663176+00:00"
     },
     "m18": {
       "observation_month": "2026-11",
@@ -180,8 +180,9 @@
   },
   "target_refresh_results": {
     "m15": {
-      "status": "RETAINED_UNVERIFIED",
-      "error": "KeyError: 'ism'"
+      "status": "VERIFIED",
+      "observation_month": "2026-11",
+      "next_release_at_utc": "2027-01-07T15:00:00Z"
     },
     "m18": {
       "status": "RETAINED_UNVERIFIED",
@@ -197,10 +198,10 @@
     }
   },
   "source_archives": {
-    "2fc2c8e27b78fac56c4698cf17c0532de217a09a3490d97c0e730638cc00acbe": {
+    "22b8040d8e96226cab2a0b97a608e1e883ff15aa49497257475c175ddf4fe6a4": {
       "kind": "EXTRACTED_CALENDAR_FACTS_JSON",
       "bytes": 604,
-      "base64": "ewogICJzY2hlbWEiOiAiVjcwM19JU01fQ0FMRU5EQVJfRkFDVFNfMSIsCiAgInVybCI6ICJodHRwczovL3d3dy5wcm5ld3N3aXJlLmNvbS9uZXdzLXJlbGVhc2VzL3NlcnZpY2VzLXBtaS1hdC01NS04LW5vdmVtYmVyLTIwMjYtaXNtLXNlcnZpY2VzLXBtaS1yZXBvcnQtMzAyOTU1ODkyLmh0bWwiLAogICJwdWJsaXNoZXIiOiAiSW5zdGl0dXRlIGZvciBTdXBwbHkgTWFuYWdlbWVudCIsCiAgIm9ic2VydmF0aW9uX21vbnRoIjogIjIwMjYtMTEiLAogICJwdWJsaWNhdGlvbl9hdF91dGMiOiAiMjAyNi0xMi0wM1QxNTowMDowMFoiLAogICJuZXh0X3JlbGVhc2VfYXRfdXRjIjogIjIwMjctMDEtMDdUMTU6MDA6MDBaIiwKICAicmVsZWFzZV90aW1lX2Jhc2lzIjogIklTTV9QVUJMSVNIRVJfRElTVFJJQlVURURfUkVMRUFTRSIsCiAgImZldGNoZWRfYXRfdXRjIjogIjIwMjYtMTItMDlUMDM6MTc6MjQuODE5MTI1KzAwOjAwIiwKICAib3JpZ2luYWxfcmVzcG9uc2Vfc2hhMjU2IjogIjMyZTMwMDllNjliMjQ2MGY3NmE5YzNlZjhmZmYwODcwYTUyNGYwNTBhMWM5ODVmMzUzOGZkOTYwOGQ5ZTIwZDYiLAogICJvcmlnaW5hbF9yZXNwb25zZV9ieXRlcyI6IDI3MzE5OQp9Cg=="
+      "base64": "ewogICJzY2hlbWEiOiAiVjcwM19JU01fQ0FMRU5EQVJfRkFDVFNfMSIsCiAgInVybCI6ICJodHRwczovL3d3dy5wcm5ld3N3aXJlLmNvbS9uZXdzLXJlbGVhc2VzL3NlcnZpY2VzLXBtaS1hdC01NS04LW5vdmVtYmVyLTIwMjYtaXNtLXNlcnZpY2VzLXBtaS1yZXBvcnQtMzAyOTU1ODkyLmh0bWwiLAogICJwdWJsaXNoZXIiOiAiSW5zdGl0dXRlIGZvciBTdXBwbHkgTWFuYWdlbWVudCIsCiAgIm9ic2VydmF0aW9uX21vbnRoIjogIjIwMjYtMTEiLAogICJwdWJsaWNhdGlvbl9hdF91dGMiOiAiMjAyNi0xMi0wM1QxNTowMDowMFoiLAogICJuZXh0X3JlbGVhc2VfYXRfdXRjIjogIjIwMjctMDEtMDdUMTU6MDA6MDBaIiwKICAicmVsZWFzZV90aW1lX2Jhc2lzIjogIklTTV9QVUJMSVNIRVJfRElTVFJJQlVURURfUkVMRUFTRSIsCiAgImZldGNoZWRfYXRfdXRjIjogIjIwMjYtMTItMTBUMTg6NDg6MzIuNjYzMTc2KzAwOjAwIiwKICAib3JpZ2luYWxfcmVzcG9uc2Vfc2hhMjU2IjogIjBlZGU1YjY4YmNkN2MzM2ZmZWNkOWExOWUyYTE5ZWYyMmViYTkxMTc0MmViZDkyZmZmNmJiYmRkMDcyZjQwZjQiLAogICJvcmlnaW5hbF9yZXNwb25zZV9ieXRlcyI6IDI3MzE5OQp9Cg=="
     },
     "7a8ccd92d740c94e687bc673526fe89dad9278cb9a8fd8cfe10e3cf9efc3eff2": {
       "kind": "ORIGINAL_HTTP_GZIP",

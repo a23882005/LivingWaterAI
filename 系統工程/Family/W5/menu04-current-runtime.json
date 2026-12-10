@@ -1,15 +1,15 @@
 {
-  "release": "93433e9-menu04.16",
+  "release": "93433e9-menu04.17",
   "pack": {
-    "url": "https://drive.google.com/file/d/1rV7c7aBszXCLRW5f5F9lcein3trZeHkO/view",
-    "sha256": "98faa5e92aa001b1f0a57bfeb4aa149dcd1b3fdf5e0733941034aec76426d018",
-    "commit": "cd6d58fb4c0ad71fe79950cada70da7956b2f412",
+    "url": "https://drive.google.com/file/d/1GbXbS1toLIDazU0kbNTX1KpO_MOJ5uGW/view?usp=drivesdk",
+    "sha256": "068a4420447451969160527717be0cc04425a3962ec6374a321941a4e1ea98bf",
+    "commit": "fc6ad0c8880330398474cd392b32a1b3f3075ebd",
     "entry": "menu04_release.py:select04"
   },
   "cash_overlay": {
     "version": "v1.1.11",
-    "url": "https://drive.google.com/file/d/1RrR_yOk-zYFDmUdau1kR5aNoddPWjMdZ/view",
-    "sha256": "492154b9baecdb2e723d57899399c14deed1f7408857000c3fbb7fbfcf25941e",
+    "url": "https://drive.google.com/file/d/1S7fvP-ywTlUbEREI8bx9AAOOUcoVNJ9x/view?usp=drivesdk",
+    "sha256": "9f0e199d62ac77140dd81ec9d3404431feddc35177e5db3eab7c0978804d03aa",
     "entry": "apply_menu04_cash.py"
   },
   "route": {

@@ -7,6 +7,7 @@ on:
       - '系統工程/Family/W7/family_menu.py'
       - '系統工程/Family/W5/W5_09_SOURCE_MAPPING_SPEC.md'
       - '系統工程/Family/W5/technical_source_lock.json'
+      - '.github/scripts/run_w8_suite.py'
       - '.github/workflows/family-w8-post-trade-regression.yml'
   push:
     branches: [main]
@@ -45,8 +46,14 @@ on:
       - '系統工程/Family/W8/tests/test_official_target_readiness.py'
       - '系統工程/Family/W5/W5_09_SOURCE_MAPPING_SPEC.md'
       - '系統工程/Family/W5/technical_source_lock.json'
+      - '.github/scripts/run_w8_suite.py'
       - '.github/workflows/family-w8-post-trade-regression.yml'
   workflow_dispatch:
+    inputs:
+      legacy_suites:
+        description: Also require the extra suites from the legacy development branch
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -78,44 +85,44 @@ jobs:
           python -m compileall -q '系統工程/Family/W8' '系統工程/Family/W7/family_menu.py'
       - name: Run synthetic transaction projection tests
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_post_trade_state.py' -v
+          python .github/scripts/run_w8_suite.py 'test_post_trade_state.py'
       - name: Run on-demand investment and report binding tests
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_official_target_readiness.py' -v
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_report_store_binding.py' -v
+          python .github/scripts/run_w8_suite.py 'test_official_target_readiness.py'
+          python .github/scripts/run_w8_suite.py 'test_report_store_binding.py'
       - name: Run current W6 source test
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_formal_report_source_current.py' -v
+          python .github/scripts/run_w8_suite.py 'test_formal_report_source_current.py'
       - name: Run on-demand native W5 contract tests
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_on_demand_analysis.py' -v
+          python .github/scripts/run_w8_suite.py 'test_on_demand_analysis.py'
       - name: Run W6 current data assembly regressions
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_w6_current_data.py' -v
+          python .github/scripts/run_w8_suite.py 'test_w6_current_data.py'
       - name: Run approved W6 data-to-renderer handoff tests
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_on_demand_w6.py' -v
+          python .github/scripts/run_w8_suite.py 'test_on_demand_w6.py'
       - name: Run pinned W6 member renderer guard tests
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_w6_member_render.py' -v
+          python .github/scripts/run_w8_suite.py 'test_w6_member_render.py'
       - name: Run no-host family login and W5 resource tests
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_on_demand_project.py' -v
+          python .github/scripts/run_w8_suite.py 'test_on_demand_project.py'
       - name: Run no-host report publish and menu tests
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_on_demand_report_delivery.py' -v
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_nohost_report_menu.py' -v
+          python .github/scripts/run_w8_suite.py 'test_on_demand_report_delivery.py'
+          python .github/scripts/run_w8_suite.py 'test_nohost_report_menu.py'
       - name: Run current connector file_uri DB writeback tests
         env:
           PYTHONPATH: 系統工程/Family/W8
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_on_demand_drive_io.py' -v
+          python .github/scripts/run_w8_suite.py 'test_on_demand_drive_io.py'
       - name: Run all five one-shot mutation handlers
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_on_demand_mutations.py' -v
+          python .github/scripts/run_w8_suite.py 'test_on_demand_mutations.py'
       - name: Run Family no-host public and account entrypoint tests
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_on_demand_public.py' -v
+          python .github/scripts/run_w8_suite.py 'test_on_demand_public.py'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -124,57 +131,57 @@ jobs:
       - name: Run current W1 funding intake and original V70 calculation
         env:
           NODE_PATH: ${{ runner.temp }}/family-v70/node_modules
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_current_native_sources.py' -v
+        run: python .github/scripts/run_w8_suite.py 'test_current_native_sources.py'
       - name: Prepare pinned original numeric and V75 runtime dependencies
         run: python -m pip install -r '系統工程/Family/W5/requirements.lock'
       - name: Run member-scoped original market calculations
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_market_observations.py' -v
+        run: python .github/scripts/run_w8_suite.py 'test_market_observations.py'
 
       - name: Run sealed official holdings source mapping
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_official_holdings_projection.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_official_holdings_projection.py'
       - name: Run first-asset source and cash-only trial guards
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_native_asset_source.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_native_asset_source.py'
       - name: Validate cash-only simulation overlays
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_loop2_cash_scenario.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_loop2_cash_scenario.py'
       - name: Validate formal v1.0 technical source production
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_approved_v04*.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_approved_v04*.py'
       - name: Validate v1.0 V70 source observations
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_v10_source_observations.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_v10_source_observations.py'
       - name: Validate ETF structural source production
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_etf_structure_source.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_etf_structure_source.py'
       - name: Validate original mode selection and source target amounts
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_formal_mode_analysis.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_formal_mode_analysis.py'
       - name: Run holding analysis independent of new-money deployment
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_holdings_analysis.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_holdings_analysis.py'
       - name: Validate readable recommendation report rendering
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_recommendation_report.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_recommendation_report.py'
       - name: Validate original V70 component recalculation and amount binding
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_v70_tactical_input.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_v70_tactical_input.py'
       - name: Validate confirmed contributions and no-external-money scenario
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_new_investment_scenario.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_new_investment_scenario.py'
       - name: Validate advice amounts and original Work9 Mentor presentation
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_recommendation_output.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_recommendation_output.py'
       - name: Validate completed-bar alternative history receipts
-        if: github.event_name == 'workflow_dispatch'
-        run: python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_import_observed_history.py' -v
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
+        run: python .github/scripts/run_w8_suite.py 'test_import_observed_history.py'
       - name: Run existing approved target input and original Family boundary
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_suites
         env:
           PYTHONPATH: 系統工程/Family/W5:系統工程/Family/W5/tests
         run: |
-          python -m unittest discover -s '系統工程/Family/W8/tests' -p 'test_approved_target_input.py' -v
+          python .github/scripts/run_w8_suite.py 'test_approved_target_input.py'
           python -m pytest '系統工程/Family/W5/tests/test_family_boundary.py' '系統工程/Family/W5/tests/test_family_runner.py' '系統工程/Family/W5/tests/test_c7_engine.py' -q
           python -m pytest '系統工程/Family/W5/tests/test_family_technical.py' '系統工程/Family/W5/tests/test_technical_source_bridge.py' -q
 

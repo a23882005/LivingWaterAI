@@ -595,7 +595,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                                           revision, document_source,
                                           target_key=target_key,
                                           benchmark_metadata=lambda: calc.workbook(bench)[0],
-                                          evaluated_at=evaluated_at)
+                                          evaluated_at=evaluated_at, lookup_symbol=lookup_symbol)
         if action=="lookup":
             requested=str(payload.get("symbol","")).strip().upper()
             if set(payload)!={"action","symbol"} or not 1<=len(requested)<=25 or any(

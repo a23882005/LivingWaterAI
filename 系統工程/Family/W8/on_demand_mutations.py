@@ -95,7 +95,8 @@ class OnDemandMutationStager:
                 data = {**data, "record": target.resolve_target_rows(
                     db, self.client_id, row, self.target_source_dir,
                     _load("family03_equity", "equity_sleeve.py"),
-                    _load("family03_plans", "family03_plans.py"), mutation.now())}
+                    _load("family03_plans", "family03_plans.py"), mutation.now(),
+                    prices=_load("family03_prices", "family03_prices.py"))}
             result = mutation.make_writer(operation, self.client_id)(db, data)
             if not isinstance(result, dict) or result.get("status") != "STORED":
                 raise RuntimeError("OFFICIAL_MUTATION_NOT_STORED_IN_CANDIDATE")

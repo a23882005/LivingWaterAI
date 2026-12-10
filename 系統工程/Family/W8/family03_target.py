@@ -130,7 +130,7 @@ def register_role(db, client, role, stamp):
     return key
 
 
-def resolve_target_rows(db, client, record, folder, calc, planner, stamp):
+def resolve_target_rows(db, client, record, folder, calc, planner, stamp, *, prices):
     """Resolve only rows requesting catalogue lookup, inside the original target transaction."""
     catalogue = planner.pool_rows(Path(folder) / planner.POOL_NAME)
     equities = set().union(*(group.keys() for group in catalogue.values()))
@@ -160,14 +160,23 @@ def resolve_target_rows(db, client, record, folder, calc, planner, stamp):
         if (not name or not re.fullmatch(r"[A-Z]{3}", currency or "")
                 or benchmark_kind(instrument, meta) != "STOCK"):
             raise ValueError("候選標的缺少核實的掛牌或交易幣別")
-        found = db.execute("""SELECT instrument_key,exchange_code,quote_currency
-            FROM portfolio_instrument WHERE client_id=? AND ticker=?""", (client,symbol)).fetchall()
-        approved_market = market_key(exchange)
-        matches = [key for key, exch, cur in found
-                   if approved_market and market_key(exch) == approved_market and cur == currency]
+        venues = benchmark_venues(symbol, details, currency)
+        if len(venues) != 1:
+            raise ValueError("候選標的的正式掛牌須唯一")
+        # Keep the existing full B-table market label valid for older target-only rows.
+        venues.add(market_key(exchange))
+        listing = prices.LISTINGS.get(symbol)
+        alias = (listing[0] if listing and listing[1] == currency
+                 and prices.lookup_symbol(listing[0]) == symbol else symbol)
+        found = db.execute("""SELECT instrument_key,exchange_code,quote_currency,identity_state
+            FROM portfolio_instrument WHERE client_id=? AND UPPER(TRIM(ticker)) IN (?,?)""",
+            (client, symbol, alias))
+        # Older records can lack a state field value even with an exact venue/currency match.
+        matches = [key for key, exch, cur, state in found
+                   if state in (None, "KNOWN") and market_key(exch) in venues and cur == currency]
         if len(matches) == 1:
             key = matches[0]
-        elif len(matches) > 1 or not approved_market:
+        elif len(matches) > 1:
             raise ValueError("既有代碼須核對掛牌，請使用已核實的本人商品識別")
         else:
             key = "TARGET03-" + sha256(f"{client}:{symbol}:{exchange}:{currency}".encode()).hexdigest()[:24]
@@ -202,24 +211,13 @@ def is_bond_label(row):
     return any(label in (row.get("資產類型") or "") for label in ("債券", "公債", "公司債"))
 
 
-def benchmark_kind(instrument, metadata):
-    """Classify the exact ticker using compatible listing details from the approved B table."""
-    ticker = instrument.get("ticker")
-    if not ticker or ticker not in metadata:
-        return None
-    row = metadata[ticker]
-    listings = row["主要掛牌/市場"] or ""
-    market = market_key(instrument.get("exchange_code"))
-    if market == market_key(listings):
-        # The existing target writer may have stored the B table's full listing field.
-        market = ""
-    currency = (instrument.get("quote_currency") or "").strip().upper()
-    if currency == "UNKNOWN":
-        currency = ""
-    for listing in listings.split("/"):
+def benchmark_venues(ticker, row, currency):
+    """Return the approved venues that actually quote this ticker in the given currency."""
+    venues = set()
+    for listing in (row["主要掛牌/市場"] or "").split("/"):
         venue, _, details = listing.replace("（", "(").partition("(")
         venue = market_key(venue)
-        if not venue or venue == "多市場" or (market and venue != market):
+        if not venue or venue == "多市場":
             continue
         if details:
             # Multiple lines of one fund can have different tickers and quote currencies.
@@ -228,8 +226,23 @@ def benchmark_kind(instrument, metadata):
         else:
             currencies = {row["基礎幣別"]}
         if currencies and (not currency or currency in currencies):
-            break
-    else:
+            venues.add(venue)
+    return venues
+
+
+def benchmark_kind(instrument, metadata):
+    """Classify the exact ticker using compatible listing details from the approved B table."""
+    ticker = instrument.get("ticker")
+    if not ticker or ticker not in metadata:
+        return None
+    row = metadata[ticker]
+    market = market_key(instrument.get("exchange_code"))
+    if market == market_key(row["主要掛牌/市場"]):
+        # The existing target writer may have stored the B table's full listing field.
+        market = ""
+    currency = (instrument.get("quote_currency") or "").strip().upper()
+    venues = benchmark_venues(ticker, row, "" if currency == "UNKNOWN" else currency)
+    if not venues or (market and market not in venues):
         return None
 
     label = row["資產類型"] or ""
@@ -279,7 +292,7 @@ def stock_listings(stock_weights, metadata):
 
 
 def account_preview(snapshot, final, stock_weights, revision, document_source=None, *,
-                    target_key, benchmark_metadata, evaluated_at=None):
+                    target_key, benchmark_metadata, evaluated_at=None, lookup_symbol=None):
     """Use the member’s established account target for both preview and confirmation."""
     if not final:
         raise ValueError("請先指定本人的股票方案")
@@ -328,7 +341,13 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
         if kind in ("ETF", "UNKNOWN", "STOCK"):
             # Some legacy holdings imports labelled listed bond ETFs STOCK.
             if kind != "STOCK" or is_bond_label(metadata.get(item.get("ticker"), {})):
-                kind = benchmark_kind(item, metadata)
+                listing = item
+                if (lookup_symbol and item.get("ticker") and symbol not in metadata
+                        and item.get("identity_state") in (None, "KNOWN")
+                        and market_key(item.get("exchange_code")) and item.get("quote_currency")):
+                    # A saved alias remains the ledger ticker; use the approved spelling only to classify it.
+                    listing = {**item, "ticker":lookup_symbol(symbol.strip().upper())}
+                kind = benchmark_kind(listing, metadata)
         if kind in ("BOND", "CASH"):
             cash = roles.get(symbol) or engine_role(symbol, symbol, kind)
             if "currency" in cash:
@@ -341,14 +360,7 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
             existing[symbol] = key
         elif kind == "STOCK":
             equity_units += line["weight_units"]
-            approved = metadata.get(symbol, {})
-            market = market_key(approved.get("主要掛牌/市場"))
-            currency = approved.get("基礎幣別")
-            if (market and currency and market_key(item.get("exchange_code")) == market
-                    and item.get("quote_currency") == currency):
-                if symbol in existing:
-                    raise ValueError("同一掛牌有多個原商品鍵，請核對")
-                existing[symbol] = key
+            # Resolve every approved stock through the current catalogue inside the write transaction.
         else:
             raise ValueError("請核對原配置的資產類別：" + symbol)
     units = whole_account_weights(equity_units, stock_weights, retained)

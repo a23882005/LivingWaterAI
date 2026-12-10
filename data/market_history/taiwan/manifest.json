@@ -1,44 +1,61 @@
 {
   "region": "taiwan",
-  "generated_utc": "2026-12-09T21:30:23.373213+00:00",
+  "generated_utc": "2026-12-10T23:18:11.824456+00:00",
   "universe_source": "config/ib_taiwan_symbols.txt",
   "data_source": "Yahoo Finance via yfinance",
   "items": {
     "0050.TW": {
-      "status": "OK",
-      "latest_observation": "2026-12-08",
-      "rows": 4389,
-      "last_verified_utc": "2026-12-09T21:30:23.373213+00:00"
+      "exchange_code": "TAI",
+      "expected_session": "2026-12-10",
+      "next_close_utc": "2026-12-11T05:33:00+00:00",
+      "status": "STALE",
+      "latest_observation": "2026-12-09",
+      "rows": 4390,
+      "last_verified_utc": "2026-12-10T23:18:11.824456+00:00",
+      "csv_sha256": "f8a0a937b482fe7f3acee5e058f58ca2f8a1a536e68776772742d0ac5b4a210f",
+      "previous_session": "2026-12-08",
+      "error": "awaiting completed source bar"
     },
     "2330.TW": {
+      "exchange_code": "TAI",
+      "expected_session": "2026-12-10",
+      "next_close_utc": "2026-12-11T05:33:00+00:00",
       "status": "OK",
-      "latest_observation": "2026-12-08",
-      "rows": 6695,
-      "last_verified_utc": "2026-12-09T21:30:23.373213+00:00"
+      "latest_observation": "2026-12-10",
+      "rows": 6697,
+      "last_verified_utc": "2026-12-10T23:18:11.824456+00:00",
+      "csv_sha256": "946f4df664e5dffc5113420595e0cdc7ac48271e0145155ce3a3b2f177855cf2",
+      "previous_session": "2026-12-09"
     },
     "00679B.TW": {
       "status": "MISSING",
-      "error": "invalid/empty download"
+      "error": "exchange verification pending: 00679B.TW: exchange or time zone unverified",
+      "last_verified_utc": null
     },
     "00719B.TW": {
       "status": "MISSING",
-      "error": "invalid/empty download"
+      "error": "exchange verification pending: 00719B.TW: exchange or time zone unverified",
+      "last_verified_utc": null
     },
     "00725B.TW": {
       "status": "MISSING",
-      "error": "invalid/empty download"
+      "error": "exchange verification pending: 00725B.TW: exchange or time zone unverified",
+      "last_verified_utc": null
     },
     "00761B.TW": {
       "status": "MISSING",
-      "error": "empty response"
+      "error": "exchange verification pending: 00761B.TW: exchange or time zone unverified",
+      "last_verified_utc": null
     },
     "00860B.TW": {
       "status": "MISSING",
-      "error": "empty response"
+      "error": "exchange verification pending: 00860B.TW: exchange or time zone unverified",
+      "last_verified_utc": null
     },
     "00937B.TW": {
       "status": "MISSING",
-      "error": "empty response"
+      "error": "exchange verification pending: 00937B.TW: exchange or time zone unverified",
+      "last_verified_utc": null
     }
   }
 }

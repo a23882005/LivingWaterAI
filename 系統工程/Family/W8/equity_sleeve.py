@@ -36,24 +36,87 @@ def workbook(path):
             sheets["Sheet4_標的曝險基準資料"].rows)
 
 
+# Approved Sheet4 holding units. Keep different denominators in separate groups.
+HOLDING_BASES = {
+    "% of fund": "% of fund",
+    "% of fund (issuer 商品權重)": "% of fund",
+    "% of market value": "% of market value",
+    "% of net assets": "% of net assets",
+    "% of portfolio": "% of portfolio",
+    "% of portfolio market value": "% of portfolio market value",
+}
+
+
 def exposure(weights, rows):
     by_id = defaultdict(dict)
+    holding_sources = defaultdict(set)
+    holding_names = defaultdict(set)
+    direct_holdings = []
+    pending = []
     for row in rows:
         symbol, item = row["Ticker"], row["Exposure_ID"]
-        if (symbol not in weights or row["Data_Status"] != "KNOWN"
+        unit, weight = row["Weight_Unit"], row["Exposure_Weight"]
+        if (not weights.get(symbol) or row["Data_Status"] != "KNOWN"
                 or not item.startswith(("HOLDING.", "SECTOR."))
                 or item.endswith((".OTHER", ".UNKNOWN"))
                 or row["Proxy_Status"] not in ("NOT_USED", "SELF")
-                or not isinstance(row["Exposure_Weight"], (int, float))):
+                or isinstance(weight, bool) or not isinstance(weight, (int, float))
+                or not isfinite(weight)):
             continue
-        by_id[item, row["Weight_Unit"]][symbol] = {
-            "股票桶占比百分點": round(weights[symbol] * row["Exposure_Weight"], 4),
-            "資料日期": str(row["As_of_Date"])[:10]}
-    items = [{"項目": item, "基準": unit, "來自": parts,
+        observed = str(row["As_of_Date"])[:10]
+        part = {"股票桶占比百分點": round(weights[symbol] * weight, 4), "資料日期": observed}
+        if item.startswith("SECTOR."):
+            by_id[item, unit][symbol] = part
+            continue
+
+        basis = HOLDING_BASES.get(unit)
+        if basis is None or not 0 <= weight <= 1 or row.get("Proxy_Ticker"):
+            continue
+        if row["Proxy_Status"] == "SELF":
+            if weight == 1 and observed == "直接持股":
+                direct_holdings.append((item, basis, symbol))
+            continue
+        url = str(row.get("Source_URL") or "").strip()
+        quality = str(row.get("Quality_Flag") or "").split("|")
+        if not url or "FALLBACK_USED" in quality:
+            continue
+        try:
+            date.fromisoformat(observed)
+        except ValueError:
+            continue
+        holding_sources[item, symbol].add((basis, weight, observed, unit, url))
+        if name := str(row.get("Exposure_Name") or "").strip():
+            holding_names[item].add(name)
+
+    for (item, symbol), sources in sorted(holding_sources.items()):
+        ordered = sorted(sources, key=lambda source: (source[2], source[3], source[4], source[0], source[1]))
+        evidence = [{"資料日期": observed, "原單位": unit, "來源": url, "原權重": weight}
+                    for _, weight, observed, unit, url in ordered]
+        if len({(basis, weight) for basis, weight, *_ in sources}) != 1:
+            pending.append({"項目": item, "標的": symbol, "原因": "同一標的成分股權重或分母證據衝突",
+                            "證據": evidence})
+            continue
+        basis, weight, observed, unit, url = ordered[-1]
+        by_id[item, basis][symbol] = {
+            "股票桶占比百分點": round(weights[symbol] * weight, 4), "資料日期": observed,
+            "原單位": unit, "來源": url, "證據": evidence,
+        }
+
+    for item, basis, symbol in direct_holdings:
+        parts = by_id.get((item, basis))
+        if parts and symbol not in parts and (item, symbol) not in holding_sources:
+            parts[symbol] = {"股票桶占比百分點": round(weights[symbol], 4), "資料日期": "直接持股",
+                             "原單位": "% of direct security", "來源": "方案直接持股"}
+    labels = {item: min(names, key=lambda name: (
+        not any("\u4e00" <= char <= "\u9fff" for char in name), len(name), name))
+              for item, names in holding_names.items()}
+    items = [{"項目": item, **({"名稱": labels[item]} if item in labels else {}),
+              "基準": unit, "來自": parts,
               "已知合計百分點": round(sum(v["股票桶占比百分點"] for v in parts.values()), 4)}
              for (item, unit), parts in by_id.items() if len(parts) >= 2]
     return {"共同曝險": sorted(items, key=lambda r: -r["已知合計百分點"]),
-            "範圍": "只列有資料且口徑相同的共同成分或產業。各基金資料日可能不同，未列項目仍可能重疊。"}
+            "範圍": "只列股票部位的已知共同曝險。各基金資料日可能不同，未列項目仍可能重疊。",
+            **({"共同曝險待核": pending} if pending else {})}
 
 
 def series(symbol, meta, *, with_basis=False):

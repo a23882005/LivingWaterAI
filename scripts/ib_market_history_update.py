@@ -31,18 +31,146 @@ def verified_valu_csv(path, item):
         return False
 
 
-def verify_valu_provider_listing():
+# Yahoo exchange codes for equity daily bars. Calendar aliases follow the
+# corresponding regular equity session. CSE-listed Canadian equities use the
+# Canadian equity holiday/early-close schedule and a post-close EOP buffer.
+VENUES = {
+    "NYQ": ("XNYS", "America/New_York", 0), "PCX": ("ARCX", "America/New_York", 0),
+    "ASE": ("XASE", "America/New_York", 0), "BTS": ("BATS", "America/New_York", 0),
+    **dict.fromkeys(("NMS", "NGM", "NCM"), ("NASDAQ", "America/New_York", 0)),
+    "LSE": ("XLON", "Europe/London", 20), "TAI": ("XTAI", "Asia/Taipei", 3),
+    "TWO": ("XTAI", "Asia/Taipei", 3), "CNQ": ("XTSE", "America/Toronto", 30),
+}
+
+
+# Yahoo Finance exchanges and data delays (SLN2310): London and Taiwan
+# publish on a 20-minute delay. Allow that lag even if quote metadata says 0.
+def source_delay(venue, reported=None):
+    minimum = 20 if venue in {"LSE", "TAI", "TWO"} else 0
+    if reported is None:
+        return minimum
+    if not isinstance(reported, (int, float)) or not isfinite(reported) or reported < 0:
+        raise ValueError("Unverified source delay")
+    return max(minimum, reported)
+
+
+def provider_session(symbol):
     import yfinance as yf
 
-    meta = yf.Ticker(VALU_SYMBOL).get_history_metadata() or {}
-    markets = {
-        "".join(meta[field].upper().split())
-        for field in ("exchangeName", "fullExchangeName")
-        if isinstance(meta.get(field), str) and meta[field].strip()
-    }
-    if (meta.get("symbol") != VALU_SYMBOL or meta.get("currency") != "USD"
-            or not markets or not markets.issubset(LONDON_MARKET_NAMES)):
-        raise ValueError("VALU.L listing unverified: expected exact London USD line")
+    meta = yf.Ticker(symbol).get_history_metadata() or {}
+    venue = meta.get("exchangeName")
+    if (meta.get("symbol") != symbol or venue not in VENUES
+            or meta.get("exchangeTimezoneName") != VENUES[venue][1]):
+        raise ValueError(f"{symbol}: exchange or time zone unverified")
+    if symbol == VALU_SYMBOL:
+        markets = {"".join(meta[field].upper().split())
+                   for field in ("exchangeName", "fullExchangeName") if meta.get(field)}
+        if meta.get("currency") != "USD" or not markets.issubset(LONDON_MARKET_NAMES):
+            raise ValueError("VALU.L listing unverified: expected exact London USD line")
+    return venue, source_delay(venue, meta.get("exchangeDataDelayedBy"))
+
+
+def completed_window(venue, instant):
+    import exchange_calendars as xcals
+    import pandas as pd
+
+    name, zone, minutes = VENUES[venue]
+    instant = pd.Timestamp(instant)
+    if instant.tzinfo is None:
+        raise ValueError("Observation timestamp requires a time zone")
+    calendar = xcals.get_calendar(name)
+    local_day = instant.tz_convert(zone).date()
+    session = calendar.date_to_session(local_day, direction="previous")
+    # LSE ETP auctions can uncross as late as 16:49, TWSE can delay until
+    # 13:33. Apply the same offset to the calendar's special close times.
+    delay = pd.Timedelta(minutes=minutes)
+    if instant < calendar.session_close(session) + delay:
+        session = calendar.previous_session(session)
+    expires = calendar.session_close(calendar.next_session(session)) + delay
+    return calendar, session, expires
+
+
+def update_symbol(symbol, dest, incoming, old, prior, now, source_error):
+    import pandas as pd
+
+    try:
+        venue, delay = provider_session(symbol)
+    except Exception as exc:
+        # A prior identity is sufficient only to inspect an existing cache.
+        venue = prior.get("exchange_code")
+        # These two exact London lines predate exchange receipts; VALU cache
+        # is independently gated by its existing USD listing and SHA-256.
+        if not venue and symbol in (VALU_SYMBOL, "VWRA.L"):
+            venue = "LSE"
+        incoming = pd.DataFrame()
+        source_error = f"exchange verification pending: {exc}"
+        if venue not in VENUES:
+            return {"status": "STALE" if dest.exists() else "MISSING", "error": source_error,
+                    "last_verified_utc": prior.get("last_verified_utc")}
+
+    calendar, expected, expires = completed_window(venue, now)
+    item = {"exchange_code": venue, "expected_session": str(expected.date()),
+            "next_close_utc": expires.isoformat()}
+    old_count = 0 if old is None else len(old)
+    if old_count:
+        # Re-evaluate legacy cache at the time it was fetched. Time passing
+        # cannot turn an intraday observation into a completed daily bar.
+        try:
+            captured_at = pd.Timestamp(prior["last_verified_utc"])
+            if pd.isna(captured_at):
+                raise ValueError("Missing cache capture time")
+            _, captured, _ = completed_window(venue, captured_at - pd.Timedelta(minutes=source_delay(venue)))
+            old = old.loc[old.index <= min(captured, expected)]
+        except (KeyError, ValueError, TypeError):
+            if incoming.empty:
+                return {**item, "status": "STALE", "error": "cache capture time unverified"}
+            old = old.iloc[:0]
+    if not incoming.empty:
+        incoming = incoming.copy()
+        dates = pd.to_datetime(incoming.index)
+        if dates.tz is not None:
+            dates = dates.tz_convert(VENUES[venue][1]).tz_localize(None)
+        incoming.index = dates.normalize()
+        _, source_cutoff, _ = completed_window(venue, pd.Timestamp(now) - pd.Timedelta(minutes=delay))
+        incoming = incoming.loc[incoming.index <= source_cutoff].dropna(subset=["Close"])
+        # Only real exchange sessions may enter a dated cache.
+        if not incoming.empty:
+            import exchange_calendars as xcals
+            history_calendar = xcals.get_calendar(
+                VENUES[venue][0], start=min(incoming.index.min(), expected - pd.Timedelta(days=10)),
+                end=expected + pd.Timedelta(days=10),
+            )
+            incoming = incoming.loc[incoming.index.isin(history_calendar.sessions)]
+        if not valid(incoming) or not all(isfinite(v) and v > 0 for v in incoming["Close"]):
+            incoming = incoming.iloc[:0]
+
+    if incoming.empty:
+        combined = old
+    elif old is None or old.empty:
+        combined = incoming
+    else:
+        combined = pd.concat([old, incoming])
+    if combined is None or combined.empty:
+        if old_count and old.empty:
+            old.to_csv(dest)
+        return {**item, "status": "MISSING", "error": source_error or "no verified completed bars"}
+    combined = combined.loc[~combined.index.duplicated(keep="last")].sort_index()
+    if not valid(combined):
+        return {**item, "status": "STALE", "error": "invalid cached or downloaded bars"}
+    if not incoming.empty or len(old) != old_count:
+        combined.to_csv(dest)
+    latest = combined.index[-1]
+    fresh = not incoming.empty and incoming.index.max() == expected and latest == expected
+    item.update(status="OK" if fresh else "STALE", latest_observation=str(latest.date()),
+                rows=len(combined), last_verified_utc=now if not incoming.empty else prior.get("last_verified_utc"),
+                csv_sha256=sha256(dest.read_bytes()).hexdigest())
+    if latest > calendar.first_session and calendar.is_session(latest):
+        item["previous_session"] = str(calendar.previous_session(latest).date())
+    if symbol == VALU_SYMBOL:
+        item["listing"] = VALU_LISTING
+    if not fresh:
+        item["error"] = source_error or "awaiting completed source bar"
+    return item
 
 
 def valid(frame):
@@ -72,7 +200,7 @@ def one(data,sym,n):
         if sym in data.columns.get_level_values(0): return data[sym]
         if sym in data.columns.get_level_values(1): return data.xs(sym,axis=1,level=1)
     return pd.DataFrame()
-def run(region, batch_size):
+def run(region, batch_size, now=None):
     import pandas as pd
 
     config=Path("config")/f"ib_{region}_symbols.txt"
@@ -81,7 +209,7 @@ def run(region, batch_size):
     previous=json.loads(prior.read_text(encoding="utf-8")) if prior.exists() else {}
     prior_items = previous.get("items", {})
     trusted_valu_cache = verified_valu_csv(out / f"{VALU_SYMBOL}.csv", prior_items.get(VALU_SYMBOL, {}))
-    report={"region":region,"generated_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"universe_source":str(config),"data_source":"Yahoo Finance via yfinance","items":{}}
+    report={"region":region,"generated_utc":(now or dt.datetime.now(dt.timezone.utc)).isoformat(),"universe_source":str(config),"data_source":"Yahoo Finance via yfinance","items":{}}
     for k in range(0,len(names),batch_size):
         group=names[k:k+batch_size]
         starts=[]
@@ -104,34 +232,13 @@ def run(region, batch_size):
                 try: olddata=pd.read_csv(dest,index_col=0,parse_dates=True)
                 except Exception: pass
             incoming=one(data,sym,len(group)) if data is not None else pd.DataFrame()
-            if listed_valu and not incoming.empty:
-                try:
-                    verify_valu_provider_listing()
-                    if "Close" not in incoming or not all(
-                        isfinite(close) and close > 0
-                        for close in incoming["Close"].dropna()
-                    ):
-                        raise ValueError("VALU.L contains an invalid close")
-                except Exception as exc:
-                    incoming = pd.DataFrame()
-                    error_for_symbol = f"VALU.L London USD pending verification: {type(exc).__name__}: {str(exc)[:120]}"
-            if not incoming.empty:
-                incoming.index=pd.to_datetime(incoming.index).tz_localize(None) if getattr(incoming.index,"tz",None) else pd.to_datetime(incoming.index)
-                incoming=incoming.dropna(subset=["Close"])
-            combined=pd.concat([olddata,incoming]) if olddata is not None else incoming
-            combined=combined[~combined.index.duplicated(keep="last")].sort_index() if not combined.empty else combined
-            prior_item=prior_items.get(sym,{}) if not listed_valu or trusted_valu_cache else {}
-            if valid(combined) and not incoming.empty:
-                combined.to_csv(dest)
-                item = {"status":"OK","latest_observation":combined.index[-1].strftime("%Y-%m-%d"),
-                        "rows":len(combined),"last_verified_utc":report["generated_utc"]}
-                if listed_valu:
-                    item.update(listing=VALU_LISTING, csv_sha256=sha256(dest.read_bytes()).hexdigest())
-                report["items"][sym] = item
-            else:
-                cache_available = dest.exists() and (not listed_valu or trusted_valu_cache)
-                report["items"][sym]={**prior_item,"status":"STALE" if cache_available else "MISSING",
-                                      "error":error_for_symbol or "invalid/empty download"}
+            prior_item = prior_items.get(sym, {}) if not listed_valu or trusted_valu_cache else {}
+            try:
+                report["items"][sym] = update_symbol(sym, dest, incoming, olddata, prior_item,
+                                                     report["generated_utc"], error_for_symbol)
+            except (ValueError, KeyError, TypeError, IndexError) as exc:
+                report["items"][sym] = {"status": "STALE" if dest.exists() else "MISSING",
+                                        "error": f"session verification pending: {exc}"}
         time.sleep(1.5+random.random()*2.0)
     prior.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({"region":region,"count":len(names),"ok":sum(x["status"]=="OK" for x in report["items"].values()),"stale_or_missing":[s for s,x in report["items"].items() if x["status"]!="OK"]},ensure_ascii=False))

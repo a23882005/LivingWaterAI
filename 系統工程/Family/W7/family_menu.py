@@ -13,7 +13,7 @@ ITEMS = (
     ('🧭', '檢視與調整目標配置', 'adjust_target', '03_目標配置調整.md', True),
     ('⚖️', '評估現在各標的物投入速度', 'deployment_pace', '04_買賣與持倉調整.md', True),
     ('🎇', '尋找新標的物', 'research_candidates', '04_尋找新標的物.md', False),
-    ('💰', '安排新增投資資金', 'new_funding', '05_新增資金安排.md', True),
+    ('💰', '投資資金進出', 'new_funding', '05_新增資金安排.md', True),
     ('🌐', '查看目前總體經濟情況', 'macro_link', '07_總經網站.md', False),
     ('📰', '查看今日重大財經新聞', 'market_news', None, False),
     ('🔎', '查看我的投資標的相關新聞', 'holding_news', None, True),

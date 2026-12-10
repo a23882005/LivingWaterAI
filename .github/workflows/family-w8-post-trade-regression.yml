@@ -5,6 +5,8 @@ on:
     paths:
       - '系統工程/Family/W8/**'
       - '系統工程/Family/W7/family_menu.py'
+      - '系統工程/Family/W5/W5_09_SOURCE_MAPPING_SPEC.md'
+      - '系統工程/Family/W5/technical_source_lock.json'
       - '.github/workflows/family-w8-post-trade-regression.yml'
   push:
     branches: [main]
@@ -41,6 +43,8 @@ on:
       - '系統工程/Family/W8/tests/test_formal_report_source_current.py'
       - '系統工程/Family/W8/tests/test_report_store_binding.py'
       - '系統工程/Family/W8/tests/test_official_target_readiness.py'
+      - '系統工程/Family/W5/W5_09_SOURCE_MAPPING_SPEC.md'
+      - '系統工程/Family/W5/technical_source_lock.json'
       - '.github/workflows/family-w8-post-trade-regression.yml'
   workflow_dispatch:
 permissions:
@@ -52,21 +56,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Manual runs may stay on main in the UI; test the current PR59 code.
-          ref: ${{ github.event_name == 'workflow_dispatch' && 'refs/heads/family/w8-complete-04-joseph-mou' || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Record actual tested code revision
-        env:
-          MANUAL_RUN: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           python - <<'PY'
           import os, subprocess
           revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
           print('Tested code SHA:', revision)
+          if revision != os.environ['GITHUB_SHA']:
+              raise SystemExit('Checked-out revision differs from the event SHA')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
               summary.write('## Actual tested code\n\n')
               summary.write('Code SHA: `' + revision + '`\n\n')
-              summary.write('Manual main runs check out PR59; this workflow does not merge or deploy.\n')
           PY
       - uses: actions/setup-python@v5
         with:

@@ -1,0 +1,828 @@
+[
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work3_Context_Handoff_Input.schema_RECHECK2_2026-09-26_1357.json",
+    "sha": "1ac4f2425cbe7daad9fc346e1e34a3dc5660dff9",
+    "sha256": "fa0ef5c32c2a0599243ccf3d237f6a10e738fab3bcd67704203ae3da3c3f81f8",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work3_Context_Handoff_Output.schema_RECHECK2_2026-09-26_1357.json",
+    "sha": "384c0d519f272c23faf4f356934c78c63490c948",
+    "sha256": "4f1c63f1e4411a93ed4745de7c1c4ab35480b98235eb43e0c52cb32234a86689",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work4_V82_Adapter_Input.schema_2026-09-26_1429.json",
+    "sha": "d923b2466de17fbb59304ed5c456e50ff8c1fb98",
+    "sha256": "c32e484ac2ec2898beb72dc5f77bd745ac145c66cbc589f674234896964a3ab0",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work4_V82_Integration_Output.schema_2026-09-26_1429.json",
+    "sha": "bcee7dd0afb9bccfdf81a72e33ad02295e378c5d",
+    "sha256": "332b72d0b947480f9e931c1c11478daef1c4688bcaf04224919cd0ff1a752c6a",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work5_V75_Adapter_Input.schema_RECHECK1_2026-09-27_0207.json",
+    "sha": "075940dbaf45e1fdd3b29ffed655380c45e50f55",
+    "sha256": "3d89dae1e9f3ca4ec19e361e40e6fb554414c4770d6963aa9fa92afdbfd19bc8",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work5_V75_Integration_Output.schema_RECHECK1_2026-09-27_0207.json",
+    "sha": "0631f3383621eee7f93ad21757009d460615e5fb",
+    "sha256": "24d6c6c3e1c2abd38db69ae3c774d11580ef2b07d6e215dd4a5906e88145778f",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work6_Funding_Account_Isolation_Input.schema_2026-09-27_0242.json",
+    "sha": "7531088776a81eda21792984b4aebec7b9c5bd41",
+    "sha256": "934546db3e970a9bbeaa578a2c560a68fa5492c425e203e53f108c1cee358c3a",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work6_Funding_Account_Isolation_Output.schema_2026-09-27_0242.json",
+    "sha": "d28b14cd6d63681fe8a8816638e3d3018159875d",
+    "sha256": "4d2306fd48c56255f92f8250e93f5492b8edbf32c65d4b4a29f51c4532160f0d",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work7_SGOV_Runtime_Role_Input.schema_2026-09-28_0017.json",
+    "sha": "fde21989b7a8137bbc2774a1a151294be021da4f",
+    "sha256": "20bb0465302b6a62c9c391e5a95e721cf40acc68ecfc78ef5485df7b3c97c004",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work7_SGOV_Runtime_Role_Output.schema_2026-09-28_0017.json",
+    "sha": "8e17f27869d3d00c75b80a0418a706240a779c80",
+    "sha256": "0940d4d6e3e5c3715eb40b5341e4801ef63965df3b1721433e3707de929ab73e",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work8_Protected_Holding_Input.schema_RECHECK2_2026-09-28_0157.json",
+    "sha": "41a553775cd9b9a54ced37d366ae1feaf109ce01",
+    "sha256": "aeaddbba9221ab649fb3ff69be777728e0a1e721e5c44a2fafa06171040bc663",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work8_Protected_Holding_Output.schema_RECHECK2_2026-09-28_0157.json",
+    "sha": "7f44bc0d353a19736e788dc5acedab2a8e1604dc",
+    "sha256": "4896a1f7b5343a8d2581beab65dfa50a563c3583aa70170c59c8b1a0ce5327ee",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work9_Canonical_Deployment_Result.schema_2026-09-28_0342.json",
+    "sha": "424ca8e4d0f655397db8bc63632d95c4ec3e6951",
+    "sha256": "fd2cc043bdeb9661a13cd793f57b7000f4f1ff930dd0285699c9189647294384",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work9_Unified_Deployment_Input.schema_2026-09-28_0342.json",
+    "sha": "d96ce6ee1db718ef63ea92628b97f45fe462e854",
+    "sha256": "6b7c82c2a0e80aad49a8e77d7d6358a54abfcb33e12bbf46d392e95b4afb69cf",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/conftest.py",
+    "sha": "afde775bbe618a3775305716b293beb96bc7c3d3",
+    "sha256": "61b63825623fc82d418f5e646fa2d44d86796f2c5ccab7025727defa4531c0f8",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/helpers.py",
+    "sha": "9b531364a02922127b918d1aafed72f09827a4f1",
+    "sha256": "c19b9d8251448ea426934ed9aed0c33215a5ec065725fb66713f73055de51eb7",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_alias_and_account_isolation.py",
+    "sha": "126049c36f45806ca8d6802cfc021b07ed7239eb",
+    "sha256": "404798ab1b9eae5a4b4f70740dc24a35f5652999cc1255efe01e26de86704374",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_asset_predicate_evidence.py",
+    "sha": "f1a715400b50156ee78fa1c48e2e126f32e0b363",
+    "sha256": "f839d1f480532988b93145774d05e1dc649abbfd4e93f45b2d89aaa64abe781b",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_models_and_units.py",
+    "sha": "2689f7ef8d217bde01ad5756c15473002ebe61bb",
+    "sha256": "4429ff9d26e5ef70a0536b54d76bb4f33c9949252bab3e9f9b4366e64fa9ceea",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_predicate_result_contract.py",
+    "sha": "ee5d7ba9b0ebf60e255a9988d2cc0ffe99d5ead8",
+    "sha256": "9ab502dd6ad3b3df8b345d264621b84cbe19d71025092ecb0c08709cdc880ce4",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_scope_guard.py",
+    "sha": "d167062bfddb0a7a652faea14f99a18fdd08f2fa",
+    "sha256": "9fadb32e5e4a0bf12a3b6e881d8a6645f40d676414eedcc6705bf49400f26612",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_serialization.py",
+    "sha": "b3dbe3997efb399f7f600b5eb9ff0dc0611cc99b",
+    "sha256": "8c41aae84c0507b9703defcbcae4117a4a3b1c5b1b4203411ff354b5b8abfaea",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_settlement_and_safe_fail.py",
+    "sha": "210e1976057d874caa18a233450a3b812abae2f0",
+    "sha256": "943b7e47a371e6acda158d8ebdef647133ccc1da01b6b5e16421a3e55aca1d12",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_versions_sgov_and_precedence.py",
+    "sha": "cf1cea35321ff4640ac7d18fa0f6420624c3bcfa",
+    "sha256": "9e7f3e3f16c529eba0c4f47c747bde0bcc6f2fdeccc8d8043ad35fada3be2d9b",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_work3_bucket_and_gap.py",
+    "sha": "a55696b5a4452d8f531af43798208dc2e30d03e3",
+    "sha256": "46c450bd46cddcb089415252345b61a0abce860d629e38f8d8533e76f4d5b071",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_work3_contract_and_serialization.py",
+    "sha": "883f381e5cfc18c37f348b521df440371680d0b7",
+    "sha256": "5a8b35082a987480d50fdb02df341b4ca41d2494a9f8f5069b0f7b100625dff9",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_work3_eligibility.py",
+    "sha": "941b79ad720144dcf48dc0df4681f188d542651e",
+    "sha256": "307a3be851e8d8f2cd735d05f14deca4604fa409c0d6bab1662e95b4e6f0f63a",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_work3_sgov_and_boundaries.py",
+    "sha": "bea65d111f838b75b045e05d0facf94170558a63",
+    "sha256": "c454170219a6e20781e3aa36324bf94c6849adfc9f647ca22a8cb56faff45ada",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_work4_models.py",
+    "sha": "46aa24ee0b2732be1c0c979914a8b7f53bf19ed4",
+    "sha256": "2f8770c801de7b5410acf8e6620f5792c7dd45ba4d753cf0c38603fd438c074f",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_work4_predicates.py",
+    "sha": "fac78d00cdf7f43d4df361838ec49aac1fc4e946",
+    "sha256": "86f89f194cc5bf7dfe416d1d7ff36ebea1a31f9afa37226159c8e979f0f29b58",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_work4_step10.py",
+    "sha": "8365bc5006fd039c95881c83500410661e5de17b",
+    "sha256": "c453f591c80f9816f8a436a95c0f15636e4d38387d2cbe3d24cf9865ae53fbae",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_work5_final_snapshot.py",
+    "sha": "385ab73d5d677e0d2fcba0dac2f553afc32dd355",
+    "sha256": "1a25db220b7011c9bde2a21a19d75024e1f562cdec4ec2bc93ced6c4eca68277",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/債券V75/正式Runtime/V75_Work6_RuntimeReady_2026-09-25/tests/test_work6_runtime_ready.py",
+    "sha": "6eaae8f743eabcbfe1b525b5b9bc0f57960bd065",
+    "sha256": "311fdcbcbb5308c4fe0c3b917a5468cc3fa72a3fc4963131ad27cf41a5d5a19c",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/股票V80/正式Runtime/v82_runtime_greenfield/tools/w6_validation_account_isolation_gate.py",
+    "sha": "2ee68b0f03d9baa4790de4680e122f738c83fd26",
+    "sha256": "d287d477c5dce35ddb5394e2820b5a8f38ea7978e18698c0326aa2e07c691952",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/股票V80/正式Runtime/v82_runtime_greenfield/tools/w7_core_rule_engine_gate.py",
+    "sha": "db9097b8faed75cdada6fbabdd9f857594b80354",
+    "sha256": "a0cdc6202e460b613723883c74bdd64c25088f11f4af01e47e872d105cad9be5",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/股票V80/正式Runtime/v82_runtime_greenfield/tools/w8_deployment_execution_gate.py",
+    "sha": "1ca49d8fd7162ee4c34ced8f189255bd44a696e2",
+    "sha256": "281030e222702b591f74bc2aac3363150ec7f0303e921434eb6df41fdbfe8db6",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/股票V80/正式Runtime/v82_runtime_greenfield/tools/w9_canonical_persistence_ports_gate.py",
+    "sha": "4c414b355e541e4c951fbf98192fcc59834a6aee",
+    "sha256": "4b58132faa78e495ec778de438ee2c4b22fbeb094937ae57b361b55ffe1d65ba",
+    "reason": "對應原生回歸或本線直接schema/指定總經feed依賴"
+  },
+  {
+    "path": "系統工程/Family/W5/tests/fixtures/macro/V70_macro_W5_accepted.json",
+    "sha": "ca92c88643750ea73389d05c10421793b01669de",
+    "sha256": "71c8cfad106927fdde6c16ca1b24c40fc57d625e59732b662fb079f4c598b83f",
+    "reason": "Preserve W5 accepted bytes and hash as immutable fixture; current macro data is read and validated by P70-5 and macro_source_bridge separately.",
+    "source_path": "系統工程/總經V70/V70_macro_latest.json",
+    "role": "IMMUTABLE_ACCEPTANCE_FIXTURE"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work2/__init__.py",
+    "sha256": "6090049fc004b7fbc5f578569dd9f6a8d35cd472e93bd2283bf0890dcb11796a",
+    "sha": "96e668198664b58946a891b288a2303d58ead67d",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work2/benchmark_reader.py",
+    "sha256": "fa3b85b20ae605fede9fe4d691a068b332710292614ec6f70a50d78a69c72a3e",
+    "sha": "1b8dd33ef08637a7161bf9d4d9cc9a624bc32c32",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work3/__init__.py",
+    "sha256": "49358e737e3b5c84c4161892f4ee0de26e65c859b854e9a56689951e0fc19f80",
+    "sha": "f527696c13b708971d5bb287f136dd37d35bad96",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work3/engine.py",
+    "sha256": "61709e0eb8da5a73f88858918fc1023eb2a7e31e41faf5329aeb72535afa535d",
+    "sha": "effe56cd7ff86869efa17bf9fb4ad03f13b61ef3",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work4/__init__.py",
+    "sha256": "453a0c70130fc47e0dedbdb7ce142253c54217b72a9ca1cb00170983b481a5d8",
+    "sha": "5da6122d1ebc8c2658241ab0381102466fe99fce",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work4/engine.py",
+    "sha256": "2ab2727a5038a12850c4ce8a768c6c587b76fd4075a4ac85a16c4026ee6ded2a",
+    "sha": "8d4803355975255f42b033442288cbc657f1dc5c",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work5/core_engine.py",
+    "sha256": "da618dda038f55aa664f65c4cb483c796bd0925f61eb4f822bf586e6a21314c5",
+    "sha": "4f70da456d6ae9b7ddede7ca3c2c2b9ec0926e3f",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work5/__init__.py",
+    "sha256": "0d8fc2d14338efc7bba38c951baa6ff072e2ca9626c1ed42e322369e799e8c34",
+    "sha": "d30685f5f7b29da9757b3195de9bef8cfb4109ce",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work6/__init__.py",
+    "sha256": "a595015ce59d1ada1fdc22c9eb5cc751f03c6e4b6739438496f5ca8a4670b0fa",
+    "sha": "0d3a5937085f67eade9429034ac613e32ea8b77d",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work6/adjustment_loop.py",
+    "sha256": "421693a245290e65c85f5bdd83864720f711af69a0908f9570f0a0df974e2005",
+    "sha": "4b7bfc90f3a16578c65e11a8d3389d139c4fe209",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c",
+    "upstream_sha256": "e28b1ec655281c85056aaf04d87b9de5178c6f08f4bf5374ff3950940bd07c70",
+    "family_revision": "EXTRACT_EXISTING_COMPLETE_TARGET_WEIGHT_LOOKUP__UNCHANGED_DRIFT_MATH"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work7/asset_framework.py",
+    "sha256": "ec73be70d83b907ca6b2c0ff32d8e7980fed0ecff8b1bcb0a896db3a76cdb621",
+    "sha": "fb021bcfb650d5138de06a5c9fa576db437864ca",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c",
+    "upstream": {
+      "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work7/asset_framework.py",
+      "sha256": "99298c9ca3bc729fb6aa543fe9abf9d5aa590e39505851e9fb8529ac6c981bdf",
+      "sha": "fb021bcfb650d5138de06a5c9fa576db437864ca",
+      "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+    },
+    "git_blob_sha": "aebacc30df7ca47906cd52f543ff65e6a260a854",
+    "size": 57930,
+    "family_revision": "OWNER_20261028_CONFIRMED_ABSENT_ACCOUNT_CONSUMERS"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work7/__init__.py",
+    "sha256": "cdac593779116663d31cc09772de6d5d2ec03d416180104f753b48836615495d",
+    "sha": "57a5ec0302561c5eaa6f331c3bd153321fa46624",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/68_C_Work7_V70_Asset_Framework_Result.schema.json",
+    "sha256": "d9d081a5bcb21de4c5031a7b47bcaee39811c63e48c0fb5d226ad51eb7136dba",
+    "sha": "fc5a087706c43bb90b437dc73972b8947b5f3d11",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/80_C_Work7_Funding_Context.schema.json",
+    "sha256": "76e244e9859dd6f72cee748f8a9ece9af55bec7dead401605efa12f9886bb86f",
+    "sha": "d2ed33494e2714475d2552a53b8ccbaf0fb3ff82",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/57_C_Work6_Mentor_Adjustment_Result.schema.json",
+    "sha256": "276894fbdff647e6b9222e97c8c635fb50f8b2c3a3d464229ff2f618e3e95486",
+    "sha": "457ba24a32673a238578c7c8ebb798a4901382e9",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/05_C_Canonical_Input.schema.json",
+    "sha256": "21a1d03e3cfe3f7e1409b32ec553699fbe0c657b80d63e90982ef5568672dcb4",
+    "sha": "09be5134b4f4af46b26e75342d98813ce2cfdfc5",
+    "reason": "Authorized C Work7 runtime, direct import closure, or supplied schema argument; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work2/xlsx_minimal_reader.py",
+    "sha256": "fd5fbcf1bb9867bf498cea0deea945cef4dd791f08da5cc25c4336de50eaf5fa",
+    "reason": "Direct import by C work2.benchmark_reader; baseline 32c9322c"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work7/family_long_term.py",
+    "sha256": "f037b52d7b76eb7d5eb43ca98aaf2e448acee46779754becd868e6561bd96ee9"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/83_Family_LongTerm_V70Ceiling_Input.schema.json",
+    "sha256": "1855dcb89768ba07728bb234012b45fffbddbe5210853f3ecd00f7f5b3a04196"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/Family_LongTerm_V70Ceiling_v1.manifest.json",
+    "sha256": "340167a19434a08804e7367c518dffa49cdf2e03dbe985a516def1da7929ebac",
+    "sha": "1ea38acc8e8add8e38b2a26fcc397a67f9b6b666"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/work6/family_long_term_read.py",
+    "sha256": "59429faa6381f104e467a5713f431cce22e5ff06cf10e1c95fc42b61f7ee6926"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/84_Family_Existing_LongTerm_Work6_Result.schema.json",
+    "sha256": "05e7878826d3ad134581bc754e60569092da97fc7d484b46e1aaa8bf74cc18b6"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/85_Family_LongTerm_Work7_Result.schema.json",
+    "sha256": "b44988a16e03a4b64cc2a54755179b96bf78a174f6509ddf87634df643855acf"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/C8C9_RUNTIME/C8C9_Work8_Protected_Holding_Client_Action_Protection.py",
+    "sha256": "a8d25478873ddcaaee567738874b340347c8e046b98c6ec59278c871c6cd5555"
+  },
+  {
+    "path": "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/69_C_Work7_V70_資產框架整合_LockedResidual_RadarSnapshot.md",
+    "sha256": "a2ee7abda757e0ead51b8025bbc6cf3d4bcb59db358dcb9cc6065583c8c21d7a"
+  },
+  {
+    "path": "系統工程/Family/W5/family_ceiling_bridge.py",
+    "sha256": "6d67f10f3f3c0a1169a14e12873c1fa9862e227825504050617d6a10740893aa"
+  },
+  {
+    "path": "系統工程/Family/W5/c7_engine.py",
+    "sha256": "d5e0e1983291391880f7d78d8e5a86abf4c662e04c5c32aadad1c3ae03b5614f"
+  },
+  {
+    "path": "系統工程/Family/W5/configuration_source.py",
+    "sha256": "a8ef36076a190d23a0d19ea41a435e7e2a496669c0cc1c29fe79d0be9719b324"
+  },
+  {
+    "path": "系統工程/Family/W5/target_units.py",
+    "sha256": "bfec50780007fd07c53b9b51d8e0d68f33623609f138d71b2115d64c6812ea5f"
+  },
+  {
+    "path": "系統工程/Family/W5/target_source_bridge.py",
+    "sha256": "913394881a7f0213bce90095b3e7b538c064503fb2ddcf790daef5065da29695"
+  },
+  {
+    "path": "系統工程/Family/W5/stock_engine.py",
+    "sha256": "d57d1a4cbfb2cd86ae9b3cd49f7524116c5ef9512d703a6f2afe1e421e8ea32c"
+  },
+  {
+    "path": "系統工程/Family/W5/native_pipeline.py",
+    "sha256": "e43612b90c7a35aef3fdbc3df1d09cbec95b1e3b888f32ed27686f672b46f025"
+  },
+  {
+    "path": "系統工程/Family/W5/v82_slice_bridge.py",
+    "sha256": "8fc7f7e0b3c7aa68eaa97deebbe55dd01d1b28bd7977b2bd6d92072029c76013"
+  },
+  {
+    "path": "系統工程/Family/W8/deployment_c7_sources.py",
+    "sha256": "d918575672d9a9711d6143e3454b18099b3c64194e9aecc4c07e3cff03ae3d1f"
+  },
+  {
+    "path": "系統工程/Family/W5/family_runner.py",
+    "sha256": "88e12351c67c217aa767d5300d9d9068197ab6249f01858e3cb5b053108f5e5e"
+  },
+  {
+    "path": "系統工程/Family/W8/member_financial_chain.py",
+    "sha256": "e9177acfee82ffe3f5f7c70da4734f3ca69b3d9aa12c9b5887d1b2d31637f341",
+    "sha": "e5a438d234e5d2db98a0c1f3654c1cbc298e9cb9"
+  },
+  {
+    "path": "系統工程/Family/W8/native_asset_source.py",
+    "sha256": "f621929e17f2b81bf04d8ceb09bfbacae58bc69c0c9e9e6f05b74790b9a717fa",
+    "sha": "f66508b38a6b1308a2562c14393fa6b4ac3e040b"
+  },
+  {
+    "path": "系統工程/Family/W8/member_financial_producer.py",
+    "sha256": "084a3c0c0564fa702f06701035112a3fd80ec69fa388fdc8cac6297d3dec4b9b",
+    "sha": "d8f8a0cf4ff09223c0c34ac10780040e3a8f03a1"
+  },
+  {
+    "path": "系統工程/Family/W8/tools/rebuild_family_long_term_contract.py",
+    "sha256": "4525a7b7ea1642c1c7371d315348d61120a54bea36c813812a0cc98499d2fc07"
+  },
+  {
+    "path": "系統工程/Family/W8/same_run_market_cache.py",
+    "sha256": "614e3d13c3e4ea93ce08179800b0381feeeeacadc03d06d4f3bb6bd04aa5a1ab"
+  },
+  {
+    "path": "系統工程/Family/W8/approved_v04_technical.py",
+    "sha256": "3a1ad18685e8db71cd5200ba488f1ec3f5609d92512c2582178adfa5a0fd0fab"
+  },
+  {
+    "path": "系統工程/Family/W5/technical_source_bridge.py",
+    "sha256": "3535a79e7825fe6d0bc48801e833c38260a9b6dcad6edd6ce23e5cef296bfccf"
+  },
+  {
+    "path": "系統工程/Family/W8/member_funding_summary.py",
+    "sha256": "5bb7339daf0449bd697bdb0916f41a120ca98c67c85520d9b38cb15962503696"
+  },
+  {
+    "path": "系統工程/Family/W8/family_c7_source_assembly.py",
+    "sha256": "1966e6a4e78cf087c3ab6c62e01ea2e18c9564520fdf449b0932095ea5a0bfb4"
+  },
+  {
+    "path": "系統工程/Family/W8/v70_tactical_input.py",
+    "sha256": "1cb87cad608eda9b34debcc0aa88d08d47e61241ac45eea69071de8baa86641e"
+  },
+  {
+    "path": "系統工程/Family/W8/v70_component_runtime.cjs",
+    "sha256": "716e21531616db1cf387b48611df305dfc383c21ccd5c82a4a5ac4aece630b93"
+  },
+  {
+    "path": "系統工程/Family/W8/w1_portfolio_observations.py",
+    "sha256": "8a9a1fa9147ed23c8925b10abdb82cc5a229c7960806e195ac006f897e757f63",
+    "sha": "cda87c64771f567d5d49739803861ce5611029d0"
+  },
+  {
+    "path": "系統工程/Family/W8/c7_source_qualification.py",
+    "sha256": "01d5730c303142296ea01a5c4b81b142afdf537d09094ebf46472590bc991516"
+  },
+  {
+    "path": "系統工程/Family/W5/mentor_bridge.py",
+    "sha256": "404f6c62a21e34c6ea3048af0966085ea1936e43322e976a27f6006221b092a4"
+  },
+  {
+    "path": "系統工程/Family/W5/mentor_scope.py",
+    "sha256": "13f83818e849200d29a2c7d481d145bbfd8e54d01b1f76afb42b935ad79847e0"
+  },
+  {
+    "path": "系統工程/Family/W5/mentor_advice_scope.schema.json",
+    "sha256": "bfd993ad253ba8baff1326adaa941878e59921a128c714d15dde5b3944e1bb89"
+  },
+  {
+    "path": "系統工程/Family/W8/契約/FAMILY_MENTOR_SCOPE_CONSUMER_Producer介面_v1.0_20261031.md",
+    "sha256": "85f57fc8cde09100709e89fe024aa548e01ee684a49ea515c412d8677dbb5729"
+  },
+  {
+    "path": "系統工程/Family/W5/official_holdings_source.py",
+    "sha256": "9a1e30456772bf8b39b16504cbf64c4151fafbc4486933bdbf4c817fe25d7c18"
+  },
+  {
+    "path": "系統工程/Family/W8/member_v82_analysis.py",
+    "sha256": "1d468dba2abac1fb2b8d95a655195302a7ff4ebb0ece40bf1b6530d299a32dc4",
+    "sha": "a954359289c2d81c652944628cd224112ef0c843"
+  },
+  {
+    "path": "系統工程/Family/W8/member_market_source.py",
+    "sha256": "893fb37ad8319c8636a33d5883afc679fc55d2c665580d62a45fb4b00015fdcd",
+    "sha": "539e473b78f8f0acb563b505b31558c6d19e1d07"
+  },
+  {
+    "path": "系統工程/Family/W8/all_asset_coverage.py",
+    "sha256": "99cce77e438e66a0c13cad23209d4eb012c704c8efbf049ea7b1121a72da59a5"
+  },
+  {
+    "path": "系統工程/Family/W8/tpex_calendar_source.py",
+    "sha256": "c7444ca5e5f84196ddcdaa98e886e69103d6905f79b835a4d2b75fa64dfc161c"
+  },
+  {
+    "path": "系統工程/Family/W8/owner_target_decision_source.py",
+    "sha256": "f4029663c16c6e73493876c0e287271595fe5f0c4c5518f0c649f51b844db7a4"
+  },
+  {
+    "path": "系統工程/Family/W8/nasdaq_daily_source.py",
+    "sha256": "a1e96b126628649766e71c59ba56f3bf217b076aa9dc74f870d4c2686999a2f5"
+  },
+  {
+    "path": "系統工程/Family/W8/member_position_valuation.py",
+    "sha256": "504f8c3851f1f9c4e9be7e3aa453e0737bd694c33089c01b73beb3ac09385d91",
+    "sha": "33268da77d7b1125151b506418c6b9ca10921e53"
+  },
+  {
+    "path": "系統工程/Family/W8/tpex_actual_sessions.py",
+    "sha256": "bccdcbf081b359ee2f5607cce0491aa529717434e4cbcaa846212c103a7fdc23"
+  },
+  {
+    "path": "系統工程/Family/W8/member_reconciliation_source.py",
+    "sha256": "a7497fb4e1ed2ad467382f94297c97ff912f15c1097fdc2d44029b6363d45ed2"
+  },
+  {
+    "path": "系統工程/Family/W8/sec_publication_source.py",
+    "sha256": "bcab54e7871e18d93807a6c2cfdda28821202d62657b7e2f7ea995e8bfb0572f"
+  },
+  {
+    "path": "系統工程/Family/W8/historical_source_qualification.py",
+    "sha256": "e146ba96e107117c69b8b66515b68a02f0e8bec9afa9faf898b40fb7648849cc"
+  },
+  {
+    "path": "系統工程/Family/W8/massive_daily_source.py",
+    "sha256": "808ef6fdf8456c70932b92bd3a0fc9f5910dd92192e1245a98302aea6326171d"
+  },
+  {
+    "path": "系統工程/Family/W8/qp_anchor_diagnostic.py",
+    "sha256": "b195af89cb96136eeab40806f5e65d4a9b06747e2b7ce62852ed42bd41274b4e"
+  },
+  {
+    "path": "系統工程/Family/W8/member_financial_facts.py",
+    "sha256": "e6c39fc3a97626681af2f1f3c4e28c29463dc894f38e15302ba5e6defc53b506"
+  },
+  {
+    "path": "系統工程/Family/W8/twse_own_history_source.py",
+    "sha256": "cb6ea4f9f17a56b3307e9dc4a37e66ebcb965a3d653d5ef981f56982c94200ca",
+    "reason": "PR59 同戶同輪歷史來源原件與原生參數接線；保留正式 PIT 與金融守門"
+  },
+  {
+    "path": "系統工程/Family/W8/native_history_source.py",
+    "sha256": "7d29440afe6876515197db47380212a89a5281c5ab8e4b75f193cba7fb671ddf",
+    "reason": "PR59 同戶同輪歷史來源原件與原生參數接線；保留正式 PIT 與金融守門"
+  },
+  {
+    "path": "系統工程/Family/W8/v82_approved_context.py",
+    "sha256": "fc95143b313dcae7deffb07a48d4827c42006837ac84f53f69e30a000519fd8e",
+    "reason": "PR59 同戶同輪歷史來源原件與原生參數接線；保留正式 PIT 與金融守門"
+  },
+  {
+    "path": "系統工程/Family/W8/replacement_order_source.py",
+    "sha256": "208ea4ebb18271fa634c5529df85227b01d9f5c825e5dbb716637780efd87428",
+    "reason": "PR59 來源所有者已確認的替換委託接線；不推定現金釋放"
+  },
+  {
+    "path": "系統工程/Family/W8/sgov_confirmed_units.py",
+    "sha256": "304530ba558a2bb2c48b3b735e97035de0dfa82ba0efa2800093be0fa82e711e",
+    "reason": "PR59 SGOV 原確認版本、實體單位與既有 V75/C7 消費接線；不改核心/不釋放現金"
+  },
+  {
+    "path": "系統工程/Family/W8/sgov_role_source.py",
+    "sha256": "1c6e57244095238a51fb9e78aee1b65f2d1b3f80d45bb327cfb5bdf82e698252",
+    "reason": "PR59 SGOV 原確認版本、實體單位與既有 V75/C7 消費接線；不改核心/不釋放現金"
+  },
+  {
+    "path": "系統工程/Family/W8/v75_native_attempt.py",
+    "sha256": "aa4e3586fc84ad86990331caba4c50d68ce0f848a6f45a672d4f5bcdafeb7ca1",
+    "reason": "PR59 SGOV 原確認版本、實體單位與既有 V75/C7 消費接線；不改核心/不釋放現金"
+  },
+  {
+    "path": "系統工程/Family/W8/pm_source_document.py",
+    "sha256": "44eb82be2956084d73e084c0e1db94bba281e73dfebcc92fa11926188f2672a9",
+    "reason": "PR59 PM原件、IB Last日K及本人帳戶觀察接線；不改原生規則、不釋放金融資格"
+  },
+  {
+    "path": "系統工程/Family/W8/ibkr_daily_source.py",
+    "sha256": "3d29a0c7f7a91e7e5daeabe6c1ea89da3df06cfdaa5ffbcb7c51b225971566ec",
+    "reason": "PR59 PM原件、IB Last日K及本人帳戶觀察接線；不改原生規則、不釋放金融資格"
+  },
+  {
+    "path": "系統工程/Family/W8/massive_action_source.py",
+    "sha256": "6621597c1f96356bdd5d27ce45728cf9d76ccde999d1c6ca62c07a5dee90b22f"
+  },
+  {
+    "path": "系統工程/Family/W8/ishares_distribution_source.py",
+    "sha256": "5d5e933351b8a93a67a9a0d01c92af873fe92ec2a2d31df0dfbd08f1517de636"
+  },
+  {
+    "path": "系統工程/Family/W8/dated_document_target_source.py",
+    "sha256": "4db76a91f1d00f89d6834346b79c398f939a0382b277b361303fae9740463697",
+    "reason": "PR59 日期資產池來源與原核准權重重建及重播；不新增簽核或資金資格"
+  },
+  {
+    "path": "系統工程/Family/W8/broad_product_identity.py",
+    "sha256": "8f2a6dc1f6e9240b10d3bec199992e2f9411e42837b9c5e0afaa32028d507d9c"
+  },
+  {
+    "path": "系統工程/Family/W8/issuer_nav_workbook.py",
+    "sha256": "dd69f2c4c2ac0c66c3640d9dcca31857df991e44b7115fa916fc2019e7e70c9d"
+  },
+  {
+    "path": "系統工程/Family/W8/holdings_analysis.py",
+    "sha256": "7aa15d4daa3e7c17a8259e440f3ed6a8843377a83e61006cd028949e7ac1c22b",
+    "sha": "ed00d740e112a72dafe281821aee12141e7c0b2b"
+  },
+  {
+    "path": "系統工程/Family/W8/v82_core_source.py",
+    "sha256": "343c279e39b71b0ab64cd43d04cf8bd4eacb90cfb1e5e42a47f3b9ac8274b9e9"
+  },
+  {
+    "path": "系統工程/Family/W8/equity_product_identity.py",
+    "sha256": "391bbb9b61177002432776f812015776ae53c6c7d42ad8673b54590d536858af"
+  },
+  {
+    "path": "系統工程/Family/W8/AVGV_product_identity.json",
+    "sha256": "0cd267e1384f209fe617bd725aadfd7532fa27d1f37c83c3dd057ad475da05bf"
+  },
+  {
+    "path": "系統工程/Family/W8/VDC_product_identity.json",
+    "sha256": "34e470bc699c25379ebcd139e2c6b3af14f9b553bdbff0147cd76c769d7d21b9"
+  },
+  {
+    "path": "系統工程/Family/W8/2454_product_identity.json",
+    "sha256": "032a90a869e2dddfe753d86a3d64839f310ad106f11aedcec14f67fd3f6c9313"
+  },
+  {
+    "path": "系統工程/Family/W8/v70_safety_decisions.py",
+    "sha256": "4cee18370862eb47080ea3926289f5d40b310cd3ba9742d69affa6bf2fca5ba2"
+  },
+  {
+    "path": "系統工程/Family/W8/owner_financial_confirmation.py",
+    "sha256": "7103b775ef452c74c8097c6287a150ab5beb1545811d09fdb206bc26149fdc23"
+  },
+  {
+    "path": "系統工程/Family/W8/formal_mode_analysis.py",
+    "sha256": "f81058af89f100f13a799cab5fb655718102a45c686bd4c7981fc7680e785b02",
+    "sha": "dc85194c75c271aa000dce067eeaadc5642d8cfe"
+  },
+  {
+    "path": "系統工程/Family/W8/owner_current_business.py",
+    "sha": null,
+    "sha256": "30b754db3d14b8977efaa1776e095cb2450ce0b2ab553cd6315840d1f06535f9",
+    "reason": "Current Owner facts adapter; private evidence remains outside repository"
+  },
+  {
+    "path": "系統工程/Family/W8/current_market_contract.py",
+    "sha": "d9242b09bbf619bce9d83332186bacaf29b904b1",
+    "sha256": "4cdd4814a099553bdd6977254bdd8fe3bc4e3d863561f18930d78abde6eb12bd",
+    "reason": "Current Owner facts adapter; private evidence remains outside repository"
+  },
+  {
+    "path": "系統工程/Family/W8/current_nav_source.py",
+    "sha": null,
+    "sha256": "c3a98d78a4b0af13f7dbefdda0def71d7709978202696853ddc4bf2d0fd755c2",
+    "reason": "Current Owner facts adapter; private evidence remains outside repository"
+  },
+  {
+    "path": "系統工程/Family/W8/owner_qqq_scope.py",
+    "sha256": "450e8c7eb0f3475d94ee1c470890b1f911fb4690853104613448632721f10154",
+    "reason": "Owner Joseph/QQQ 20261120 scoped source adapter; original native equations and aggregate guard"
+  },
+  {
+    "path": "系統工程/Family/W8/owner_qqq_financial.py",
+    "sha256": "0827f4b2cd7c029efea78cff672ebc506325d3fcc7f5c2a7569e24fd14052358",
+    "reason": "Owner Joseph/QQQ 20261120 scoped source adapter; original native equations and aggregate guard"
+  },
+  {
+    "path": "系統工程/Family/W8/member_v82_advice.py",
+    "sha256": "fdd02c5a5bbb54735b18b6c80318b8c4e1123ed107345b5310ae8e641614e33d",
+    "reason": "Menu04 V82 allocation advice based on existing member inputs",
+    "sha": "a86a3d5370a3f2d18e4c8b86e5205fa8957b8d87"
+  },
+  {
+    "path": "系統工程/Family/W8/owner_etf_constraints_source.py",
+    "sha256": "91704121814538dc11da1f2b35813758d9e3b4af929f10d24ca8c51cfbbabb45",
+    "reason": "Bound owner ETF lookthrough decision reader; no allocation or risk-rule replacement"
+  },
+  {
+    "path": "系統工程/Family/W8/member_incremental_amount.py",
+    "reason": "家人原選單 04 私人驗收所用的直接依賴",
+    "sha256": "7890892a89de0077016a269011f9e1deba7f727c3d753fce2757f0f6b88f8b0e",
+    "sha": "ddc7c0cb73fa9517e56cabf424222cb0ea85f19a"
+  },
+  {
+    "path": "系統工程/Family/W8/member_sec_eps_reference.py",
+    "reason": "核對原04已登記公司財報的參考估值",
+    "sha256": "7ca8bd2e42c9158011ab838a27ba3f15f737577ed65cde051b616f5855631dba",
+    "sha": "60593dc53d27304e51ffda1793ad60f04abb9db6"
+  },
+  {
+    "path": "系統工程/Family/W8/portfolio_close_batches.py",
+    "reason": "家人原選單 04 私人驗收所用的直接依賴",
+    "sha": "df65f2fa9e324973148a872b74a7d231b928b907",
+    "sha256": "43b67df4c3c1c79ec6db5a86c5e32eb43b09255d62e33c01a9345b4f89963f4a"
+  },
+  {
+    "path": "系統工程/Family/W8/member_stock_capacity.py",
+    "reason": "家人原選單 04 私人驗收所用的直接依賴",
+    "sha": "89222897a6cc3a2f9387251f960539c9ed70f921",
+    "sha256": "53067532ae990b5b7c9685b7ba466db79ad26d8bdf804e2e9f579bf58d58ca32"
+  },
+  {
+    "path": "系統工程/Family/W8/v75_macro_inputs.py",
+    "reason": "家人04核對本輪公開債券觀察來源",
+    "sha256": "775973a6c12aae53b3f705fb2dacdef571a88496da4c38534dee9d2535058206",
+    "sha": "d10fb99f7f198d7f75b758003fff4ffc71f89959"
+  },
+  {
+    "path": "系統工程/Family/W8/v75_spsb_yield_history.py",
+    "reason": "家人04核對 SPSB 發行人同口徑週殖利率",
+    "sha256": "8492a60a3b2c4dc783b9b12beb9b370aabe2244a86944e0a6f9ad308c8dfb6a5",
+    "sha": "e5d9238bd350356f9542b60f3e49793703398399"
+  },
+  {
+    "path": "系統工程/Family/W8/v75_family_observations.py",
+    "reason": "家人04核對本輪公開債券觀察來源",
+    "sha256": "29ac17a616caa6d7118bbc6f7b0ce1c96997a7946aa7b209af89cf5f26074b58",
+    "sha": "d6a7687216020a60b54843e6500e70fcddc5ac25"
+  },
+  {
+    "path": "系統工程/Family/W8/v75_issuer_facts.py",
+    "reason": "家人04核對本輪公開債券觀察來源",
+    "sha256": "edab2893ebbdccaf6f41e681c32eea4154927fddcdedac827855183eecbf0aeb",
+    "sha": "c506802755ffe991a319c7ac50f15759699007cb"
+  },
+  {
+    "path": "系統工程/Family/W8/member_bond_decision_receipt.py",
+    "reason": "家人04核對本輪公開債券觀察來源",
+    "sha256": "4ce3d8ae32b11da53cae7bc29922779dae54e11cd67b54510137c8d769375f01",
+    "sha": "53aa6b1612a8c31b7ef32c46aa477c4386a1adb4"
+  },
+  {
+    "path": "系統工程/Family/W8/member_incremental_funding.py",
+    "reason": "原選單 04 私人驗收按戶核對股債共用現金",
+    "sha256": "0293840b6bb6842791c9a953e1283a84f515c42ef44fc78c7d961aab5a7df3e6",
+    "sha": "0180f66b479c4cc5702d22b86ac7e6225ffb0656"
+  },
+  {
+    "path": "系統工程/Family/W8/member_bond_cash_bounds.py",
+    "reason": "家人原選單 04 私人驗收的資金、股票與債券直接依賴",
+    "sha256": "8c1f237648d2ffc6285e9bac4e96bea740c772efaa2c1fd27cb1ae4307d41060",
+    "sha": "25af31a54dde114bf5ee6fe135509c62b3c068b3"
+  },
+  {
+    "path": "系統工程/Family/W8/member_settled_funding.py",
+    "reason": "家人原選單 04 私人驗收的資金、股票與債券直接依賴",
+    "sha256": "6d45ec7443b741a85c79a6a723b73814e462e1b6cffe1be2c66426dfc9adff58",
+    "sha": "545fa38cd3e919d8ead0f9803db461190f9a9111"
+  },
+  {
+    "path": "系統工程/Family/W8/native_bond_source.py",
+    "reason": "家人原選單 04 私人驗收的資金、股票與債券直接依賴",
+    "sha256": "d8a1e70a83b0cfe90e37f1b0c9733f4d180324191cde786c7d4a96f2eff1efc0",
+    "sha": "3a97a7b865c2f7d8d72bfbc7bb66b845a2a65a35"
+  },
+  {
+    "path": "系統工程/Family/W8/native_funding_advice.py",
+    "reason": "家人原選單 04 私人驗收的資金、股票與債券直接依賴",
+    "sha256": "efa7ad2019954eda9284abc10a5f0275214d5d1c240ee225504c737c9b7cc8ae",
+    "sha": "23f0f0f3d67aa230b8f336de4483a415edbbf4c6"
+  },
+  {
+    "path": "系統工程/Family/W8/new_investment_scenario.py",
+    "reason": "家人原選單 04 私人驗收的資金、股票與債券直接依賴",
+    "sha256": "7d6f344dec533d6d1093bebe62724c141ed08d91662659f65406cc56fe1a3383",
+    "sha": "c0150e27849e4322a16089ed5739a18d1dfa0a04"
+  },
+  {
+    "path": "系統工程/Family/W8/member_first_cycle_budget.py",
+    "reason": "家人原選單 04 私人驗收的資金、股票與債券直接依賴",
+    "sha256": "39fdf54cdd072fab233086a08e181f948915a0122351b47d43dd0967187de82b",
+    "sha": "be10508d9e1dfc8bddccf270b998356075ef9797"
+  },
+  {
+    "path": "系統工程/Family/W8/member_mdt_guidance.py",
+    "reason": "家人原選單 04 私人驗收的資金、股票與債券直接依賴",
+    "sha256": "ed1974e9eca8a57efa7c23117921719d379fac16ead6e3db3bcad159040b4b24",
+    "sha": "5f30d8cdaf80cee8f15cc4e7d0ee360844cdf8b0"
+  },
+  {
+    "path": "系統工程/Family/W8/member_project_price_map.py",
+    "reason": "家人原選單 04 私人驗收的資金、股票與債券直接依賴",
+    "sha256": "f022052e65a5cec72e13c93c4ec7cd5160c60488c632bcd7b984834436fc63f3",
+    "sha": "8e36b89b790d4f7707bad57daccb57e1ab66f655"
+  },
+  {
+    "path": "系統工程/Family/W5/bond_engine.py",
+    "sha256": "b8074a5ee0cc763cd3de30698f40412ad5380f3141d5befeb2683c054a7d97d0"
+  },
+  {
+    "path": "系統工程/Family/W7/family_menu.py",
+    "sha256": "08ccdef40075e89697926f374a30ff80d91f69da6695704551344f45b3d69f5f"
+  },
+  {
+    "path": "系統工程/Family/W8/menu04_account_approval.py",
+    "sha256": "0c26640b869db8a287119e087bcdcddf3051a09d8402b0ca5014a05967a5c73e",
+    "sha": "f9e65bee053840e5654cbb0baa39e9506b807112"
+  },
+  {
+    "path": "系統工程/Family/W8/cash_observation.py",
+    "sha": "de88a9747b9384d6de3ad3529d65ddfd61abc017",
+    "sha256": "2e14c339b1e474b6a28eb562d8171e41943a8d5e14478dad7b86143e514a30ad",
+    "reason": "選單04依券商觀測與核對時間讀取可用現金"
+  },
+  {
+    "path": "系統工程/Family/W8/on_demand_current_sources.py",
+    "sha": "5e9d9a2508d6bd3d30746a8e79b06a6c9766502e",
+    "sha256": "e5a059d8696baab5d28185b04f39c1251fabc3d7602652f9ebd889289c47df76",
+    "reason": "選單04依券商觀測與核對時間讀取可用現金"
+  }
+]

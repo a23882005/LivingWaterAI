@@ -433,19 +433,20 @@ def comparison_prices(original, original_basis, update):
                     "筆數": window["共同觀察筆數"]}
 
 
-def six(plans, prices, exposures, calc, single_stocks=()):
+def six(plans, prices, exposures, calc, single_stocks=(), *, fx_issue=None):
     allocation=[weights(p) for p in plans]+[{s:100} for s in BENCH]
     relevant=set().union(*allocation)
     missing=sorted(s for s in relevant if not prices.get(s))
     common={}
     dates=set()
-    if not missing and len({prices[s][0] for s in relevant})==1:
+    if not fx_issue and not missing and len({prices[s][0] for s in relevant})==1:
         dates=set.intersection(*(set(prices[s][1]) for s in relevant))
         common={s:(prices[s][0],{d:prices[s][1][d] for d in dates}) for s in relevant}
     period = price_period(dates)
     rows=[]
     for label,w in zip((*SLOTS,*BENCH),allocation):
-        h=(calc.simulate(w,common) if common else {"狀態":"待補六組共同幣別與共同日線","缺行情":missing})
+        h = (calc.simulate(w, common) if common else
+             {"狀態": "待補六組共同幣別與共同日線", "缺行情": missing, **(fx_issue or {})})
         h.update(period)
         look=calc.exposure(w,exposures)
         biggest=max(w,key=w.get)
@@ -858,17 +859,17 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         if all_six:
             symbols.update(BENCH)
         prices, price_decisions = comparison_market_data(symbols, meta)
-        prices=calc.common_currency(prices,market_reader)
+        prices, fx_issue = calc.common_currency(prices, comparison_market_reader)
         catalog=pool_rows(pool)
         stocks={s for s in catalog["繁星"] if "ETF" not in catalog["繁星"][s]["名稱"]} | {"ZTS"}
         exposures=calc.direct_exposures(symbols,stocks,exposures)
         if all_six:
-            rows = six(plans, prices, exposures, calc, stocks)
+            rows = six(plans, prices, exposures, calc, stocks, fx_issue=fx_issue)
             common = rows[0]["歷史試算"]
             return {"比較版號": COMPARISON_VERSION, "六組比較": rows, "六組行情採用": price_decisions,
                     "六組共同期間": {field: common[field] for field in ("起日", "迄日", "共同觀察筆數")}}
         w=weights(plans[0])
-        return {"歷史試算":calc.simulate(w,prices), "共同曝險":calc.exposure(w,exposures),
+        return {"歷史試算":fx_issue or calc.simulate(w,prices), "共同曝險":calc.exposure(w,exposures),
                 "行情採用":price_decisions}
 
     def comparison_market_data(symbols, meta):

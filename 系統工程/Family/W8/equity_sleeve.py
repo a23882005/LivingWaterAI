@@ -210,22 +210,34 @@ def simulate(weights, series_by_asset):
             "口徑":"Yahoo 還原收盤價、期初配置後持有、未扣個人稅費。用共同交易日；Sharpe 無風險利率及 Sortino 門檻暫設零，年化按 252 日。"}
 
 
-def common_currency(prices, reader):
-    currencies={v[0] for v in prices.values() if v}
-    if not reader or currencies!={"USD","TWD"}:
-        return prices
-    fx=reader(("USDTWD",)).get("USDTWD")
-    if not fx or fx[0]!="TWD_PER_USD":
-        return prices
-    rates=fx[1]
-    normalized={}
-    for symbol,series_data in prices.items():
-        if series_data and series_data[0]=="TWD":
-            normalized[symbol]=("USD",{d:v/rates[d] for d,v in series_data[1].items()
-                                       if d in rates and isfinite(rates[d]) and rates[d]>0})
-        else:
-            normalized[symbol]=series_data
-    return normalized
+def common_currency(prices, verified_reader):
+    """Normalize mixed USD and TWD prices using a verified comparison quote."""
+    currencies = {data[0] for data in prices.values() if data}
+    if currencies != {"USD", "TWD"}:
+        return prices, None
+
+    quote = verified_reader(("USDTWD",)).get("USDTWD") if verified_reader else None
+    if not quote:
+        return prices, {"狀態": "美元兌台幣匯率待補", "原因": "行情檔內缺少 USDTWD 日線"}
+
+    fx = quote.get("series")
+    reason = quote.get("error")
+    if not reason and (not fx or fx[0] != "TWD_PER_USD"):
+        reason = "匯率幣別或內容不符"
+    if not reason and not quote.get("basis"):
+        reason = "匯率行情來源未核對"
+    if reason:
+        return prices, {"狀態": "美元兌台幣匯率未通過核對", "原因": reason}
+
+    rates = fx[1]
+    normalized = prices.copy()
+    for symbol, data in prices.items():
+        if data and data[0] == "TWD":
+            converted = {day: value / rates[day] for day, value in data[1].items() if day in rates}
+            if any(not isfinite(value) or value <= 0 for value in converted.values()):
+                return prices, {"狀態": "美元兌台幣匯率未通過核對", "原因": "匯率換算後價格超出有效範圍"}
+            normalized[symbol] = ("USD", converted)
+    return normalized, None
 
 
 def direct_exposures(symbols, individual, rows):

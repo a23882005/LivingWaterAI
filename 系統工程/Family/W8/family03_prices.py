@@ -45,7 +45,8 @@ def checked(currency, rows):
     previous=""
     for d,value in rows:
         date.fromisoformat(d)
-        if d<=previous or d>date.today().isoformat() or not math.isfinite(value) or value<=0:
+        if (d <= previous or d > date.today().isoformat() or not math.isfinite(value) or value <= 0
+                or (currency == "TWD_PER_USD" and isinstance(value, bool))):
             raise ValueError("異常行情日期或價格")
         vals[d]=float(value)
         previous=d
@@ -81,16 +82,28 @@ def reader(path):
                     return None
             return checked(listing[1],obj["rows"])
     def read(symbols, *, with_evidence=False):
-        if not path.is_file():return {}
-        mtime = path.stat().st_mtime_ns
+        try:
+            if not path.is_file():
+                return {}
+            mtime = path.stat().st_mtime_ns
+        except OSError:
+            if not with_evidence:
+                raise
+            return {symbol: {"source": path.name, "error": "行情檔無法讀取"} for symbol in symbols}
         if not with_evidence:
             return {s:v for s in symbols if (v:=load(s, mtime, False))}
         result = {}
         for symbol in symbols:
             try:
                 record = load(symbol, mtime, True)
-            except (BadZipFile, OSError, ValueError, KeyError, TypeError, AttributeError):
-                record = {"source": path.name, "error": "日期、行情或檔案格式未核對"}
+            except (BadZipFile, OSError, EOFError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+                reason = "日期、行情或檔案格式未核對"
+                if symbol == "USDTWD":
+                    if isinstance(exc, (BadZipFile, OSError, EOFError)):
+                        reason = "匯率行情檔無法讀取"
+                    elif str(exc) in {"異常行情日期或價格", "歷史樣本不足"}:
+                        reason = str(exc)
+                record = {"source": path.name, "error": reason}
             if record:
                 result[symbol] = record
         return result

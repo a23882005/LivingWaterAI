@@ -35,14 +35,26 @@ class OnDemandAnalysisProvider:
     """Prepare one deterministic run without making up missing market context."""
 
     def __init__(self, trusted_source_producer, *,
-                 repo_root=PROJECT_ROOT, runner_factory=None):
-        if not callable(trusted_source_producer):
+                 repo_root=PROJECT_ROOT, runner_factory=None,
+                 trusted_arthur_current_observations=None):
+        if trusted_arthur_current_observations is not None and not callable(
+                trusted_arthur_current_observations):
+            raise TypeError("ARTHUR_TRUSTED_CURRENT_OBSERVATIONS_REQUIRED")
+        if not callable(trusted_source_producer) and not (
+                trusted_source_producer is None
+                and trusted_arthur_current_observations is not None):
             raise ValueError("TRUSTED_W2_W3_PRODUCER_REQUIRED")
         self.producer = trusted_source_producer
+        self.arthur_observations = trusted_arthur_current_observations
         self.repo_root = Path(repo_root)
         self.runner_factory = runner_factory
 
     def __call__(self, snapshot, payload):
+        request, runner, _ = self._prepare(snapshot, payload)
+        return request, runner
+
+    @staticmethod
+    def _check_snapshot(snapshot):
         if (not isinstance(snapshot, dict)
                 or snapshot.get("schema_version") != "Family.W5.W1Snapshot.v1"
                 or not re.fullmatch(r"fam_[0-9a-f]{32}",
@@ -50,6 +62,11 @@ class OnDemandAnalysisProvider:
                 or not re.fullmatch(r"[0-9a-f]{64}",
                                     str(snapshot.get("source_sha256", "")))):
             raise ValueError("ON_DEMAND_VERIFIED_DB_SNAPSHOT_REQUIRED")
+
+    def _prepare(self, snapshot, payload, *, report_options=None):
+        self._check_snapshot(snapshot)
+        if self.producer is None:
+            raise ValueError("TRUSTED_W2_W3_PRODUCER_REQUIRED")
         if not isinstance(payload, dict) or set(payload) - {"question"}:
             raise ValueError("ON_DEMAND_QUESTION_REQUIRED")
         # Selecting the visible menu item "04" is itself a valid request.
@@ -64,7 +81,10 @@ class OnDemandAnalysisProvider:
             question = question.strip()
         # The ChatGPT/operator-bound provider gets the W5 source once for this
         # exact DB version. It cannot pick a different family or a different DB.
-        pack = self.producer(deepcopy(snapshot), {"question": question})
+        asked = {"question": question}
+        if report_options:
+            asked["report_options"] = deepcopy(report_options)
+        pack = self.producer(deepcopy(snapshot), asked)
         if not isinstance(pack, dict):
             raise ValueError("ON_DEMAND_SOURCE_PACK_REQUIRED")
         request = pack.get("request")
@@ -121,4 +141,59 @@ class OnDemandAnalysisProvider:
             spec.loader.exec_module(module)
             runner = module.FamilyRunner(self.repo_root,
                                          context_provider=lambda: deepcopy(context))
-        return deepcopy(request), runner
+        return deepcopy(request), runner, metadata
+
+    def report_inputs(self, snapshot, options=None, *, expected_client_id=None):
+        """Use the original W5 runner and the producer's same-run W6 evidence."""
+        if self.producer is None:
+            self._check_snapshot(snapshot)
+            if snapshot["client_id"] != expected_client_id:
+                raise PermissionError("ARTHUR_MENU14_CLIENT_BINDING_REQUIRED")
+            if options is not None and (
+                    not isinstance(options, dict) or set(options) - {"date", "language"}):
+                raise ValueError("INVALID_W6_REPORT_OPTIONS")
+            path = Path(__file__).with_name("menu14_current_analysis.py")
+            spec = importlib.util.spec_from_file_location("arthur_menu14_current_analysis", path)
+            if spec is None or spec.loader is None:
+                raise RuntimeError("ARTHUR_MENU14_ANALYSIS_MODULE_MISSING")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            observations = self.arthur_observations(deepcopy(snapshot), deepcopy(options or {}))
+            return module.build_arthur_current_report_inputs(
+                snapshot, observations, expected_client_id=expected_client_id)
+        request, runner, metadata = self._prepare(
+            snapshot, {"question": "產生最新配置報告"}, report_options=options)
+        market = metadata.get("report_market")
+        sections = metadata.get("report_sections")
+        if not isinstance(market, dict) or not isinstance(sections, dict):
+            raise ValueError("W6_CURRENT_INPUTS_MISSING: 同輪行情或各章正式來源")
+
+        binding = {"client_id": request["client_id"], "run_id": request["run_id"],
+                   "source_db_sha256": snapshot["source_sha256"]}
+        if any(evidence.get(key) != value for evidence in (market, sections)
+               for key, value in binding.items()):
+            raise PermissionError("W6_REPORT_EVIDENCE_SOURCE_MISMATCH")
+        if (_iso(market.get("market_as_of")) != _iso(metadata["market_as_of"])
+                or market.get("data_provenance") != "SOURCE_BACKED"
+                or market.get("verified") is not True
+                or sections.get("data_provenance") != "SOURCE_BACKED"
+                or not isinstance(sections.get("source_reference"), str)
+                or not sections["source_reference"].strip()):
+            raise ValueError("W6_REPORT_EVIDENCE_UNVERIFIED")
+
+        result = runner.analyze(request)
+        if not isinstance(result, dict) or result.get("status") != "OK":
+            issues = result.get("issue_codes", []) if isinstance(result, dict) else []
+            raise ValueError(f"W6_W5_ANALYSIS_INCOMPLETE: {', '.join(issues)}")
+        if (result.get("client_id") != binding["client_id"]
+                or result.get("run_id") != binding["run_id"]
+                or _iso(result.get("evaluation_at")) != _iso(request["evaluation_at"])
+                or result.get("data_provenance") != "SOURCE_BACKED"
+                or result.get("trade_action") != "NO_TRADE"):
+            raise PermissionError("W6_W5_RESULT_SOURCE_MISMATCH")
+        result = {**result, "source_db_sha256": binding["source_db_sha256"]}
+        for key in ("approved_w6_section_content", "approved_report_radar",
+                    "report_asset_classifications"):
+            if key in sections:
+                result[key] = sections[key]
+        return deepcopy({"market": market, "engine": result})

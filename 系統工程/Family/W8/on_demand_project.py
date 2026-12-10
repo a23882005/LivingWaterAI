@@ -103,6 +103,7 @@ def build_project_menu(*, family_login, project_name, login_account,
                        client_id, family_alias, downloaded_db_path,
                        official_drive_file_id, verified_drive_sha256,
                        trusted_analysis_source_producer=None,
+                       trusted_arthur_current_observations=None,
                        trusted_w6_current_input_producer=None,
                        approved_w6_archive=None, approved_w6_renderer=None,
                        report_store=None, other_handlers=None,
@@ -112,6 +113,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                        research_compare_holdings=False):
     """Return the existing W7 menu without using a permanent Python host."""
     auth=FamilyLoginAdapter(family_login,login_account,client_id)
+    if trusted_arthur_current_observations is not None and login_account!="AR":
+        raise PermissionError("ARTHUR_MENU14_PROVIDER_FORBIDDEN")
     coordinator=OnDemandReadCoordinator(
         auth,login_account=login_account,client_id=client_id,
         family_alias=family_alias,db_path=downloaded_db_path,
@@ -174,7 +177,9 @@ def build_project_menu(*, family_login, project_name, login_account,
                     "date":date,"trade_authorization":"NONE"}
         handlers["previous_report"]=previous_report_lookup
 
-        if (trusted_w6_current_input_producer is not None
+        if ((trusted_w6_current_input_producer is not None
+             or trusted_analysis_source_producer is not None
+             or trusted_arthur_current_observations is not None)
                 and (approved_w6_archive is not None
                      or approved_w6_renderer is not None)
                 and report_staging_dir is not None):
@@ -187,15 +192,34 @@ def build_project_menu(*, family_login, project_name, login_account,
                                 "family_w8_nohost_current_report")
             delivery_module=_load(ROOT/"on_demand_report_delivery.py",
                                   "family_w8_nohost_report_delivery")
-            renderer=report_module.OnDemandW6Renderer(
-                trusted_w6_current_input_producer, approved_w6_renderer,
-                approved_w6_archive=approved_w6_archive)
+            report_archive, report_render = approved_w6_archive, approved_w6_renderer
+
+            def report_renderer(producer):
+                return report_module.OnDemandW6Renderer(
+                    producer, report_render,
+                    approved_w6_archive=report_archive,
+                    workbook_required=True)
+
+            report_analysis = None
+            if trusted_w6_current_input_producer is None:
+                analysis_module = _load(ROOT/"on_demand_analysis.py", "family_w8_report_analysis")
+                report_analysis = analysis_module.OnDemandAnalysisProvider(
+                    trusted_analysis_source_producer,
+                    trusted_arthur_current_observations=trusted_arthur_current_observations)
+                renderer = None
+            else:
+                renderer = report_renderer(trusted_w6_current_input_producer)
 
             def stage_latest_report(payload):
                 snapshot=entry.current_snapshot()
                 source=source_module.build_report_source(
                     snapshot,account=login_account,expected_client_id=client_id)
-                rendered=renderer(source,payload)
+                active_renderer = renderer
+                if report_analysis is not None:
+                    def current_report_inputs(_, options):
+                        return report_analysis.report_inputs(snapshot, options, expected_client_id=client_id)
+                    active_renderer = report_renderer(current_report_inputs)
+                rendered=active_renderer(source,payload)
                 plan=delivery_module.prepare_report_delivery(
                     rendered,account=login_account,client_id=client_id,
                     folder_id=official_report_folder_id,

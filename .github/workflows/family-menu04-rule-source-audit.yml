@@ -100,8 +100,8 @@ jobs:
           assert funding["release"] == "Family.Menu06-11.CashSettlement." + cash["version"]
           assert funding["menus"] == [6, 11]
           assert funding["menu04_engine"] == index["release"]
-          assert cash["version"] == "v1.2.0"
-          assert cash["sha256"] == funding["pack"]["sha256"] == "6aa94b729f000ef6ee6353728f12037fd7f13307d207e92ac95635fa95bb8a2b"
+          assert cash["version"] == "v1.2.1"
+          assert cash["sha256"] == funding["pack"]["sha256"] == "48aad178b706b7fab83abb52a9e4ff568c98834ce8a158f0a8cfc59a8d569c1c"
           assert cash["url"] == funding["pack"]["url"]
           assert cash["entry"] == "apply_menu04_cash.py"
           root = Path("routing/系統工程/Family/W8/releases/menu06-11") / cash["version"]

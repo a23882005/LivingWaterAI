@@ -301,6 +301,7 @@ def build_project_menu(*, family_login, project_name, login_account,
         advisor = _load(ROOT/"family03_guide.py", "family03_guide")
         equity = _load(ROOT/"equity_sleeve.py", "family03_equity")
         planner = _load(ROOT/"family03_plans.py", "family03_plans")
+        target = _load(ROOT/"family03_target.py", "family03_document_target")
         target_keys = _load(ROOT/"holdings_review.py", "family03_target_keys").TARGET_KEYS
         prices = _load(ROOT/"family03_prices.py", "family03_prices")
         cached = prices.reader(Path(downloaded_db_path).resolve().parent/prices.ARCHIVE)
@@ -320,13 +321,12 @@ def build_project_menu(*, family_login, project_name, login_account,
 
         def approved_document():
             reader = _load(ROOT/"approved_target_input.py", "family03_approved_reader")
-            target = _load(ROOT/"family03_target.py", "family03_document_target")
             return target.approved_framework(family03_approved_target_source, client_id, reader.build_approved_target_view)
 
         guide_target = planner.menu_handler(public_entry, family_alias,
             Path(downloaded_db_path).resolve().parent, equity, advisor, round_holdings, market_reader=plan_prices,
             comparison_market_reader=lambda symbols: cached(symbols, with_evidence=True),
-            lookup_symbol=prices.lookup_symbol,
+            lookup_symbol=prices.lookup_symbol, market_key=target.market_key, benchmark_kind=target.benchmark_kind,
             document_source=approved_document if family03_approved_target_source is not None else None,
             progress_path=family03_progress_path, target_key=target_keys[login_account],
             holdings_evaluated_at=family03_evaluated_at, new_holdings_round=family03_new_holdings_round)

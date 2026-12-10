@@ -1,4 +1,5 @@
 """Member-created equity plans. The common catalogue and personal workbook live in Drive."""
+from collections import defaultdict
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -197,50 +198,124 @@ def _verified_holding_quantity(row):
     return Decimal(quantity)
 
 
-def holding_choices(projection, cutoff):
-    scoped, unscoped = {}, []
-    positive, zero, pending = set(), set(), set(projection["source_layer_conflicts"])
+def _holding_listing(row, instruments, metadata, lookup_symbol, market_key, benchmark_kind):
+    symbol = row["symbol"]
+    instrument_key = row.get("instrument_key")
+    instrument = instruments.get(instrument_key) or row.get("instrument") or {}
+    market = market_key(instrument.get("exchange_code"))
+    currency = (instrument.get("quote_currency") or row.get("currency") or "").strip().upper()
+    currency = currency if len(currency) == 3 and currency.isascii() and currency.isalpha() else ""
+    # A country or a multi-market label is not evidence of a particular venue.
+    venue = "" if market in ("tw", "us", "多市場") else market
+    verified = bool(venue and currency and instrument.get("identity_state") in (None, "KNOWN"))
+    candidate = lookup_symbol(symbol.strip().upper())
+    match = False
+    if candidate and (verified or candidate == symbol):
+        if candidate in metadata:
+            match = bool(benchmark_kind({
+                "ticker": candidate, "exchange_code": venue, "quote_currency": currency,
+                "instrument_type": "UNKNOWN",
+            }, metadata))
+        else:
+            match = candidate == symbol
+    # Older literal codes may still be recognized without combining positions
+    # across distinct instruments whose market or currency remains unknown.
+    return ((candidate if match else symbol, market, currency,
+             "" if verified else instrument_key or ""), candidate if match else None)
+
+
+def holding_choices(projection, cutoff, *, listing, accounts):
+    scoped, unscoped = defaultdict(list), defaultdict(list)
+    aliases, candidates = defaultdict(set), {}
     for row in (*projection["ledger_positions"], *projection["analysis_security_positions"]):
         symbol = row.get("symbol")
         if not symbol or symbol in ("USD_CASH", "CASH_USD", "TWD_CASH"):
             continue
-        key = row.get("account_key"), row.get("instrument_key")
-        if not all(key):
-            unscoped.append(row)
-            continue
-        scoped.setdefault(key, []).append(row)
+        key, candidate = listing(row)
+        aliases[symbol].add(key)
+        candidates[key] = candidate
+        account = row.get("account_key")
+        if account and row.get("instrument_key"):
+            scoped[account, key].append(row)
+        else:
+            unscoped[key].append(row)
 
-    scoped_symbols = set()
-    for rows in scoped.values():
-        symbol = rows[0]["symbol"]
-        scoped_symbols.add(symbol)
-        evidence = [(holdings_time(row["observed_at"]), quantity)
-                    for row in rows if (quantity := _verified_holding_quantity(row)) is not None]
+    verified_positions, zero, pending = defaultdict(list), set(), set()
+    scoped_listings = {key for _, key in scoped}
+    scoped_symbols = {row["symbol"] for rows in scoped.values() for row in rows}
+    for (account, key), rows in scoped.items():
+        evidence = [(holdings_time(row["observed_at"]), quantity, row) for row in rows
+                    if (quantity := _verified_holding_quantity(row)) is not None]
         if not evidence:
-            pending.add(symbol)
+            pending.add(key)
             continue
-        latest = max(observed for observed, _ in evidence)
-        quantities = {quantity for observed, quantity in evidence if observed == latest}
+        latest = max(observed for observed, _, _ in evidence)
+        current = [(quantity, row) for observed, quantity, row in evidence if observed == latest]
+        quantities = {quantity for quantity, _ in current}
         if len(quantities) > 1:
-            pending.add(symbol)
-        elif next(iter(quantities)) > 0:
-            positive.add(symbol)
+            pending.add(key)
+        elif current[0][0] > 0:
+            verified_positions[key].append(_holding_detail(current, accounts.get(account) or account))
         else:
-            zero.add(symbol)
+            zero.add(key)
 
-    for row in unscoped:
-        symbol = row["symbol"]
-        quantity = _verified_holding_quantity(row)
-        if symbol in scoped_symbols or quantity is None:
-            pending.add(symbol)
-        elif quantity > 0:
-            positive.add(symbol)
-        else:
-            zero.add(symbol)
-    owned = sorted(positive)
-    known_zero = sorted(zero - pending - positive)
-    status = "已核持倉" if owned else "已核實無正股數" if known_zero and not pending else "待核"
-    return dict(owned=owned, known_zero=known_zero, pending=sorted(pending), cutoff=cutoff, status=status)
+    for key, rows in unscoped.items():
+        for row in rows:
+            quantity = _verified_holding_quantity(row)
+            if key in scoped_listings or row["symbol"] in scoped_symbols or quantity is None:
+                pending.add(key)
+            elif quantity > 0:
+                verified_positions[key].append(_holding_detail([(quantity, row)], row.get("broker_label")))
+            else:
+                zero.add(key)
+
+    unknown = set(projection["source_layer_conflicts"])
+    for symbol in unknown.intersection(aliases):
+        pending.update(aliases[symbol])
+        unknown.remove(symbol)
+    pending_names = sorted(unknown | {key[0] for key in pending})
+    owned_candidates = {candidates[key] for key in verified_positions} - {None}
+    known_zero = ({candidates[key] for key in zero} - {candidates[key] for key in pending}
+                  - unknown - owned_candidates - {None})
+    status = ("已核持倉" if verified_positions else "已核實無正股數"
+              if zero and not pending_names else "待核")
+
+    by_symbol = defaultdict(list)
+    for key in sorted(verified_positions):
+        by_symbol[key[0]].append(key)
+    labels, details = {}, {}
+    for symbol, keys in by_symbol.items():
+        primary = [key for key in keys if candidates[key] == symbol]
+        for key in keys:
+            _, market, currency, instrument_key = key
+            label = symbol
+            if len(keys) > 1 and primary != [key]:
+                venue = "／".join(x for x in (market.upper(), currency, instrument_key) if x)
+                label = f"{symbol}（{venue or '掛牌待核'}）"
+            labels[key] = label
+            positions = verified_positions[key]
+            detail = {"掛牌": market.upper(), "交易幣別": currency, "券商明細": positions}
+            # Separate account-scoped quantities may be combined. A historical
+            # observation without an account must not be added to other records.
+            if len(positions) == 1 or key in scoped_listings:
+                detail["已核股數"] = format(sum(Decimal(p["股數"]) for p in positions), "f")
+            details[label] = detail
+    saved_labels = {symbol: labels[next(iter(keys))] for symbol, keys in aliases.items()
+                    if len(keys) == 1 and next(iter(keys)) in labels}
+    return dict(owned=sorted(details), candidate_owned=sorted(owned_candidates),
+                known_zero=sorted(known_zero), pending=pending_names, cutoff=cutoff,
+                status=status, details=details, saved_labels=saved_labels)
+
+
+def _holding_detail(evidence, label):
+    quantity, row = evidence[0]
+    sources = [item["source_row"] for _, item in evidence]
+    references = sorted({source.get("position_source_reference") or source["source_reference"]
+                         for source in sources})
+    return {"帳戶": row.get("account_key"), "券商／帳戶": label,
+            "股數": format(quantity, "f"), "帳本代碼": sorted({item["symbol"] for _, item in evidence}),
+            "商品鍵": sorted({item["instrument_key"] for _, item in evidence if item.get("instrument_key")}),
+            "來源": references}
 
 
 def holding_question_context(view):
@@ -454,7 +529,8 @@ def progress_receipt(path, member, payload, reader):
 
 
 def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
-                 target_key, lookup_symbol, market_reader=None, comparison_market_reader=None,
+                 target_key, lookup_symbol, market_key, benchmark_kind,
+                 market_reader=None, comparison_market_reader=None,
                  document_source=None, progress_path=None, holdings_evaluated_at=None,
                  new_holdings_round=False):
     folder=Path(folder)
@@ -468,8 +544,14 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         return holdings_round_time(state, history, holdings_evaluated_at, work_opened,
                                    new_holdings_round is True)
 
-    def holdings_at(snapshot, stamp):
-        return holding_choices(project_holdings(snapshot, evaluation_at=stamp), stamp)
+    def holdings_at(snapshot, stamp, metadata):
+        tables = snapshot["tables"]
+        instruments = {row["instrument_key"]: row for row in tables["portfolio_instrument"]}
+        accounts = {row["account_key"]: row.get("account_label") for row in tables["portfolio_account"]}
+        def listing(row):
+            return _holding_listing(row, instruments, metadata, lookup_symbol, market_key, benchmark_kind)
+        return holding_choices(project_holdings(snapshot, evaluation_at=stamp), stamp,
+                               listing=listing, accounts=accounts)
 
     legacy=guide.menu_handler(entry,member,folder,calc,market_reader=market_reader,
                               progress_path=progress, holdings_cutoff=cutoff,
@@ -555,7 +637,8 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             oldprefs=guide.QUESTIONS
             info={"方案":SLOTS[st["slot"]]}
             if key in ("replace", "symbol"):
-                holding_view = holdings_at(snapshot, round_cutoff)
+                meta, _ = calc.workbook(bench)
+                holding_view = holdings_at(snapshot, round_cutoff, meta)
                 owned = set(holding_view["owned"])
                 info.update(holding_question_context(holding_view))
                 # Unrelated edits to the live database don't change this
@@ -578,9 +661,11 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 if key=="replace":
                     picked=p["prefs"].get("replace",[])
                     if not isinstance(picked,list):picked=[picked]
-                    picked=[s for s in picked if s in owned]
+                    picked = [holding_view["saved_labels"].get(s, s) for s in picked]
+                    picked = list(dict.fromkeys(s for s in picked if s in owned))
                     options=["完成換出選擇" if picked else "保留全部"]+sorted(owned-set(picked))
                     info["已勾選"]=picked
+                    info["換出持倉"] = holding_view["details"]
                 lesson=key
             elif key=="band":
                 limit=100 if role=="主軸" else 100-p["targets"]["主軸"]
@@ -596,12 +681,12 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             elif key=="symbol":
                 allowed=THEMES.get(st.get("theme"),()) if role=="衛星" else ()
                 opts=[s for s in catalog[role] if s not in p["layers"][role] and (not allowed or s in allowed)]
-                options=sorted(opts,key=lambda s:s not in owned)
+                owned_candidates = set(holding_view["candidate_owned"])
+                options=sorted(opts,key=lambda s:s not in owned_candidates)
                 title=f"{role}還有 {p['targets'][role]-sum(p['layers'][role].values())}% 可分配，想選哪一檔？"
                 zeros = set(holding_view["known_zero"])
-                info["候選資料"]={s:{**catalog[role][s],"本人現有":True if s in owned else False if s in zeros else None}
+                info["候選資料"]={s:{**catalog[role][s],"本人現有":True if s in owned_candidates else False if s in zeros else None}
                                 for s in options}
-                meta,_=calc.workbook(bench)
                 prices, decisions = comparison_market_data(options, meta)
                 for s,card in info["候選資料"].items():
                     card["B 基準資料"]={k:(v.isoformat() if hasattr(v,"isoformat") else v) for k in guide.FIELDS if (v:=meta[s].get(k)) is not None} if s in meta else {}

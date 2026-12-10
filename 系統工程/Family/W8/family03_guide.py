@@ -59,8 +59,8 @@ def guide(snapshot, answers, bookpath, calc, extra_series=None, *, holdings=None
     if not bookpath.is_file():
         return {"status":"FAMILY03_SOURCE_REQUIRED","file_id":calc.BOOK_ID,"檔名":"標的績效基準資料.xlsx"}
     book, exposure = calc.workbook(bookpath)
-    holding_view, holding_metadata = holdings() if holdings is not None else (
-        {"owned": [], "known_zero": []}, {"持倉核對": "待核"})
+    holding_view, holding_metadata = holdings(book) if holdings is not None else (
+        {"owned": [], "candidate_owned": [], "known_zero": [], "details": {}}, {"持倉核對": "待核"})
     theme = answers["sector"]
     sector = list(dict.fromkeys(ROLES.get(theme,[])+["PPH","NATO","SOXX","SMH","XLP"]))
     weights = {}
@@ -75,7 +75,8 @@ def guide(snapshot, answers, bookpath, calc, extra_series=None, *, holdings=None
         cards = {s:{field:book[s][field] for field in FIELDS} if s in book else
                  {"來源":"B 表以外的比較候選，績效另用市場資料試算"} for s in pool}
         for s, card in cards.items():
-            card["本人現有"] = True if s in holding_view["owned"] else False if s in holding_view["known_zero"] else None
+            card["本人現有"] = (True if s in holding_view["candidate_owned"]
+                              else False if s in holding_view["known_zero"] else None)
         q = ask(k,pool, 股票桶占比=pct, 候選資料=cards, 建議先比較=pool[0],
                 **holding_metadata,
                 理由=("先用廣泛市場代表主軸。" if k=="core" else
@@ -89,7 +90,8 @@ def guide(snapshot, answers, bookpath, calc, extra_series=None, *, holdings=None
         q=ask("amount")
         if q: return q
     if fund in (2,3):
-        q=ask("replace", ["保留全部", *holding_view["owned"]], **holding_metadata)
+        q=ask("replace", ["保留全部", *holding_view["owned"]],
+              換出持倉=holding_view["details"], **holding_metadata)
         if q: return q
     market = {s:calc.series(s,book.get(s,{})) for s in weights}
     missing = [s for s in weights if market[s] is None]
@@ -149,10 +151,10 @@ def menu_handler(entry, member, folder, calc, *, market_reader=None, progress_pa
         answers.pop("holdings_cutoff_utc", None)
         view = None
 
-        def round_holdings():
+        def round_holdings(metadata):
             nonlocal view
             if view is None:
-                view = holdings_at(snapshot, round_cutoff)
+                view = holdings_at(snapshot, round_cutoff, metadata)
             return view, holdings_context(view)
         def before(k):
             return {key:value for key,value in answers.items()

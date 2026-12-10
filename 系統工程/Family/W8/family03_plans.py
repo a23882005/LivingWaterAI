@@ -519,9 +519,9 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                     c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.=-^" for c in symbol):
                 raise ValueError("請使用核實掛牌的商品代碼")
             meta,_=calc.workbook(bench)
-            prices=market_data([symbol],meta)
+            prices, decisions = comparison_market_data([symbol], meta)
             return {"status":"FAMILY03_RESEARCH","代碼":symbol,"唯讀":True,
-                    "單檔歷史":calc.simulate({symbol:100},prices),
+                    "單檔歷史":calc.simulate({symbol:100},prices), "行情採用":decisions[symbol],
                     "候選池":[r for r in ROLES if symbol in catalog[r]],
                     "補入方式":"想列入共用名單時，依核准分類更新 B 候選表，重新開啟 03 即會讀入。"}
         if action=="history":
@@ -595,10 +595,11 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 info["候選資料"]={s:{**catalog[role][s],"本人現有":True if s in owned else False if s in zeros else None}
                                 for s in options}
                 meta,_=calc.workbook(bench)
-                prices=market_data(options,meta)
+                prices, decisions = comparison_market_data(options, meta)
                 for s,card in info["候選資料"].items():
                     card["B 基準資料"]={k:(v.isoformat() if hasattr(v,"isoformat") else v) for k in guide.FIELDS if (v:=meta[s].get(k)) is not None} if s in meta else {}
                     card["單檔歷史"]=calc.simulate({s:100},{s:prices[s]})
+                    card["行情採用"] = decisions[s]
                 lesson={"主軸":"core","衛星":"sat","繁星":"star"}[role]
             elif key=="weight_band":
                 left=p["targets"][role]-sum(p["layers"][role].values())
@@ -764,9 +765,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         symbols=set().union(*(weights(p) for p in plans))
         if all_six:
             symbols.update(BENCH)
-            prices, price_decisions = comparison_market_data(symbols, meta)
-        else:
-            prices=market_data(symbols,meta)
+        prices, price_decisions = comparison_market_data(symbols, meta)
         prices=calc.common_currency(prices,market_reader)
         catalog=pool_rows(pool)
         stocks={s for s in catalog["繁星"] if "ETF" not in catalog["繁星"][s]["名稱"]} | {"ZTS"}
@@ -777,7 +776,8 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             return {"比較版號": COMPARISON_VERSION, "六組比較": rows, "六組行情採用": price_decisions,
                     "六組共同期間": {field: common[field] for field in ("起日", "迄日", "共同觀察筆數")}}
         w=weights(plans[0])
-        return {"歷史試算":calc.simulate(w,prices),"共同曝險":calc.exposure(w,exposures)}
+        return {"歷史試算":calc.simulate(w,prices), "共同曝險":calc.exposure(w,exposures),
+                "行情採用":price_decisions}
 
     def comparison_market_data(symbols, meta):
         names = tuple(sorted(symbols))
@@ -793,15 +793,6 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             selected[symbol], decisions[symbol] = comparison_prices(original, basis, update)
         return selected, decisions
 
-    def market_data(symbols,meta):
-        prices={s:calc.series(s,meta.get(s,{})) for s in sorted(symbols)}
-        if market_reader:
-            supplied=market_reader(tuple(sorted(symbols)))
-            for s in symbols:
-                newer=supplied.get(s)
-                if newer and newer[1] and (not prices[s] or max(newer[1])>max(prices[s][1])):
-                    prices[s]=newer
-        return prices
     return run
 
 

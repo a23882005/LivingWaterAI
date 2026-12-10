@@ -7,7 +7,7 @@
   "baseline_sha256": "f24b395b1022ade2562802abca1085c6b52e64bfc21498307b71c9205bd65184",
   "pack": {
     "url": "https://drive.google.com/file/d/1U0m59EMw71Ao8CwdcXA7kmQ65AZFjJnN/view?usp=drivesdk",
-    "sha256": "dcaf7a738a51c2475c518a4e9c7cc7c5ea206bbc25117851d356ad4b237e92c9",
+    "sha256": "6aa94b729f000ef6ee6353728f12037fd7f13307d207e92ac95635fa95bb8a2b",
     "entry": "apply_release.py",
     "manifest": "SHA256SUMS.txt"
   },

@@ -141,6 +141,10 @@ def check_member(folder, runtime, approval, account, alias):
         old = ledger.read_bytes()
         assert stage(legacy)[0]["status"] == "USE_CURRENT_MENU06"
         assert ledger.read_bytes() == old
+    with sqlite3.connect(ledger) as db:
+        writer = load(runtime, "official_mutations").make_writer("new_funding", client)
+        assert writer(db, {"client_id": client, "record": {"deposit_type": "PLANNED"}})["status"] == "USE_CURRENT_MENU06"
+        assert db.execute("SELECT COUNT(*) FROM funding_source").fetchone()[0] == 0
     assert stage({**total(100, "18", "wrong-currency"), "currency": "JPY"})[0]["status"] == "INVESTMENT_TOTAL_NEEDS_REVIEW"
     assert stage({**total(100, "18", "wrong-account"), "account_key": "UNKNOWN"})[0]["status"] == "INVESTMENT_TOTAL_NEEDS_REVIEW"
 

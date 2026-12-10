@@ -9,7 +9,7 @@
   "cash_overlay": {
     "version": "v1.2.0",
     "url": "https://drive.google.com/file/d/1U0m59EMw71Ao8CwdcXA7kmQ65AZFjJnN/view?usp=drivesdk",
-    "sha256": "dcaf7a738a51c2475c518a4e9c7cc7c5ea206bbc25117851d356ad4b237e92c9",
+    "sha256": "6aa94b729f000ef6ee6353728f12037fd7f13307d207e92ac95635fa95bb8a2b",
     "entry": "apply_menu04_cash.py"
   },
   "route": {

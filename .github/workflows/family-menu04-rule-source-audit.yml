@@ -101,7 +101,7 @@ jobs:
           assert funding["menus"] == [6, 11]
           assert funding["menu04_engine"] == index["release"]
           assert cash["version"] == "v1.2.0"
-          assert cash["sha256"] == funding["pack"]["sha256"] == "dcaf7a738a51c2475c518a4e9c7cc7c5ea206bbc25117851d356ad4b237e92c9"
+          assert cash["sha256"] == funding["pack"]["sha256"] == "6aa94b729f000ef6ee6353728f12037fd7f13307d207e92ac95635fa95bb8a2b"
           assert cash["url"] == funding["pack"]["url"]
           assert cash["entry"] == "apply_menu04_cash.py"
           root = Path("routing/系統工程/Family/W8/releases/menu06-11") / cash["version"]
@@ -111,7 +111,7 @@ jobs:
               assert name not in checks
               assert digest(root / name) == expected, f"Cash release file differs: {name}"
               checks[name] = expected
-          assert len(checks) == 28
+          assert len(checks) == 29
           release = json.loads((root / "RELEASE.json").read_text(encoding="utf-8"))
           assert release["release"] == funding["release"]
           assert release["baseline_sha256"] == funding["baseline_sha256"]

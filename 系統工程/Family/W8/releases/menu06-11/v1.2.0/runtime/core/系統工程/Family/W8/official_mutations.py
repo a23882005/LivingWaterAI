@@ -140,7 +140,10 @@ def funding_record(data):
 
 
 def funding(db, client, data):
-    return store_funding(db, client, funding_record(data))
+    identity(db, client)
+    return {"status": "USE_CURRENT_MENU06",
+            "text": "請在原對話使用「06｜投資資金進出」。",
+            "trade_authorization": "NONE"}
 
 
 def store_funding(db, client, record, *, require_existing=False):
@@ -188,12 +191,7 @@ def store_funding(db, client, record, *, require_existing=False):
 
     if require_existing:
         raise RuntimeError("FUNDING_RECEIPT_SOURCE_CHANGED")
-    db.execute("""INSERT INTO funding_source
-      (client_id,source_id,source_kind,source_state,account_key,currency_code,amount_minor,
-       source_reference,as_of_utc,evidence_state,created_at_utc)
-      VALUES(?,?,'PLANNED_CONTRIBUTION','PLANNED',?,?,?,?,?,'VERIFIED',?)""",
-      (client, source_id, account, currency, amount, ref, record["as_of_utc"], now()))
-    return {**result, "status": "STORED", "source_id": source_id}
+    return funding(db, client, record)
 
 
 def profile(db,client,data):

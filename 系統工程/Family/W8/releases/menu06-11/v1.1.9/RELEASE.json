@@ -1,0 +1,31 @@
+{
+  "release": "Family.Menu06-11.CashSettlement.v1.1.9",
+  "menus": [
+    6,
+    11
+  ],
+  "baseline_sha256": "f24b395b1022ade2562802abca1085c6b52e64bfc21498307b71c9205bd65184",
+  "overlay": {
+    "buy_cash": "ccbad63b214af2d2323d6eb4ba53f6029b4d54274975d19018fbda0e71b7ee7f",
+    "cash_movements": "6f6b3741f4578572ec840ad822ec0301661a540853cb21296aab0a795e339246",
+    "cash_observation": "7bac86e362ab7127a535388c5d0c44450f177b3b9840ebd6126bc27a548ba2f6",
+    "funding_handoff": "e206c8830f6a695993349ec9065e11fe93902388a55acf5c8f0c205074de5462",
+    "menu06_11_entry": "5cdf05006113e83dae62448a2acfff3f35e02358ac913cb691fa95dbfc10526c",
+    "menu06_11_flow": "7ec79bcea69af31e76b6fbaefb4abcf7efcf3b340743ebe92c4bcd010274d93c",
+    "official_mutations": "6ce2962cad6a010bdb0bf97fb523a2aa27717ea8bdf693cc038518fdb51503d5",
+    "on_demand_drive_io": "106218cd6b8ecdd870b642ffca2eee1b968321410d0b4ee9a258720a325ef3d3",
+    "on_demand_mutations": "15a65ccefc50243270409c322f015a687ab6e6bece1b42403caed493d333c095",
+    "trade_flow": "ccb7ec37ba34799874037577b26b249f832052276f138862d87f3019ac08d21b"
+  },
+  "menu04_cash_reader": {
+    "baseline_sha256": "98faa5e92aa001b1f0a57bfeb4aa149dcd1b3fdf5e0733941034aec76426d018",
+    "files": {
+      "\u7cfb\u7d71\u5de5\u7a0b/C-\u914d\u7f6e\u6c7a\u7b56\u5f15\u64ce\uff0bMentor\u6574\u5408/\u6b63\u5f0fRuntime/contracts_c7/Family_LongTerm_V70Ceiling_v1.manifest.json": "63146f9a5c73e66fa11d978292ad43d2d7554ed0ae5e02f0f210c4221806064e",
+      "\u7cfb\u7d71\u5de5\u7a0b/Family/W5/dependency_lock.json": "21059f12f9eab5945f3f60c50311945662404c6def728c96b637b1b55cdca202",
+      "\u7cfb\u7d71\u5de5\u7a0b/Family/W8/menu04_account_approval.py": "dddb2e77f45b2e909d3e4b61044618342a914549b8c1a102bbc22eabe14cfa1c",
+      "\u7cfb\u7d71\u5de5\u7a0b/Family/W8/on_demand_current_sources.py": "2391b4d571f4e0115782e7e24d0069e6c6f8ad8173c383870bf2bf11378fb05f",
+      "\u7cfb\u7d71\u5de5\u7a0b/Family/W8/w1_portfolio_observations.py": "8a9a1fa9147ed23c8925b10abdb82cc5a229c7960806e195ac006f897e757f63",
+      "\u7cfb\u7d71\u5de5\u7a0b/Family/W5/family_input.py": "7742167431dd3f424fde69f1b1cc3b33203727abf820278f0aa8dc2425706793"
+    }
+  }
+}

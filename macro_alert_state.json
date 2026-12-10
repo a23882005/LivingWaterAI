@@ -1,6 +1,6 @@
 {
   "schema": "D009-alert-state-v1",
-  "updated_at": "2026-12-09",
+  "updated_at": "2026-12-10",
   "indicators": {
     "m07": {
       "consecutive_failures": 0,
@@ -30,8 +30,7 @@
     "m05": {
       "consecutive_failures": 0,
       "last_alert_date": null,
-      "status": "STALE",
-      "alert_disposition": "OFFICIAL_CPI_BASE_PERIOD_UNAVAILABLE"
+      "status": "OK"
     },
     "m09": {
       "consecutive_failures": 0,

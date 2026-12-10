@@ -1,0 +1,25 @@
+name: Completed daily market history regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/ib_market_history_update.py'
+      - 'scripts/send_action_gmail_report.py'
+      - '.github/workflows/ib-*-history-*.yml'
+      - '.github/workflows/ib-market-history-regression.yml'
+      - 'tests/test_ib_history_sessions.py'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pandas>=2.1,<3' 'exchange-calendars==4.13.1'
+      - run: python -m unittest discover -s tests -p 'test_ib_history_sessions.py' -v
+      - run: python -m unittest discover -s tests -p 'test_action_gmail_*.py' -v

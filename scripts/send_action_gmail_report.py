@@ -6,7 +6,8 @@ import json
 import os
 import smtplib
 import zipfile
-from datetime import datetime
+from datetime import datetime, timezone
+from hashlib import sha256
 from email.message import EmailMessage
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -70,11 +71,15 @@ def read_latest_close(root, symbol, item=None):
     csv_path = next(iter(root.rglob(symbol.replace("/", "_") + ".csv")), None)
     if not csv_path:
         return None, None, None
+    if not item or not item.get("expected_session") or not item.get("csv_sha256"):
+        return None, None, None
     if symbol == VALU_SYMBOL and (
-        not item or item.get("status") != "OK" or not verified_valu_csv(csv_path, item)
+        not verified_valu_csv(csv_path, item)
     ):
         return None, None, None
     try:
+        if sha256(csv_path.read_bytes()).hexdigest() != item["csv_sha256"]:
+            return None, None, None
         with csv_path.open(newline="", encoding="utf-8-sig") as f:
             records = list(csv.DictReader(f))
         if not records:
@@ -82,8 +87,10 @@ def read_latest_close(root, symbol, item=None):
         last = records[-1]
         prior = records[-2] if len(records) >= 2 else None
         date = last.get("Date") or last.get("date") or "日期未標示"
+        if date != item.get("latest_observation") or date > item["expected_session"]:
+            return None, None, None
         close = float(last.get("Close", ""))
-        previous_close = float(prior.get("Close", "")) if prior and prior.get("Close") else None
+        previous_close = float(prior.get("Close", "")) if prior and prior.get("Close") and (prior.get("Date") or prior.get("date")) == item.get("previous_session") else None
         pct = ((close / previous_close) - 1) * 100 if previous_close else None
         return date, close, pct
     except (OSError, csv.Error, ValueError, TypeError):
@@ -95,6 +102,20 @@ def fmt_close(value):
 def fmt_pct(value):
     return "NA" if value is None else f"{value:+.2f}%"
 
+def close_status(row, close, as_of):
+    if close is None:
+        return "待查（無已核實收盤資料）"
+    expected = row["expected_session"]
+    if row.get("status") != "OK" or row.get("latest_observation") != expected:
+        return f"待更新（應有交易日 {expected}）"
+    try:
+        if as_of < datetime.fromisoformat(row["next_close_utc"]):
+            return f"OK（已完成交易日 {expected}）"
+    except (KeyError, TypeError, ValueError):
+        pass
+    return "待更新（請核對下一個已完成交易日）"
+
+
 def history_lines(root, region):
     manifests = list(root.rglob("manifest.json"))
     report = next((load_json(p) for p in manifests if load_json(p)), None)
@@ -105,12 +126,11 @@ def history_lines(root, region):
     counts = {}
     lines = [f"{region}歷史資料：{len(items)} 個標的；來源 {report.get('data_source','未標示')}；更新時間 UTC {report.get('generated_utc','未標示')}"]
     for symbol, row in items.items():
-        status = row.get("status", "未標示")
         date, close, pct = read_latest_close(root, symbol, row)
-        if symbol == VALU_SYMBOL and close is None:
-            status = "倫敦美元行情待核"
+        as_of = datetime.fromisoformat(report["generated_utc"]) if report.get("generated_utc") else None
+        status = close_status(row, close, as_of)
         counts[status] = counts.get(status, 0) + 1
-        date = date or (row.get("latest_observation") if symbol != VALU_SYMBOL else None) or "日期未標示"
+        date = date or "待查"
         lines.append(f"- {symbol}: {status} | 收盤日期 {date} | 收盤 {fmt_close(close)} | 日漲跌幅 {fmt_pct(pct)} | 歷史筆數 {row.get('rows','NA')}")
     lines.insert(1, "狀態統計：" + (", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "無"))
     return lines
@@ -120,19 +140,15 @@ def family_market_lines(cache_root=Path("data/market_history")):
     for client, symbols in FAMILY_WATCHLIST.items():
         for symbol in symbols:
             owners.setdefault(symbol, []).append(client)
-    lines = ["Joseph／MOU 關注清單：最新有效收盤價與相對前一交易日漲跌幅"]
+    lines = ["Joseph／MOU 關注清單：已核實收盤價與相對前一交易日漲跌幅"]
     for symbol, clients in owners.items():
         region = "taiwan" if symbol.endswith((".TW", ".TWO")) else "global"
         root = cache_root / region
         report = load_json(root / "manifest.json") or {}
         row = (report.get("items") or {}).get(symbol, {})
-        status = row.get("status", "NO_DATA")
         date, close, pct = read_latest_close(root, symbol, row)
-        date = date or (row.get("latest_observation") if symbol != VALU_SYMBOL else None) or "無資料"
-        if symbol == VALU_SYMBOL and close is None:
-            status = "倫敦美元行情待核"
-        elif close is None and status == "OK":
-            status = "CSV缺少有效收盤資料"
+        status = close_status(row, close, datetime.now(timezone.utc))
+        date = date or "待查"
         lines.append(f"- {symbol}｜{'、'.join(clients)}｜資料日期 {date}｜收盤 {fmt_close(close)}｜日漲跌幅 {fmt_pct(pct)}｜狀態 {status}")
     return lines
 

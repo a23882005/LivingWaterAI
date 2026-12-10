@@ -154,16 +154,12 @@ def effective_positions(tables, *, include_zero=False):
         prev=current.get(key)
         if prev is None or row["as_of_utc"]>prev[0]:
             current[key]=(row["as_of_utc"],0,row["quantity_decimal"],dict(row))
-    sealed={x["run_id"] for x in tables.get("portfolio_snapshot_run",[]) if x.get("run_state")=="SEALED"}
-    for x in tables.get("portfolio_snapshot_item",[]):
-        if x.get("domain_code")!=DOMAIN or x.get("field_key")!="quantity_decimal" or x.get("value_state")!="KNOWN" or x.get("run_id") not in sealed:
-            continue
-        key=x["entity_key"].split("|",1)
-        if len(key)!=2:raise ValueError("POST_TRADE_POSITION_KEY_INVALID")
-        key=tuple(key)
-        when=x["source_observed_at_utc"];prior=current.get(key)
-        if prior is None or (when,1)>=(prior[0],prior[1]):
-            current[key]=(when,1,x["value_text"],dict(x))
+    for row in sealed_position_observations(tables, include_zero=True):
+        key = row["account_key"], row["instrument_key"]
+        when = row["as_of_utc"]
+        prior = current.get(key)
+        if prior is None or (when, 1) >= (prior[0], prior[1]):
+            current[key] = (when, 1, row["quantity_decimal"], row)
     result=[]
     for (acct,inst),(when,priority,qty,row) in sorted(current.items()):
         if not include_zero and Decimal(qty)==0:continue
@@ -175,3 +171,30 @@ def effective_positions(tables, *, include_zero=False):
         data.setdefault("position_source_reference",row.get("source_reference"))
         result.append(data)
     return result
+
+
+def sealed_position_observations(tables, *, include_zero=False):
+    """Read sealed post-trade observations without resolving their precedence."""
+    sealed = {row["run_id"] for row in tables.get("portfolio_snapshot_run", [])
+              if row.get("run_state") == "SEALED"}
+    observations = []
+    for row in tables.get("portfolio_snapshot_item", []):
+        if (row.get("domain_code") != DOMAIN or row.get("field_key") != "quantity_decimal"
+                or row.get("value_state") != "KNOWN" or row.get("run_id") not in sealed):
+            continue
+        identity = row["entity_key"].split("|", 1)
+        if len(identity) != 2:
+            raise ValueError("POST_TRADE_POSITION_KEY_INVALID")
+        account, instrument = identity
+        quantity = row["value_text"]
+        if not include_zero and Decimal(quantity) == 0:
+            continue
+        data = dict(row)
+        data.update(account_key=account, instrument_key=instrument,
+                    as_of_utc=row["source_observed_at_utc"], quantity_decimal=quantity)
+        data.setdefault("cost_state", "UNKNOWN")
+        data.setdefault("cost_source_kind", "NOT_PROVIDED")
+        data.setdefault("position_source_kind", "OWNER_VERIFIED")
+        data.setdefault("position_source_reference", row.get("source_reference"))
+        observations.append(data)
+    return observations

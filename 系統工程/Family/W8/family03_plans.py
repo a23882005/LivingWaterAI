@@ -187,31 +187,53 @@ def holdings_round_time(state, history, trusted, work_opened, new_round):
     return holdings_time(trusted if trusted is not None else work_opened).isoformat()
 
 
+def _verified_holding_quantity(row):
+    source = row["source_row"]
+    reference = source.get("position_source_reference") or source.get("source_reference")
+    quantity = row.get("quantity")
+    if quantity is None or not reference or source.get("position_source_kind") in (
+            "UNKNOWN", "NOT_PROVIDED", "USER_ESTIMATE"):
+        return None
+    return Decimal(quantity)
+
+
 def holding_choices(projection, cutoff):
-    latest={}
-    for row in projection["ledger_only_positions"]:
-        key = row["account_key"], row["instrument_key"]
-        source = row["source_row"]
-        observed = holdings_time(row["observed_at"])
-        received = max((holdings_time(source[k]) for k in
-                        ("recorded_at_utc", "created_at_utc", "received_at_utc") if source.get(k)),
-                       default=observed)
-        rank = (observed, received)
-        if key not in latest or rank >= latest[key][0]:
-            latest[key] = (rank, row)
-    rows = [*(entry[1] for entry in latest.values()), *projection["analysis_security_positions"]]
+    scoped, unscoped = {}, []
     positive, zero, pending = set(), set(), set(projection["source_layer_conflicts"])
-    for row in rows:
+    for row in (*projection["ledger_positions"], *projection["analysis_security_positions"]):
         symbol = row.get("symbol")
         if not symbol or symbol in ("USD_CASH", "CASH_USD", "TWD_CASH"):
             continue
-        quantity = row.get("quantity")
-        source = row["source_row"]
-        reference = source.get("position_source_reference") or source.get("source_reference")
-        if quantity is None or not reference or source.get("position_source_kind") in (
-                "UNKNOWN", "NOT_PROVIDED", "USER_ESTIMATE"):
+        key = row.get("account_key"), row.get("instrument_key")
+        if not all(key):
+            unscoped.append(row)
+            continue
+        scoped.setdefault(key, []).append(row)
+
+    scoped_symbols = set()
+    for rows in scoped.values():
+        symbol = rows[0]["symbol"]
+        scoped_symbols.add(symbol)
+        evidence = [(holdings_time(row["observed_at"]), quantity)
+                    for row in rows if (quantity := _verified_holding_quantity(row)) is not None]
+        if not evidence:
             pending.add(symbol)
-        elif Decimal(quantity) > 0:
+            continue
+        latest = max(observed for observed, _ in evidence)
+        quantities = {quantity for observed, quantity in evidence if observed == latest}
+        if len(quantities) > 1:
+            pending.add(symbol)
+        elif next(iter(quantities)) > 0:
+            positive.add(symbol)
+        else:
+            zero.add(symbol)
+
+    for row in unscoped:
+        symbol = row["symbol"]
+        quantity = _verified_holding_quantity(row)
+        if symbol in scoped_symbols or quantity is None:
+            pending.add(symbol)
+        elif quantity > 0:
             positive.add(symbol)
         else:
             zero.add(symbol)

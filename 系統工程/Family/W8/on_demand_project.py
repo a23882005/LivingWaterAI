@@ -316,7 +316,7 @@ def build_project_menu(*, family_login, project_name, login_account,
 
         def round_holdings(snapshot, *, evaluation_at):
             return positions.project_official_holdings(snapshot, evaluation_at=evaluation_at,
-                                                       project_post_trade=post_trade.effective_positions)
+                                                       project_post_trade=post_trade.sealed_position_observations)
 
         def approved_document():
             reader = _load(ROOT/"approved_target_input.py", "family03_approved_reader")

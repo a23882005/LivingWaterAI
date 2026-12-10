@@ -1,14 +1,14 @@
-"""Family v1.14 menu, conversation-local login resume and result presentation.
+"""Family v1.15 menu, conversation-local login resume and result presentation.
 
 Business handlers are explicitly supplied by the trusted entry. Selecting an
 unbound operation preserves it for the same conversation. No investment rules.
 """
-VERSION = '1.14'
+VERSION = '1.15'
 LOGIN_PROMPT = '請輸入您的密碼，登入您個人的活水 AI 系統。'
 MACRO_URL = 'https://happihelp.com/'
 RECORD_EVENT_PROMPT = '若您已變更持倉，請提供最新持倉內容，或給我已成交的交易明細，證券持倉截圖或打成文字給我都行呦！❤️'
 ITEMS = (
-    ('🌱', '已有持倉登記', 'first_allocation', '01_第一次建倉.md', True),
+    ('🌱', '第一次建倉', 'first_allocation', '01_第一次建倉.md', True),
     ('📋', '查看我的資料與持倉', 'read_portfolio', None, True),
     ('🧭', '檢視與調整目標配置', 'adjust_target', '03_目標配置調整.md', True),
     ('⚖️', '評估現在各標的物投入速度', 'deployment_pace', '04_買賣與持倉調整.md', True),
@@ -18,17 +18,18 @@ ITEMS = (
     ('📰', '查看今日重大財經新聞', 'market_news', None, False),
     ('🔎', '查看我的投資標的相關新聞', 'holding_news', None, True),
     ('🌿', '更新生活狀況與投資需求', 'update_profile', None, True),
-    ('📝', '倉位變更或記錄交易', 'record_event', None, True),
+    ('📝', '記錄交易與資金變動', 'record_event', None, True),
+    ('🍎', '🍎 持倉健檢', 'holdings_review', '12_持倉健檢.md', True),
     ('📑', '查看上次我的配置報告', 'previous_report', '12_查看配置報告.md', True),
     ('📑', '產生我的最新配置報告', 'generate_report', '11_產生配置報告.md', True),
-    ('🔐', '帳號：登出／修改密碼', 'account', '14_帳號管理.md', True),
+    ('🔐', '登出', 'account', '14_帳號管理.md', True),
 )
 
 
 def render_menu(project_name):
-    lines = [f'🌿 {project_name} 的活水 AI', '您的家人版專屬投資AI', '']
-    lines += [f'{icon} {i:02}｜{label}' for i, (icon, label, *_) in enumerate(ITEMS, 1)]
-    lines += ['', '💬 輸入編號，或直接說需求，若選03/05 可直接提供目前配置截圖，更為方便']
+    lines = ['Menu', '【十五項選單】', '🌿  活水 AI']
+    lines += [f'{i:02}｜{label}' for i, (_, label, *_) in enumerate(ITEMS, 1)]
+    lines.append('輸入編號或直接說明需求；以上可盡量提供持倉截圖或交易截圖。')
     return '\n'.join(lines)
 
 
@@ -41,15 +42,15 @@ def route(number):
     if isinstance(number, bool) or not isinstance(number, (str, int)):
         raise ValueError('INVALID_MENU_SELECTION')
     text = str(number)
-    if text not in {str(i) for i in range(1, 15)} | {f'{i:02}' for i in range(1, 15)}:
+    if text not in {str(i) for i in range(1, len(ITEMS) + 1)} | {f'{i:02}' for i in range(1, len(ITEMS) + 1)}:
         raise ValueError('INVALID_MENU_SELECTION')
     index = int(text)
     _, label, operation, rule, private = ITEMS[index - 1]
     return dict(number=index, label=label, operation=operation, rule=rule, private=private)
 
 
-def report_handlers(auth, store, renderer=None):
-    """Bind menu 12/13 to W6 archive; renderer is the approved W6/QA entry."""
+def report_handlers(auth, store, renderer=None, holdings_review_reader=None):
+    """Bind menu 13/14 to W6 archive; renderer is the approved W6/QA entry."""
     import importlib.util
     from pathlib import Path
     path = Path(__file__).resolve().parents[1] / 'W6' / 'runtime' / 'report_archive.py'
@@ -58,7 +59,11 @@ def report_handlers(auth, store, renderer=None):
     spec.loader.exec_module(archive)
 
     def previous(payload):
-        return archive.previous_report(store, auth, date=payload.get('date'))
+        report = archive.previous_report(store, auth, date=payload.get('date'))
+        review = holdings_review_reader() if holdings_review_reader else None
+        if review is None:
+            return report
+        return {'archived_report': report, 'latest_holdings_review': review}
 
     handlers = {'previous_report': previous}
     if renderer is not None:
@@ -127,7 +132,7 @@ class FamilyMenu:
                 self.pending = (choice['number'], dict(payload))
                 return {'status': 'LOGIN_REQUIRED', 'text': LOGIN_PROMPT,
                         'pending_operation': choice['operation']}
-        if choice['operation'] == 'account' and payload.get('action') == 'logout':
+        if choice['operation'] == 'account' and payload.get('action', 'logout') == 'logout':
             self.pending = None
             return complete_work(self.auth.logout(), self.project_name)
         if choice['operation'] == 'record_event' and not payload:
@@ -175,7 +180,7 @@ class FamilyMenu:
         # is not the authoritative Google Drive database. Never call it saved
         # until the original remote file was updated and read back.
         if (choice['operation'] in ('first_allocation','adjust_target',
-                                    'new_funding','update_profile','record_event')
+                                    'new_funding','update_profile','record_event','holdings_review')
             and isinstance(result, dict)
             and result.get('status') in ('STAGED_NOT_PERSISTED',
                                           'READY_NOT_PERSISTED',
@@ -205,6 +210,10 @@ class FamilyMenu:
             return {'status':status,'result':result,
                     'pending_operation':choice['operation'],
                     'menu':render_menu(self.project_name)}
+        if (choice['operation'] == 'holdings_review' and isinstance(result, dict)
+            and result.get('status') in ('REVIEW_ANALYSIS_REQUIRED', 'REVIEW_WRITEBACK_UNAVAILABLE')):
+            return {'status': result['status'], 'result': result,
+                    'pending_operation': 'holdings_review'}
         if choice['operation'] == 'first_allocation':
             verifier = self.completion_checks.get('first_allocation')
             # The trusted verifier checks an actual first-allocation save/readback.

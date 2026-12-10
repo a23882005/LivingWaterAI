@@ -155,10 +155,10 @@ class PublicHandlersTests(unittest.TestCase):
         self.assertNotIn("new",str(result))
         menu=MENU.FamilyMenu(self.auth,project_name="Joseph",login_account="JO",
                              handlers=self.handlers)
-        self.assertEqual(menu.select(14,payload={"action":"change_password",
+        self.assertEqual(menu.select(15,payload={"action":"change_password",
                         "current_password":"old","new_password":"new"})["status"],
                          "ACCOUNT_CHANGE_WRITEBACK_REQUIRED")
-        self.assertEqual(menu.select(14,payload={"action":"logout"})["status"],
+        self.assertEqual(menu.select(15,payload={"action":"logout"})["status"],
                          "COMPLETED")
 
     def test_w7_menu_does_not_mark_missing_public_data_done(self):

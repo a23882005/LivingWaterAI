@@ -8,6 +8,8 @@ from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 
 
 def _digest(value):
@@ -235,5 +237,10 @@ def build_report_source(snapshot, *, account, expected_client_id):
                 "deployable_cash_certified":False,
                 "w6_v16_renderer_data_complete":False},
             "trade_authorization":"NONE"}
+    if tables.get("holdings_review"):
+        spec = spec_from_file_location("family_holdings_review", Path(__file__).with_name("holdings_review.py"))
+        review = module_from_spec(spec)
+        spec.loader.exec_module(review)
+        source["latest_holdings_review"] = review.latest_review(snapshot)
     source["digest"]=_digest(source)
     return source

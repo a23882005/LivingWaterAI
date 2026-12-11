@@ -51,13 +51,24 @@ class HlwCarryTests(unittest.TestCase):
         bad["carryForward"]["nextReleaseAtUtc"] = "2027-01-01T00:00:00Z"
         self.assertFalse(hlw.valid_hlw_carry(bad, NOW))
 
+    def test_stale_official_workbook_at_release_time_stops_refresh(self):
+        cutoff = dt.datetime.fromisoformat(hlw.NEXT_RELEASE)
+        old = dict(observation_date=hlw.OBSERVATION, value=hlw.VALUE)
+        with patch("scripts.update_hlw_rstar.download_official", return_value=b"x"), \
+             patch("scripts.update_hlw_rstar.get_real_time_us_rstar", return_value=old):
+            predeploy.refresh_hlw_for_publication(self.data, cutoff - dt.timedelta(seconds=1))
+            with self.assertRaisesRegex(ValueError, "V703_HLW_RELEASE_PENDING"):
+                predeploy.refresh_hlw_for_publication(self.data, cutoff)
+        self.assertEqual(self.row["observation_date"], hlw.OBSERVATION)
+        self.assertEqual(self.row["value"], hlw.VALUE)
+
     def test_new_official_quarter_replaces_carried_value(self):
         self.data["items"]["m06_rstar"] = hlw.mark_hlw_carry(self.row, NOW)
         new = dict(observation_date="2026-09-30", value=0.95, url=hlw.SOURCE,
                    sheet="2026Q3", cell="K269", sha256="a"*64)
         with patch("scripts.update_hlw_rstar.download_official", return_value=b"x"), \
              patch("scripts.update_hlw_rstar.get_real_time_us_rstar", return_value=new):
-            predeploy.refresh_hlw_for_publication(self.data, NOW)
+            predeploy.refresh_hlw_for_publication(self.data, dt.datetime.fromisoformat(hlw.NEXT_RELEASE))
         updated = self.data["items"]["m06_rstar"]
         self.assertEqual((updated["observation_date"], updated["value"], updated["status"]),
                          ("2026-09-30", 0.95, "OK"))

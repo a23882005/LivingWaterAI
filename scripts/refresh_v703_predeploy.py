@@ -694,6 +694,7 @@ def refresh_hlw_for_publication(supplement, now):
     observed = dt.date.fromisoformat(row["observation_date"])
     if (now.astimezone(TPE).date() - observed).days <= 150:
         return
+    verified = None
     try:
         verified = get_real_time_us_rstar(download_official())
     except OSError as exc:
@@ -706,8 +707,13 @@ def refresh_hlw_for_publication(supplement, now):
         if verified["observation_date"] == row["observation_date"] and verified["value"] != row["value"]:
             raise ValueError("HLW official observation was revised; require a newly verified record")
     carried = mark_hlw_carry(row, now)
-    if carried.get("carryForward"):
+    if carried is not row:
         print("HLW_PREVIOUS_VERIFIED_OBSERVATION", observed, carried["carryForward"]["nextReleaseAtUtc"], flush=True)
+        return
+    if verified and verified["observation_date"] == row["observation_date"]:
+        # The release time is approximate. A successful HTTP response can
+        # still contain yesterday's workbook after the approved carry expires.
+        raise ValueError(f"V703_HLW_RELEASE_PENDING: NY Fed workbook still ends at {observed}")
 
 
 def main(calendar_only=False):

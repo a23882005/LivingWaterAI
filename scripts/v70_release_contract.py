@@ -239,6 +239,10 @@ TRANSIENT = re.compile(
     r"HTTP(?: status)?\s*(?:429|502|503|504)|(?:429|502|503|504) (?:Client|Server) Error)\b|"
     r"^\s*m(?:18|19|20):[^\r\n]*(?:總經觀測日已過期|monthly observation expired)"
 )
+HLW_RELEASE_PENDING = re.compile(
+    r"(?m)^ValueError: (?:V703_HLW_RELEASE_PENDING:|"
+    r"V703_REFRESH_QA_BLOCKED: m06_rstar: quarterly data over 150 days)"
+)
 
 
 def refresh(run=subprocess.run, wait=time.sleep):
@@ -248,10 +252,12 @@ def refresh(run=subprocess.run, wait=time.sleep):
         print(result.stdout, end="", flush=True)
         if result.returncode == 0:
             return
-        if attempt == 3 or not TRANSIENT.search(result.stdout):
+        hlw_pending = HLW_RELEASE_PENDING.search(result.stdout)
+        if attempt == 3 or not (hlw_pending or TRANSIENT.search(result.stdout)):
             raise SystemExit("V703_PREDEPLOY_SOURCE_REFRESH: no validated new batch; do not publish")
-        delay = attempt * 20
-        print(f"Transient source refresh failure; retry {attempt + 1}/3 in {delay}s", flush=True)
+        delay = attempt * (120 if hlw_pending else 20)
+        reason = "Waiting for a verified NY Fed HLW workbook" if hlw_pending else "Transient source refresh failure"
+        print(f"{reason}; retry {attempt + 1}/3 in {delay}s", flush=True)
         wait(delay)
 
 

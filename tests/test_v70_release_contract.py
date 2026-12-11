@@ -66,6 +66,24 @@ class Publication(unittest.TestCase):
         run.assert_called_once()
         wait.assert_not_called()
 
+    def test_waits_for_official_hlw_workbook_then_accepts_new_quarter(self):
+        pending = "ValueError: V703_HLW_RELEASE_PENDING: NY Fed workbook still ends at 2026-06-30"
+        cutoff = "ValueError: V703_REFRESH_QA_BLOCKED: m06_rstar: quarterly data over 150 days"
+        run = Mock(side_effect=[subprocess.CompletedProcess([], 1, pending),
+                                subprocess.CompletedProcess([], 1, cutoff),
+                                subprocess.CompletedProcess([], 0, "HLW_OFFICIAL_NEW_OBSERVATION 2026-09-30")])
+        wait = Mock()
+        refresh(run, wait)
+        self.assertEqual([c.args[0] for c in wait.call_args_list], [120, 240])
+
+    def test_hlw_wait_stops_with_no_validated_batch(self):
+        run = Mock(return_value=subprocess.CompletedProcess([], 1, "ValueError: V703_HLW_RELEASE_PENDING: prior quarter"))
+        wait = Mock()
+        with self.assertRaisesRegex(SystemExit, "no validated new batch"):
+            refresh(run, wait)
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual(wait.call_count, 2)
+
     def test_missing_stays_failed(self):
         run = Mock(return_value=subprocess.CompletedProcess([], 1, "HTTP 429"))
         with self.assertRaises(SystemExit):

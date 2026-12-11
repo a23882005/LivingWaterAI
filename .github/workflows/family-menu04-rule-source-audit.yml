@@ -50,9 +50,22 @@ jobs:
           from pathlib import Path
 
           manifest = json.loads(Path("routing/系統工程/Family/W5/menu04-current-runtime.json").read_text(encoding="utf-8"))
-          assert manifest["release"] == "93433e9-menu04.17"
+          assert manifest["release"] == "93433e9-menu04.18"
           assert manifest["pack"]["entry"] == "menu04_release.py:select04"
-          assert manifest["pack"]["commit"] == "fc6ad0c8880330398474cd392b32a1b3f3075ebd"
+          assert manifest["pack"]["commit"] == "91f6b20158f8cc9a639a1f4ba71c869a8fd8c6d4"
+          assert manifest["pack"]["layout"] == "standalone"
+          assert manifest["pack"]["files"] == 363
+          assert manifest["rollback"]["pack"]["commit"] == "fc6ad0c8880330398474cd392b32a1b3f3075ebd"
+          release_dir = Path("routing/系統工程/Family/W8/releases/menu04/macro-runtime-18")
+          build = runpy.run_path(str(release_dir / "build_release.py"))
+          macro = manifest["macro_validation"]
+          assert macro["source_commit"] == build["PREVIOUS_COMMIT"]
+          assert set(macro["files"]) == set(build["MACRO_PATHS"])
+          for name, expected in macro["files"].items():
+              assert sha256((Path("base") / name).read_bytes()).hexdigest() == expected, name
+          assert manifest["cash_overlay"]["integrated"] is True
+          assert manifest["account_display"]["integrated"] is True
+          assert manifest["account_display"]["sha256"] == build["INPUTS"]["display"]
           assert manifest["route"] == dict(stock="V82", stock_etf="V82", bond="V75", bond_etf="V75")
           # The published ZIP has a verified overlay; these hashes were read
           # from its 351-file manifest and checked against the raw archive.
@@ -99,7 +112,7 @@ jobs:
           cash = index["cash_overlay"]
           assert funding["release"] == "Family.Menu06-11.CashSettlement." + cash["version"]
           assert funding["menus"] == [6, 11]
-          assert funding["menu04_engine"] == index["release"]
+          assert funding["menu04_engine"] == index["rollback"]["release"]
           assert cash["version"] == "v1.2.2"
           assert cash["sha256"] == funding["pack"]["sha256"] == "cf8da8498f52f7b307685cec1491993e15d1746115b658a861a6402498e1babe"
           assert cash["url"] == funding["pack"]["url"]
@@ -116,8 +129,8 @@ jobs:
           assert release["release"] == funding["release"]
           assert release["baseline_sha256"] == funding["baseline_sha256"]
           reader = release["menu04_cash_reader"]
-          assert reader["baseline_sha256"] == index["pack"]["sha256"]
-          assert reader["baseline_release"] == index["release"]
+          assert reader["baseline_sha256"] == index["rollback"]["pack"]["sha256"]
+          assert reader["baseline_release"] == index["rollback"]["release"]
           for name, expected in reader["files"].items():
               assert checks[f"runtime/menu04/{name}"] == expected
           for name, expected in release["overlay"].items():

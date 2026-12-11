@@ -212,8 +212,8 @@ def simulate(weights, series_by_asset):
 
 def common_currency(prices, verified_reader):
     """Normalize mixed USD and TWD prices using a verified comparison quote."""
-    currencies = {data[0] for data in prices.values() if data}
-    if currencies != {"USD", "TWD"}:
+    series = [data for data in prices.values() if data]
+    if {currency for currency, _ in series} != {"USD", "TWD"}:
         return prices, None
 
     quote = verified_reader(("USDTWD",)).get("USDTWD") if verified_reader else None
@@ -230,10 +230,19 @@ def common_currency(prices, verified_reader):
         return prices, {"狀態": "美元兌台幣匯率未通過核對", "原因": reason}
 
     rates = fx[1]
+    common_days = set.intersection(*(set(values) for _, values in series))
+    missing_days = sorted(common_days - rates.keys())
+    if missing_days:
+        return prices, {
+            "狀態": "美元兌台幣匯率待補",
+            "原因": "共同觀察日缺少 USDTWD 日線",
+            "缺漏日期": missing_days,
+        }
+
     normalized = prices.copy()
     for symbol, data in prices.items():
         if data and data[0] == "TWD":
-            converted = {day: value / rates[day] for day, value in data[1].items() if day in rates}
+            converted = {day: data[1][day] / rates[day] for day in common_days}
             if any(not isfinite(value) or value <= 0 for value in converted.values()):
                 return prices, {"狀態": "美元兌台幣匯率未通過核對", "原因": "匯率換算後價格超出有效範圍"}
             normalized[symbol] = ("USD", converted)

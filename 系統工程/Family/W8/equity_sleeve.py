@@ -4,6 +4,7 @@ import csv
 from datetime import date
 import hashlib
 from importlib import import_module
+from io import StringIO
 import json
 from math import isfinite, sqrt
 from pathlib import Path
@@ -122,12 +123,18 @@ def exposure(weights, rows):
 def series(symbol, meta, *, with_basis=False):
     if symbol == "AVGV":
         path = Path(__file__).with_name("avgv_adjusted_close.csv")
-        values = {}
-        if path.is_file():
-            with path.open(encoding="utf-8", newline="") as stream:
-                values = {row["Date"]: float(row["Adj Close"]) for row in csv.DictReader(stream)}
-        result = ("USD", values) if values else None
-        return (result, None) if with_basis else result
+        proof = path.with_name("avgv_history_source.json")
+        if not path.is_file() or not proof.is_file():
+            return (None, None) if with_basis else None
+        data = path.read_bytes()
+        origin = json.loads(proof.read_text(encoding="utf-8"))
+        if hashlib.sha256(data).hexdigest() != origin["history_sha256"]:
+            return (None, None) if with_basis else None
+        values = {row["Date"]: float(row[origin["field"]])
+                  for row in csv.DictReader(StringIO(data.decode("utf-8")))}
+        result = (origin["currency"], values)
+        basis = tuple(origin[key] for key in ("listing", "currency", "field", "source"))
+        return (result, basis) if with_basis else result
     if symbol == "0050":
         group, name, currency = "taiwan", "0050.TW", "TWD"
     elif symbol in ("2454","2330","00956"):

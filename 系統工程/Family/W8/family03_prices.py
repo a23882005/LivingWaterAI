@@ -1,18 +1,24 @@
 """On-demand public adjusted-price archive, independent of all family accounts."""
+from bisect import bisect_right
 from datetime import date, datetime, timezone, timedelta
 from functools import lru_cache
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import random
 import time
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
+from zoneinfo import ZoneInfo
 
 ARCHIVE="家人03_行情.zip"
 PROVIDER = "Yahoo Finance via yfinance"
 VALU_IDENTITY=json.loads(Path(__file__).with_name("VALU_product_identity.json").read_text(encoding="utf-8"))
-US="VT VOO VTI VXUS QQQ SOXX SMH PPH DYNF CPAI VDC XLV XLI XLF PAWZ ZTS ADBE AVGO GOOG IBKR MDT MSFT NVDA DRAM BRK.B".split()
+AVGV_HISTORY = json.loads(Path(__file__).with_name("avgv_history_source.json").read_text(encoding="utf-8"))
+US="VT VOO VTI VXUS QQQ SOXX SMH PPH DYNF AVGV CPAI VDC XLV XLI XLF PAWZ ZTS ADBE AVGO GOOG IBKR MDT MSFT NVDA DRAM BRK.B".split()
 LISTINGS={s:(s.replace(".","-"),"USD") for s in US}
 LISTINGS.update({s:(s+".TW","TWD") for s in ("0050","00956","2454","2330")})
 LISTINGS.update({s:(s+".L","USD") for s in ("VWRA","NATO")})
@@ -60,22 +66,37 @@ def reader(path):
     def load(symbol, mtime, with_evidence):
         with ZipFile(path) as z:
             listing=LISTINGS.get(symbol)
+            avgv = symbol == "AVGV"
+            manifest = (json.loads(z.read("manifest.json")) if avgv and "manifest.json" in z.namelist()
+                        else {})
+            item = manifest.get("items", {}).get(symbol, {}) if avgv else {}
+            if not isinstance(item, dict):
+                item = {}
             if not listing or symbol+".json" not in z.namelist():
+                if avgv and with_evidence and item.get("error"):
+                    return {"source": path.name, "error": "本輪未取得 AVGV 同來源行情"}
                 return None
             obj=json.loads(z.read(symbol+".json"))
             if (obj.get("symbol"),obj.get("listing"),obj.get("currency"),obj.get("field"))!=(
                     symbol,*listing,"Adj Close" if symbol!="USDTWD" else "Close"):
                 if with_evidence:
                     return {"source": path.name, "error": "商品掛牌、幣別或價格欄位不符"}
-                if symbol == VALU_IDENTITY["symbol"]:
+                if avgv or symbol == VALU_IDENTITY["symbol"]:
                     return None
                 raise ValueError("行情商品或幣別不符")
+            if avgv and item.get("source", manifest.get("source")) != AVGV_HISTORY["source"]:
+                if with_evidence:
+                    return {"source": path.name, "error": "AVGV 還原行情來源不符"}
+                return None
             if with_evidence:
                 data = checked(listing[1], obj["rows"])
+                if avgv:
+                    return {"source": path.name, "series": data,
+                            "basis": (*listing, obj["field"], AVGV_HISTORY["source"])}
                 source = json.loads(z.read("manifest.json")).get("source") if "manifest.json" in z.namelist() else None
                 basis = (*listing, obj["field"], source) if source == PROVIDER else None
                 return {"source": path.name, "series": data, "basis": basis}
-            if symbol == VALU_IDENTITY["symbol"]:
+            if avgv or symbol == VALU_IDENTITY["symbol"]:
                 try:
                     return checked(listing[1], obj["rows"])
                 except (KeyError, TypeError, ValueError):
@@ -110,14 +131,74 @@ def reader(path):
     return read
 
 
-def download(out):
-    import yfinance as yf
+def fetch_avgv_market(end):
+    """Fetch only the recent overlap and any applicable Massive dividend factors."""
+    key = os.environ.get("MASSIVE_API_KEY")
+    if not key:
+        raise ValueError("Massive 行情未提供")
+    old_cutoff = date.fromisoformat(AVGV_HISTORY["last_observation"])
+    start = min(end, old_cutoff) - timedelta(days=30)
+
+    def fetch(path, **params):
+        request = Request(f"https://api.massive.com{path}?{urlencode(params)}",
+                          headers={"Authorization": f"Bearer {key}"})
+        with urlopen(request, timeout=12) as response:
+            result = json.load(response)
+        if result.get("status") not in ("OK", "DELAYED") or result.get("next_url"):
+            raise ValueError("Massive 行情讀取未完成")
+        return result.get("results", [])
+
+    listing = fetch("/v3/reference/tickers/AVGV", date=end.isoformat())
+    bars = fetch(f"/v2/aggs/ticker/AVGV/range/1/day/{start}/{end}", adjusted="true", limit=5000)
+    dividends = fetch("/stocks/v1/dividends", ticker="AVGV", limit=100,
+                      **{"ex_dividend_date.gte": str(start), "ex_dividend_date.lte": str(end)})
+    return {"listing": listing, "bars": bars, "dividends": dividends}
+
+
+def avgv_quote(market):
+    """Use the first later ex-date's cumulative factor, matching the certified AVGV history."""
+    identity = market["listing"]
+    if (identity.get("ticker"), identity.get("primary_exchange"), identity.get("currency_name", "").upper()) != (
+            "AVGV", AVGV_HISTORY["exchange"], AVGV_HISTORY["currency"]):
+        raise ValueError("AVGV 掛牌或幣別不符")
+    factors = {}
+    for item in market["dividends"]:
+        day = date.fromisoformat(item["ex_dividend_date"]).isoformat()
+        factor = float(item["historical_adjustment_factor"])
+        if (item["ticker"], item["currency"]) != ("AVGV", "USD") or not 0 < factor <= 1:
+            raise ValueError("AVGV 配息資料未通過核對")
+        if factors.setdefault(day, factor) != factor:
+            raise ValueError("AVGV 同日配息因子不一致")
+    ex_dates = sorted(factors)
+    eastern = ZoneInfo("America/New_York")
+    rows = []
+    for bar in market["bars"]:
+        day = datetime.fromtimestamp(int(bar["t"]) / 1000, eastern).date().isoformat()
+        following = bisect_right(ex_dates, day)
+        factor = factors[ex_dates[following]] if following < len(ex_dates) else 1
+        rows.append((day, float(bar["c"]) * factor))
+    checked("USD", rows)
+    return {"symbol": "AVGV", "listing": "AVGV", "currency": "USD", "field": "Adj Close", "rows": rows}
+
+
+def download(out, *, avgv_market=None, avgv_only=False):
+    if not avgv_only:
+        import yfinance as yf
     # One small batch at a time. Verify reported listing currency independently.
     report={}
     end=datetime.now(timezone.utc).date()
     start=end-timedelta(days=365*10+3)
-    symbols=list(LISTINGS)
+    symbols=[] if avgv_only else [symbol for symbol in LISTINGS if symbol != "AVGV"]
     with ZipFile(out,"w",ZIP_DEFLATED) as z:
+        try:
+            obj = avgv_quote(avgv_market if avgv_market is not None else fetch_avgv_market(end))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            report["AVGV"] = {"source": AVGV_HISTORY["source"], "error": "本輪未取得 AVGV 同來源行情"}
+        else:
+            rows = obj["rows"]
+            z.writestr("AVGV.json", json.dumps(obj, separators=(",", ":")))
+            report["AVGV"] = {"source": AVGV_HISTORY["source"], "rows": len(rows),
+                              "start": rows[0][0], "end": rows[-1][0]}
         for j in range(0,len(symbols),4):
             group=symbols[j:j+4]
             tickers=[LISTINGS[s][0] for s in group]
@@ -161,11 +242,15 @@ def download(out):
         z.writestr("manifest.json",json.dumps({"source":PROVIDER,"generated":end.isoformat(),
                                                "items":report},ensure_ascii=False))
     print(json.dumps(report,ensure_ascii=False))
-    if not any(isinstance(v,dict) for v in report.values()):
+    if not any(isinstance(v, dict) and "rows" in v for v in report.values()):
         raise RuntimeError("供應端沒有回傳已驗證行情")
 
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--output",default=ARCHIVE)
-    download(Path(p.parse_args().output))
+    p.add_argument("--avgv-input", type=Path, help="use AVGV listing, bars and dividends from Massive")
+    p.add_argument("--avgv-only", action="store_true", help="prepare only the AVGV update")
+    args = p.parse_args()
+    market = json.loads(args.avgv_input.read_text(encoding="utf-8")) if args.avgv_input else None
+    download(Path(args.output), avgv_market=market, avgv_only=args.avgv_only)

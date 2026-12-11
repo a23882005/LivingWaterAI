@@ -1,0 +1,12 @@
+{
+  "symbol": "AVGV",
+  "listing": "AVGV",
+  "exchange": "ARCX",
+  "currency": "USD",
+  "field": "Adj Close",
+  "source": "Massive daily bars + historical dividend factors",
+  "last_observation": "2026-11-27",
+  "history_sha256": "0665d00dcc5d20b4e0dc5929e6f6c4b5b3f98ffc584f4488cc847843af8da813",
+  "origin_archive": "AVGV_03_B_Compatibility_R3.zip",
+  "origin_archive_sha256": "6bf1465e4a95f23c70483a777e599acb53924a7c23bfff3ecd4d0abf12b28365"
+}

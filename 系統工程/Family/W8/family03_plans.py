@@ -12,6 +12,16 @@ import subprocess
 import tempfile
 import uuid
 
+from importlib.util import module_from_spec as _display_module, spec_from_file_location as _display_spec
+
+
+def _account_display():
+    spec = _display_spec('family_account_display', Path(__file__).with_name('family_account_display.py'))
+    module = _display_module(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 ROLES = ("主軸", "衛星", "繁星")
 SLOTS = ("方案一", "方案二", "方案三")
 BENCH = ("VT", "VOO", "QQQ")
@@ -198,6 +208,40 @@ def _verified_holding_quantity(row):
     return Decimal(quantity)
 
 
+def _holding_observation_time(value):
+    if not value:
+        return None
+    try:
+        return holdings_time(value)
+    except (AttributeError, ValueError, OverflowError):
+        return None
+
+
+def _holdings_projection_input(snapshot):
+    # The shared reader parses every nonempty observation as a timestamp.
+    # For 03 alone, treat unreadable screenshot times as absent in its copy.
+    tables = snapshot["tables"]
+    items = tables["portfolio_snapshot_item"]
+    checked = []
+    for item in items:
+        value = item.get("source_observed_at_utc")
+        if (item.get("domain_code") == "OWNER_SCREENSHOT_SOURCE" and value
+                and _holding_observation_time(value) is None):
+            item = {**item, "source_observed_at_utc": None}
+        checked.append(item)
+    if checked == items:
+        return snapshot
+
+    def fingerprint(payload):
+        return sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                                 separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+    if fingerprint(tables) != snapshot["payload_digest"]:
+        raise ValueError("HOLDINGS_SNAPSHOT_DIGEST_MISMATCH")
+    tables = {**tables, "portfolio_snapshot_item": checked}
+    return {**snapshot, "tables": tables, "payload_digest": fingerprint(tables)}
+
+
 def _holding_listing(row, instruments, metadata, lookup_symbol, market_key, benchmark_kind):
     symbol = row["symbol"]
     instrument_key = row.get("instrument_key")
@@ -227,6 +271,7 @@ def _holding_listing(row, instruments, metadata, lookup_symbol, market_key, benc
 def holding_choices(projection, cutoff, *, listing, accounts):
     scoped, unscoped = defaultdict(list), defaultdict(list)
     aliases, candidates = defaultdict(set), {}
+    missing_observation = set()
     for row in (*projection["ledger_positions"], *projection["analysis_security_positions"]):
         symbol = row.get("symbol")
         if not symbol or symbol in ("USD_CASH", "CASH_USD", "TWD_CASH"):
@@ -234,18 +279,23 @@ def holding_choices(projection, cutoff, *, listing, accounts):
         key, candidate = listing(row)
         aliases[symbol].add(key)
         candidates[key] = candidate
+        quantity = _verified_holding_quantity(row)
+        observed = _holding_observation_time(row.get("observed_at"))
+        if quantity is not None and observed is None:
+            missing_observation.add(key)
+        evidence = (observed, quantity, row)
         account = row.get("account_key")
         if account and row.get("instrument_key"):
-            scoped[account, key].append(row)
+            scoped[account, key].append(evidence)
         else:
-            unscoped[key].append(row)
+            unscoped[key].append(evidence)
 
-    verified_positions, zero, pending = defaultdict(list), set(), set()
+    verified_positions, zero, pending = defaultdict(list), set(), set(missing_observation)
     scoped_listings = {key for _, key in scoped}
-    scoped_symbols = {row["symbol"] for rows in scoped.values() for row in rows}
+    scoped_symbols = {row["symbol"] for rows in scoped.values() for _, _, row in rows}
     for (account, key), rows in scoped.items():
-        evidence = [(holdings_time(row["observed_at"]), quantity, row) for row in rows
-                    if (quantity := _verified_holding_quantity(row)) is not None]
+        evidence = [(observed, quantity, row) for observed, quantity, row in rows
+                    if observed is not None and quantity is not None]
         if not evidence:
             pending.add(key)
             continue
@@ -255,17 +305,17 @@ def holding_choices(projection, cutoff, *, listing, accounts):
         if len(quantities) > 1:
             pending.add(key)
         elif current[0][0] > 0:
-            verified_positions[key].append(_holding_detail(current, accounts.get(account) or account))
+            verified_positions[key].append(_holding_detail(current, accounts.get(account)))
         else:
             zero.add(key)
 
     for key, rows in unscoped.items():
-        for row in rows:
-            quantity = _verified_holding_quantity(row)
-            if key in scoped_listings or row["symbol"] in scoped_symbols or quantity is None:
+        for observed, quantity, row in rows:
+            if (key in scoped_listings or row["symbol"] in scoped_symbols
+                    or observed is None or quantity is None):
                 pending.add(key)
             elif quantity > 0:
-                verified_positions[key].append(_holding_detail([(quantity, row)], row.get("broker_label")))
+                verified_positions[key].append(_holding_detail([(quantity, row)], _account_display().account_title(label=row.get("broker_label"))))
             else:
                 zero.add(key)
 
@@ -304,7 +354,9 @@ def holding_choices(projection, cutoff, *, listing, accounts):
                     if len(keys) == 1 and next(iter(keys)) in labels}
     return dict(owned=sorted(details), candidate_owned=sorted(owned_candidates),
                 known_zero=sorted(known_zero), pending=pending_names, cutoff=cutoff,
-                status=status, details=details, saved_labels=saved_labels)
+                status=status, details=details, saved_labels=saved_labels,
+                **({"missing_observation": sorted({key[0] for key in missing_observation})}
+                   if missing_observation else {}))
 
 
 def _holding_detail(evidence, label):
@@ -312,7 +364,7 @@ def _holding_detail(evidence, label):
     sources = [item["source_row"] for _, item in evidence]
     references = sorted({source.get("position_source_reference") or source["source_reference"]
                          for source in sources})
-    return {"帳戶": row.get("account_key"), "券商／帳戶": label,
+    return {"帳戶": row.get("account_key"), "券商／帳戶": label or _account_display().UNKNOWN,
             "股數": format(quantity, "f"), "帳本代碼": sorted({item["symbol"] for _, item in evidence}),
             "商品鍵": sorted({item["instrument_key"] for _, item in evidence if item.get("instrument_key")}),
             "來源": references}
@@ -320,6 +372,8 @@ def _holding_detail(evidence, label):
 
 def holding_question_context(view):
     return {"持倉截止時間": view["cutoff"], "持倉核對": view["status"], "持倉待核標的": view["pending"],
+            **({"持倉待核原因": dict.fromkeys(view["missing_observation"], "股數時點待核")}
+               if view.get("missing_observation") else {}),
             **({"持倉提示": "本輪缺已核實股數，可先略過換出評估。"} if view["status"] == "待核" else {})}
 
 
@@ -546,10 +600,11 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
     def holdings_at(snapshot, stamp, metadata):
         tables = snapshot["tables"]
         instruments = {row["instrument_key"]: row for row in tables["portfolio_instrument"]}
-        accounts = {row["account_key"]: row.get("account_label") for row in tables["portfolio_account"]}
+        display = _account_display()
+        accounts = display.position_labels(display.snapshot_account_labels(snapshot))
         def listing(row):
             return _holding_listing(row, instruments, metadata, lookup_symbol, market_key, benchmark_kind)
-        return holding_choices(project_holdings(snapshot, evaluation_at=stamp), stamp,
+        return holding_choices(project_holdings(_holdings_projection_input(snapshot), evaluation_at=stamp), stamp,
                                listing=listing, accounts=accounts)
 
     legacy=guide.menu_handler(entry,member,folder,calc,market_reader=market_reader,

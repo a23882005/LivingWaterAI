@@ -22,9 +22,9 @@
   },
   "menu13_original_attachments": true,
   "menu03_current": {
-    "release": "Family.Menu03.AdoptAndSave.v1.0.26",
+    "release": "Family.Menu03.AdoptAndSave.v1.0.27",
     "display_included": true,
-    "source_commit": "01ca17403dff591d4b68bbf7d14f72336785b6b4",
+    "source_commit": "54c04ec991adb96c9e8e6288b36545bf137a6b91",
     "release_index": "https://drive.google.com/file/d/1-F9DwHS6PBZjnXkNPkDXBK6dvx23c7o9/view"
   }
 }

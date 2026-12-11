@@ -392,7 +392,7 @@ def price_period(days):
 
 
 def comparison_prices(original, original_basis, update):
-    """Keep the verified observations when a partial update cannot extend them."""
+    """Keep verified observations unless an update can extend them consistently."""
     prices = original
     method = "原歷史" if original else "缺行情"
     decision = {}
@@ -412,20 +412,18 @@ def comparison_prices(original, original_basis, update):
         elif not reason:
             previous = original[1]
             incoming = candidate[1]
-            if max(incoming) <= max(previous):
+            overlap = previous.keys() & incoming.keys()
+            if any(not isclose(previous[day], incoming[day], rel_tol=1e-9) for day in overlap):
+                reason = "重疊價格不一致"
+            elif max(incoming) <= max(previous):
                 reason = "更新未晚於原歷史"
+            elif not overlap:
+                reason = "沒有重疊日期"
             elif previous.keys() <= incoming.keys():
                 prices, method = candidate, "完整更新"
             else:
-                overlap = previous.keys() & incoming.keys()
-                if not overlap:
-                    reason = "沒有重疊日期"
-                elif any(not isclose(previous[day], incoming[day], rel_tol=1e-9)
-                         for day in overlap):
-                    reason = "重疊價格不一致"
-                else:
-                    # Keep the exact original values for the overlapping dates.
-                    prices, method = (original[0], {**incoming, **previous}), "原歷史加相容更新"
+                # Keep the exact original values for the overlapping dates.
+                prices, method = (original[0], {**incoming, **previous}), "原歷史加相容更新"
         if reason:
             decision["未採用原因"] = reason
     window = price_period(prices[1] if prices else ())

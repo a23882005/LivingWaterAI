@@ -1,0 +1,36 @@
+name: Family account display verification
+on:
+  pull_request:
+    paths:
+      - "系統工程/Family/W8/account-display-current.json"
+      - "系統工程/Family/W8/releases/account-display/**"
+      - ".github/workflows/family-account-display.yml"
+  push:
+    branches: [main]
+    paths:
+      - "系統工程/Family/W8/account-display-current.json"
+      - "系統工程/Family/W8/releases/account-display/**"
+      - ".github/workflows/family-account-display.yml"
+permissions:
+  contents: read
+jobs:
+  verify-account-display:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify manifest and run isolated account display cases
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          base = Path("系統工程/Family/W8")
+          index = json.loads((base / "account-display-current.json").read_text())
+          bundle = base / "releases/account-display/v1.0.0"
+          version = json.loads((bundle / "RELEASE.json").read_text())["release"]
+          assert version == index["release"]
+          assert index["menus"] == ["02", "03", "04", "06-11", "14"]
+          assert index["pack"]["sha256"] == "7e085c2a463f2fae0324b1ed4e89518e0892975edbd26a66c8ecc0e87251147f"
+          PY
+          cd "系統工程/Family/W8/releases/account-display/v1.0.0"
+          sha256sum -c SHA256SUMS.txt
+          python test_account_display.py

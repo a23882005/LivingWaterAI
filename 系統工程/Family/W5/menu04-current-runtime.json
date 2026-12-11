@@ -1,16 +1,38 @@
 {
-  "release": "93433e9-menu04.17",
+  "release": "93433e9-menu04.18",
   "pack": {
-    "url": "https://drive.google.com/file/d/1GbXbS1toLIDazU0kbNTX1KpO_MOJ5uGW/view?usp=drivesdk",
-    "sha256": "068a4420447451969160527717be0cc04425a3962ec6374a321941a4e1ea98bf",
-    "commit": "fc6ad0c8880330398474cd392b32a1b3f3075ebd",
-    "entry": "menu04_release.py:select04"
+    "url": "https://drive.google.com/file/d/1p54NPQZSLcFn2bwh7tKL_PC8jd4W56TZ/view",
+    "sha256": "7ef269f59f597d0947ef412991a8f1d4394d849ec3dded327842d0009069f5e7",
+    "commit": "91f6b20158f8cc9a639a1f4ba71c869a8fd8c6d4",
+    "entry": "menu04_release.py:select04",
+    "layout": "standalone",
+    "manifest_sha256": "ee1c993bab48df17abd5252fd7a39385fcdc3226810cd27852cdb544da5df10a",
+    "files": 363
   },
   "cash_overlay": {
     "version": "v1.2.2",
     "url": "https://drive.google.com/file/d/1OHm5cUMnXUfz2fdNbOpsEr_391TSgZmA/view?usp=drivesdk",
     "sha256": "cf8da8498f52f7b307685cec1491993e15d1746115b658a861a6402498e1babe",
-    "entry": "apply_menu04_cash.py"
+    "entry": "apply_menu04_cash.py",
+    "integrated": true
+  },
+  "account_display": {
+    "version": "Family.AccountDisplay.v1.0.1",
+    "integrated": true,
+    "sha256": "c4a2a092d904fb5a5411e7dfb368f99bb15f2e94900b4a7fd6883130654d0c42"
+  },
+  "macro_validation": {
+    "source_commit": "fc6ad0c8880330398474cd392b32a1b3f3075ebd",
+    "files": {
+      "scripts/validate_v703_publication.py": "89cfb4999acf86e94827fef6a31775c7bbeb2d2dd0f32502e4036f509d488fd5",
+      "scripts/build_daily_v703_site.py": "e61ec0323f4a843ec93aa262af92b649542ccc7faaf86b28dc851ccdeeeecb66",
+      "scripts/v70_chart_viewer.py": "73ffb525e8e7da2c965943d1d2bd4f393b99990dadaf7471cc6a523e2afd1025",
+      "scripts/v703_rolling_history.py": "a377844fb8b5e8cdb8c24872260570bf7ed043b52c206da40f8bf40a3515f2c7",
+      "scripts/v703_cpi_availability.py": "f6871c225918a0980667b3f0c3b76c832d01b71a310335a8cd4220f7cffc0ea6",
+      "scripts/v703_hlw_carry.py": "b7616e754ad9baff71f3a39ce491390134e4a6bb65c19b2172be89a4391260df",
+      "scripts/monthly_research/v70_month_end.py": "0a6aab48db97836c7ef5dea8ad48e21fb188dafc1dd3d60b211f110d39e159eb",
+      "scripts/monthly_research/spy_tradingview_widget.py": "a2671019749f7801cd2fd5e82b6d48bc96e4bb9a4b22e1e666de57d74304a0fc"
+    }
   },
   "route": {
     "stock": "V82",
@@ -18,5 +40,20 @@
     "bond": "V75",
     "bond_etf": "V75"
   },
-  "verification_scope": "Source pins and component smoke only; household entry requires verified project work and same-round inputs; no direct execution from MD."
+  "rollback": {
+    "release": "93433e9-menu04.17",
+    "pack": {
+      "url": "https://drive.google.com/file/d/1GbXbS1toLIDazU0kbNTX1KpO_MOJ5uGW/view?usp=drivesdk",
+      "sha256": "068a4420447451969160527717be0cc04425a3962ec6374a321941a4e1ea98bf",
+      "commit": "fc6ad0c8880330398474cd392b32a1b3f3075ebd",
+      "entry": "menu04_release.py:select04"
+    },
+    "cash_overlay": {
+      "version": "v1.2.2",
+      "url": "https://drive.google.com/file/d/1OHm5cUMnXUfz2fdNbOpsEr_391TSgZmA/view?usp=drivesdk",
+      "sha256": "cf8da8498f52f7b307685cec1491993e15d1746115b658a861a6402498e1babe",
+      "entry": "apply_menu04_cash.py"
+    }
+  },
+  "verification_scope": "Release .18 already includes the verified cash and account display files. Verify the ZIP and RELEASE.json, extract the standalone pack, and use the existing project Work and select04 entry."
 }

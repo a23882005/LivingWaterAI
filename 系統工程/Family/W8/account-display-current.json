@@ -20,5 +20,11 @@
     "cash": "v1.2.2",
     "menu14": "R5.5.4-Family14-v1.3.2"
   },
-  "menu13_original_attachments": true
+  "menu13_original_attachments": true,
+  "menu03_current": {
+    "release": "Family.Menu03.AdoptAndSave.v1.0.26",
+    "display_included": true,
+    "source_commit": "01ca17403dff591d4b68bbf7d14f72336785b6b4",
+    "release_index": "https://drive.google.com/file/d/1-F9DwHS6PBZjnXkNPkDXBK6dvx23c7o9/view"
+  }
 }

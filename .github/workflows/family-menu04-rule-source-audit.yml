@@ -110,31 +110,44 @@ jobs:
           index = json.loads(Path("routing/系統工程/Family/W5/menu04-current-runtime.json").read_text(encoding="utf-8"))
           funding = json.loads(Path("routing/系統工程/Family/W8/menu06-11-current-runtime.json").read_text(encoding="utf-8"))
           cash = index["cash_overlay"]
-          assert funding["release"] == "Family.Menu06-11.CashSettlement." + cash["version"]
+          prefix = "Family.Menu06-11.CashSettlement."
+          releases = Path("routing/系統工程/Family/W8/releases/menu06-11")
+
+          def verify_cash_release(version, required_files):
+              root = releases / version
+              checks = {}
+              for line in (root / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
+                  expected, name = line.split("  ", 1)
+                  assert name not in checks
+                  assert digest(root / name) == expected, f"Cash release file differs: {name}"
+                  checks[name] = expected
+              assert len(checks) == required_files
+              release = json.loads((root / "RELEASE.json").read_text(encoding="utf-8"))
+              assert release["release"] == prefix + version
+              assert release["menus"] == [6, 11]
+              reader = release["menu04_cash_reader"]
+              assert reader["baseline_sha256"] == index["rollback"]["pack"]["sha256"]
+              assert reader["baseline_release"] == index["rollback"]["release"]
+              for name, expected in reader["files"].items():
+                  assert checks[f"runtime/menu04/{name}"] == expected
+              for name, expected in release["overlay"].items():
+                  assert checks[f"runtime/core/系統工程/Family/W8/{name}.py"] == expected
+              return release, checks
+
           assert funding["menus"] == [6, 11]
-          assert funding["menu04_engine"] == index["rollback"]["release"]
+          assert funding["menu04_engine"] == index["release"]
           assert cash["version"] == "v1.2.2"
-          assert cash["sha256"] == funding["pack"]["sha256"] == "cf8da8498f52f7b307685cec1491993e15d1746115b658a861a6402498e1babe"
-          assert cash["url"] == funding["pack"]["url"]
+          assert cash["sha256"] == "cf8da8498f52f7b307685cec1491993e15d1746115b658a861a6402498e1babe"
           assert cash["entry"] == "apply_menu04_cash.py"
-          root = Path("routing/系統工程/Family/W8/releases/menu06-11") / cash["version"]
-          checks = {}
-          for line in (root / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
-              expected, name = line.split("  ", 1)
-              assert name not in checks
-              assert digest(root / name) == expected, f"Cash release file differs: {name}"
-              checks[name] = expected
-          assert len(checks) == 29
-          release = json.loads((root / "RELEASE.json").read_text(encoding="utf-8"))
-          assert release["release"] == funding["release"]
+          integrated, integrated_checks = verify_cash_release(cash["version"], 29)
+          assert cash["entry"] in integrated_checks
+
+          assert funding["release"].startswith(prefix)
+          version = funding["release"].removeprefix(prefix)
+          release, checks = verify_cash_release(version, funding["pack"]["files"])
+          assert checks["RELEASE.json"] == funding["pack"]["release_manifest_sha256"]
           assert release["baseline_sha256"] == funding["baseline_sha256"]
-          reader = release["menu04_cash_reader"]
-          assert reader["baseline_sha256"] == index["rollback"]["pack"]["sha256"]
-          assert reader["baseline_release"] == index["rollback"]["release"]
-          for name, expected in reader["files"].items():
-              assert checks[f"runtime/menu04/{name}"] == expected
-          for name, expected in release["overlay"].items():
-              assert checks[f"runtime/core/系統工程/Family/W8/{name}.py"] == expected
-          assert cash["entry"] in checks and funding["pack"]["entry"] in checks
+          assert release["menu04_cash_reader"] == integrated["menu04_cash_reader"]
+          assert funding["pack"]["entry"] in checks
           print(f"Menu 04 {index['release']} and Menu 06/11 {release['release']}: verified {len(checks)} mirrored files.")
           PY

@@ -1,5 +1,5 @@
 {
-  "release": "Family.AccountDisplay.v1.0.0",
+  "release": "Family.AccountDisplay.v1.0.1",
   "menus": [
     "02",
     "03",
@@ -8,14 +8,14 @@
     "14"
   ],
   "pack": {
-    "url": "https://drive.google.com/file/d/1JXI-mSWi5wamoSupPh1Y8v-YQja9Cb1-/view",
-    "sha256": "7e085c2a463f2fae0324b1ed4e89518e0892975edbd26a66c8ecc0e87251147f",
+    "url": "https://drive.google.com/file/d/1gkJRIOmeyRMhLzyE77AIpuJuDWVSGbWz/view",
+    "sha256": "c4a2a092d904fb5a5411e7dfb368f99bb15f2e94900b4a7fd6883130654d0c42",
     "entry": "apply_account_display.py",
     "manifest": "SHA256SUMS.txt"
   },
   "current_base": {
     "menu02": "R5.5.4",
-    "menu03": "v1.0.22",
+    "menu03": "v1.0.23",
     "menu04": "93433e9-menu04.17",
     "cash": "v1.2.2",
     "menu14": "R5.5.4-Family14-v1.3.2"

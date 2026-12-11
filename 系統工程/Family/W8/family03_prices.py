@@ -1,6 +1,6 @@
 """On-demand public adjusted-price archive, independent of all family accounts."""
 from bisect import bisect_right
-from datetime import date, datetime, timezone, timedelta
+from datetime import date, datetime, time as wall_time, timezone, timedelta
 from functools import lru_cache
 import argparse
 import json
@@ -18,6 +18,22 @@ ARCHIVE="家人03_行情.zip"
 PROVIDER = "Yahoo Finance via yfinance"
 VALU_IDENTITY=json.loads(Path(__file__).with_name("VALU_product_identity.json").read_text(encoding="utf-8"))
 AVGV_HISTORY = json.loads(Path(__file__).with_name("avgv_history_source.json").read_text(encoding="utf-8"))
+AVGV_OVERNIGHT_FIRST_DAY = date(2026, 12, 7)
+AVGV_FIRST_OVERNIGHT_START = AVGV_OVERNIGHT_FIRST_DAY - timedelta(days=1)
+AVGV_CALENDAR = AVGV_HISTORY["trading_calendar"]
+AVGV_CLOSED_DATES = frozenset(map(date.fromisoformat, AVGV_CALENDAR["closed_dates"]))
+AVGV_CALENDAR_FIRST = date.fromisoformat(AVGV_CALENDAR["first_date"])
+AVGV_CALENDAR_LAST = date.fromisoformat(AVGV_CALENDAR["verified_through"])
+AVGV_BAD_TIME = "AVGV 日線時間格式不符合 Massive 規格"
+AVGV_CLOSED = "AVGV 日線落在非交易日"
+AVGV_UNVERIFIED_CALENDAR = "AVGV 交易日超出已核交易所日曆"
+AVGV_DUPLICATE_DAY = "AVGV 日線交易日重複"
+AVGV_NO_TIMESTAMPS = "AVGV 更新缺原始時點，須按交易日重建"
+AVGV_MISMATCHED_DATE = "AVGV 行情日期與原始日線時點不符"
+AVGV_TRADE_DATE_ERRORS = frozenset((
+    AVGV_BAD_TIME, AVGV_CLOSED, AVGV_UNVERIFIED_CALENDAR,
+    AVGV_DUPLICATE_DAY, AVGV_NO_TIMESTAMPS, AVGV_MISMATCHED_DATE,
+))
 US="VT VOO VTI VXUS QQQ SOXX SMH PPH DYNF AVGV CPAI VDC XLV XLI XLF PAWZ ZTS ADBE AVGO GOOG IBKR MDT MSFT NVDA DRAM BRK.B".split()
 LISTINGS={s:(s.replace(".","-"),"USD") for s in US}
 LISTINGS.update({s:(s+".TW","TWD") for s in ("0050","00956","2454","2330")})
@@ -61,6 +77,53 @@ def checked(currency, rows):
     return currency,vals
 
 
+class AVGVTradeDateError(ValueError):
+    pass
+
+
+def _check_avgv_session(day):
+    if not AVGV_CALENDAR_FIRST <= day <= AVGV_CALENDAR_LAST:
+        raise AVGVTradeDateError(AVGV_UNVERIFIED_CALENDAR)
+    if day.weekday() >= 5 or day in AVGV_CLOSED_DATES:
+        raise AVGVTradeDateError(AVGV_CLOSED)
+
+
+def _massive_trade_date(start_ms):
+    """Map Massive's epoch-millisecond daily window start to its trading date."""
+    if type(start_ms) is not int or start_ms % 1000:
+        raise AVGVTradeDateError(AVGV_BAD_TIME)
+    try:
+        eastern = datetime.fromtimestamp(start_ms // 1000, ZoneInfo("America/New_York"))
+    except (OSError, ValueError, OverflowError) as exc:
+        raise AVGVTradeDateError(AVGV_BAD_TIME) from exc
+    day = eastern.date()
+    # https://massive.com/docs/rest/stocks/overview
+    if day >= AVGV_FIRST_OVERNIGHT_START and eastern.time() == wall_time(21):
+        day += timedelta(days=1)
+    elif day >= AVGV_OVERNIGHT_FIRST_DAY or eastern.time() != wall_time(0):
+        raise AVGVTradeDateError(AVGV_BAD_TIME)
+    _check_avgv_session(day)
+    return day.isoformat()
+
+
+def _avgv_archive_rows(obj):
+    rows = obj["rows"]
+    dates = [row[0] for row in rows]
+    if len(set(dates)) != len(dates):
+        raise AVGVTradeDateError(AVGV_DUPLICATE_DAY)
+    starts = obj.get("bar_starts_ms")
+    if starts is None:
+        # Earlier archives without timestamps remain valid for the old rule.
+        for day in map(date.fromisoformat, dates):
+            if day >= AVGV_FIRST_OVERNIGHT_START:
+                raise AVGVTradeDateError(AVGV_NO_TIMESTAMPS)
+            _check_avgv_session(day)
+    elif (not isinstance(starts, list) or len(starts) != len(dates)
+          or any(_massive_trade_date(t) != day for t, day in zip(starts, dates))):
+        raise AVGVTradeDateError(AVGV_MISMATCHED_DATE)
+    return checked("USD", rows)
+
+
 def reader(path):
     @lru_cache(maxsize=64)
     def load(symbol, mtime, with_evidence):
@@ -74,7 +137,10 @@ def reader(path):
                 item = {}
             if not listing or symbol+".json" not in z.namelist():
                 if avgv and with_evidence and item.get("error"):
-                    return {"source": path.name, "error": "本輪未取得 AVGV 同來源行情"}
+                    reason = item["error"]
+                    if not isinstance(reason, str) or reason not in AVGV_TRADE_DATE_ERRORS:
+                        reason = "本輪未取得 AVGV 同來源行情"
+                    return {"source": path.name, "error": reason}
                 return None
             obj=json.loads(z.read(symbol+".json"))
             if (obj.get("symbol"),obj.get("listing"),obj.get("currency"),obj.get("field"))!=(
@@ -88,15 +154,23 @@ def reader(path):
                 if with_evidence:
                     return {"source": path.name, "error": "AVGV 還原行情來源不符"}
                 return None
-            if with_evidence:
-                data = checked(listing[1], obj["rows"])
-                if avgv:
+            if avgv:
+                try:
+                    data = _avgv_archive_rows(obj)
+                except AVGVTradeDateError as exc:
+                    return {"source": path.name, "error": str(exc)} if with_evidence else None
+                except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+                    return {"source": path.name, "error": "日期、行情或檔案格式未核對"} if with_evidence else None
+                if with_evidence:
                     return {"source": path.name, "series": data,
                             "basis": (*listing, obj["field"], AVGV_HISTORY["source"])}
+                return data
+            if with_evidence:
+                data = checked(listing[1], obj["rows"])
                 source = json.loads(z.read("manifest.json")).get("source") if "manifest.json" in z.namelist() else None
                 basis = (*listing, obj["field"], source) if source == PROVIDER else None
                 return {"source": path.name, "series": data, "basis": basis}
-            if avgv or symbol == VALU_IDENTITY["symbol"]:
+            if symbol == VALU_IDENTITY["symbol"]:
                 try:
                     return checked(listing[1], obj["rows"])
                 except (KeyError, TypeError, ValueError):
@@ -170,15 +244,20 @@ def avgv_quote(market):
         if factors.setdefault(day, factor) != factor:
             raise ValueError("AVGV 同日配息因子不一致")
     ex_dates = sorted(factors)
-    eastern = ZoneInfo("America/New_York")
-    rows = []
+    rows, starts, seen = [], [], set()
     for bar in market["bars"]:
-        day = datetime.fromtimestamp(int(bar["t"]) / 1000, eastern).date().isoformat()
+        start = bar.get("t")
+        day = _massive_trade_date(start)
+        if day in seen:
+            raise AVGVTradeDateError(AVGV_DUPLICATE_DAY)
+        seen.add(day)
         following = bisect_right(ex_dates, day)
         factor = factors[ex_dates[following]] if following < len(ex_dates) else 1
         rows.append((day, float(bar["c"]) * factor))
+        starts.append(start)
     checked("USD", rows)
-    return {"symbol": "AVGV", "listing": "AVGV", "currency": "USD", "field": "Adj Close", "rows": rows}
+    return {"symbol": "AVGV", "listing": "AVGV", "currency": "USD", "field": "Adj Close",
+            "rows": rows, "bar_starts_ms": starts}
 
 
 def download(out, *, avgv_market=None, avgv_only=False):
@@ -189,12 +268,19 @@ def download(out, *, avgv_market=None, avgv_only=False):
     end=datetime.now(timezone.utc).date()
     start=end-timedelta(days=365*10+3)
     symbols=[] if avgv_only else [symbol for symbol in LISTINGS if symbol != "AVGV"]
+    try:
+        obj = avgv_quote(avgv_market if avgv_market is not None else fetch_avgv_market(end))
+    except AVGVTradeDateError as exc:
+        obj = None
+        report["AVGV"] = {"source": AVGV_HISTORY["source"], "error": str(exc)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        obj = None
+        report["AVGV"] = {"source": AVGV_HISTORY["source"], "error": "本輪未取得 AVGV 同來源行情"}
+    if obj is None and avgv_only and isinstance(out, (str, os.PathLike)) and Path(out).is_file():
+        print(json.dumps(report, ensure_ascii=False))
+        raise RuntimeError(report["AVGV"]["error"])
     with ZipFile(out,"w",ZIP_DEFLATED) as z:
-        try:
-            obj = avgv_quote(avgv_market if avgv_market is not None else fetch_avgv_market(end))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
-            report["AVGV"] = {"source": AVGV_HISTORY["source"], "error": "本輪未取得 AVGV 同來源行情"}
-        else:
+        if obj is not None:
             rows = obj["rows"]
             z.writestr("AVGV.json", json.dumps(obj, separators=(",", ":")))
             report["AVGV"] = {"source": AVGV_HISTORY["source"], "rows": len(rows),

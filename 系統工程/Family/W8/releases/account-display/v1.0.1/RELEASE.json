@@ -1,0 +1,94 @@
+{
+  "release": "Family.AccountDisplay.v1.0.1",
+  "menus": {
+    "02": {
+      "family_menu02.py": {
+        "original_sha256": "db65df986a74c8016646817c40f78ee2307fd3a7a3965cbf6c3721c623e76bde",
+        "sha256": "8dd8a11324e51e110125bff21ab53e52fc48ff22287c58a75a5db8336edb4426"
+      },
+      "family_account_display.py": {
+        "original_sha256": null,
+        "sha256": "30a63af43f5e015064c53168ab898f4ef30156a6a589bacbed8f84053b418e61"
+      }
+    },
+    "03": {
+      "系統工程/Family/W8/family03_plans.py": {
+        "original_sha256": "c9666545f8cec17016339921acb7d0bcb3866a7f28c4dc3bf1cb0b13fac0e099",
+        "sha256": "84b802e23b5f9640fc8440197459be382cdb4c0ee7b137bd7b9062d5a2bdd2d1"
+      },
+      "系統工程/Family/W8/family_account_display.py": {
+        "original_sha256": null,
+        "sha256": "30a63af43f5e015064c53168ab898f4ef30156a6a589bacbed8f84053b418e61"
+      }
+    },
+    "04": {
+      "系統工程/Family/W8/recommendation_report.py": {
+        "original_sha256": "0674c4eacbdf2dca1060d645158687b40b3469097c51df58aba1ea573b13e1c2",
+        "sha256": "2d1b884bffe3a994004f87642400e8691183ba2fc7b89ce5beb84abf0faa6c3e"
+      },
+      "系統工程/Family/W8/sgov_role_source.py": {
+        "original_sha256": "1c6e57244095238a51fb9e78aee1b65f2d1b3f80d45bb327cfb5bdf82e698252",
+        "sha256": "d5b897a826a389f4bbab2fb9848ee830f9eef4896ca22de54d9e34e332f93f63"
+      },
+      "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/Family_LongTerm_V70Ceiling_v1.manifest.json": {
+        "original_sha256": "340167a19434a08804e7367c518dffa49cdf2e03dbe985a516def1da7929ebac",
+        "sha256": "340167a19434a08804e7367c518dffa49cdf2e03dbe985a516def1da7929ebac"
+      },
+      "系統工程/Family/W5/dependency_lock.json": {
+        "original_sha256": "4bd690d737dd1366f5286f696630ea7c872298079b1beef58df98a63f40e1813",
+        "sha256": "344202c26122da7c1511b0e936f5821d64608898d6d087a9cdf8f732946aabce"
+      },
+      "系統工程/Family/W8/family_account_display.py": {
+        "original_sha256": null,
+        "sha256": "30a63af43f5e015064c53168ab898f4ef30156a6a589bacbed8f84053b418e61"
+      }
+    },
+    "06-11": {
+      "runtime/core/系統工程/Family/W8/menu06_11_entry.py": {
+        "original_sha256": "26c577305e1ec2764c993346fd0d988029306ddd0164f60a24975f4aa1205986",
+        "sha256": "27b7189b7f08a6d01c318f90914a9577b657ef860716cabd588e406e1c515d11"
+      },
+      "runtime/core/系統工程/Family/W8/family_account_display.py": {
+        "original_sha256": null,
+        "sha256": "30a63af43f5e015064c53168ab898f4ef30156a6a589bacbed8f84053b418e61"
+      },
+      "runtime/record/系統工程/Family/W8/menu06_11_entry.py": {
+        "original_sha256": "26c577305e1ec2764c993346fd0d988029306ddd0164f60a24975f4aa1205986",
+        "sha256": "27b7189b7f08a6d01c318f90914a9577b657ef860716cabd588e406e1c515d11"
+      },
+      "runtime/record/系統工程/Family/W8/family_account_display.py": {
+        "original_sha256": null,
+        "sha256": "30a63af43f5e015064c53168ab898f4ef30156a6a589bacbed8f84053b418e61"
+      }
+    },
+    "14": {
+      "standalone14/系統工程/Family/W8/menu14_current_analysis.py": {
+        "original_sha256": "05b170c3df407739540f4b87117f357248d3af657f9b81df025680e2e5e5550a",
+        "sha256": "7ea8a5f0bedf1d233ff0ff5e8296e1be539e2685ad10e2483148d30c264d086c"
+      },
+      "standalone14/系統工程/Family/W8/w6_report_workbook.py": {
+        "original_sha256": "1400a8066531378f583de1def492a1f94d67af55604cd1f8d2536b7db8dbeb13",
+        "sha256": "4a692c911b30a4d31ba55f75b690901d3d2316fbda2ecb0cb4f94da6400d6716"
+      },
+      "standalone14/系統工程/Family/W8/w6_member_render.py": {
+        "original_sha256": "bbea018398920e0ee9e62502c326c10bb6b9d30d46d0b6762d972ab17fc2149b",
+        "sha256": "fed614a873ae0e6f03780414f3520fa08f7b41ae303140bdbcca4dd2ff6b84b2"
+      },
+      "standalone14/系統工程/Family/W8/family_account_display.py": {
+        "original_sha256": null,
+        "sha256": "30a63af43f5e015064c53168ab898f4ef30156a6a589bacbed8f84053b418e61"
+      },
+      "活水AI_選單14產報實作與一鍵接線方案.md": {
+        "original_sha256": "19f2d7f2368f813e0edbb9c02f0e08d3ce0b2802f9fce1c2393da494ce7e268c",
+        "sha256": "33f35b3036dda1b5abbb57fd7db6fa693cab0048213814e9cc439da92c1663ab"
+      }
+    }
+  },
+  "baseline_releases": {
+    "02": "R5.5.4",
+    "03": "Family.Menu03.AdoptAndSave.v1.0.23",
+    "04": "93433e9-menu04.17 + 06/11 v1.2.2",
+    "06-11": "Family.Menu06-11.CashSettlement.v1.2.2",
+    "14": "R5.5.4-Family14-v1.3.2"
+  }
+}

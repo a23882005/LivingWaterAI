@@ -25,12 +25,12 @@ jobs:
           from pathlib import Path
           base = Path("系統工程/Family/W8")
           index = json.loads((base / "account-display-current.json").read_text())
-          bundle = base / "releases/account-display/v1.0.0"
+          bundle = base / "releases/account-display/v1.0.1"
           version = json.loads((bundle / "RELEASE.json").read_text())["release"]
           assert version == index["release"]
           assert index["menus"] == ["02", "03", "04", "06-11", "14"]
-          assert index["pack"]["sha256"] == "7e085c2a463f2fae0324b1ed4e89518e0892975edbd26a66c8ecc0e87251147f"
+          assert index["pack"]["sha256"] == "c4a2a092d904fb5a5411e7dfb368f99bb15f2e94900b4a7fd6883130654d0c42"
           PY
-          cd "系統工程/Family/W8/releases/account-display/v1.0.0"
+          cd "系統工程/Family/W8/releases/account-display/v1.0.1"
           sha256sum -c SHA256SUMS.txt
           python test_account_display.py

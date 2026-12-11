@@ -1,23 +1,23 @@
 {
-  "release": "Family.Menu06-11.CashSettlement.v1.2.3",
+  "release": "Family.Menu06-11.CashSettlement.v1.2.4",
   "menus": [
     6,
     11
   ],
   "baseline_sha256": "f24b395b1022ade2562802abca1085c6b52e64bfc21498307b71c9205bd65184",
   "pack": {
-    "url": "https://drive.google.com/file/d/1rs4fQMhL2fhCqFXJcMWCGj92iQJhba5q/view",
-    "sha256": "963425e00e8b0cdd1a0e8aa4fce23568d5219792000865d5127501fe29a1a372",
+    "url": "https://drive.google.com/file/d/1pO9rK8LTWdI0Tf7FxzbfYodiK5UT0ya8/view",
+    "sha256": "a839bfe9ad32ac380e9e1ef1dde9129999c0922defee3ddbb4b18a588e22ccae",
     "entry": "apply_release.py",
     "manifest": "SHA256SUMS.txt",
-    "release_manifest_sha256": "0e8de68737e7336a32c62c51d65d6c44c8268ca9f5aa45a7d916b25d3a4c6191",
-    "files": 29,
-    "commit": "0df1de27502e800e8c3e766397f9cc488ab39fb9"
+    "release_manifest_sha256": "df8357fdca06b895aa3770a17736ebaf7cb3a4305addf97b59a946a0b5786b39",
+    "files": 30,
+    "commit": "ee3ea3fc7e2e1075086e0a4482daf8c4bd53b543"
   },
   "menu04_engine": "93433e9-menu04.18",
   "rollback": {
-    "release": "Family.Menu06-11.CashSettlement.v1.2.2",
-    "url": "https://drive.google.com/file/d/1OHm5cUMnXUfz2fdNbOpsEr_391TSgZmA/view",
-    "sha256": "cf8da8498f52f7b307685cec1491993e15d1746115b658a861a6402498e1babe"
+    "release": "Family.Menu06-11.CashSettlement.v1.2.3",
+    "url": "https://drive.google.com/file/d/1rs4fQMhL2fhCqFXJcMWCGj92iQJhba5q/view",
+    "sha256": "963425e00e8b0cdd1a0e8aa4fce23568d5219792000865d5127501fe29a1a372"
   }
 }

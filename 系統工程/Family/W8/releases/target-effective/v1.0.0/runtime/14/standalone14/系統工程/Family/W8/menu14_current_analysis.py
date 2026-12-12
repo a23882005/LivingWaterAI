@@ -535,9 +535,14 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
         planning['unpriced_symbols'] = sorted(set(planning['unpriced_symbols']) | pending_symbols)
         missing.extend(f"本輪有效持倉待核（{row.get('ticker') or row['instrument_key']}／{row['account_key']}）"
                        for row in pending_positions)
+    display = _load('family_account_display')
+    by_account = display.position_labels(display.snapshot_account_labels(snapshot))
+    booking_accounts = [by_account.get(row['account_key'], display.UNKNOWN)
+                        for row in (*positions, *pending_positions)]
     education = report_inputs.valuation_classroom()
     report_details = {'market': sp500_task, 'market_issue': market_issue, 'planning': planning,
-                      'holdings_rows': holdings_rows, 'valuation_methods': methods, 'education': education}
+                      'holdings_rows': holdings_rows, 'account_labels': by_account,
+                      'holdings_account_labels': booking_accounts, 'valuation_methods': methods, 'education': education}
     report_details.update(reported_unpriced=reported_unpriced, presentation=presentation,
                           execution=execution,
                           holding_marks=[{key: row[key] for key in

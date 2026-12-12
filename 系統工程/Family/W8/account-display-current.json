@@ -1,5 +1,24 @@
 {
-  "release": "Family.AccountDisplay.v1.0.1",
+  "current_base": {
+    "cash": "v1.2.2",
+    "menu02": "R5.5.4",
+    "menu03": "v1.0.23",
+    "menu04": "93433e9-menu04.17",
+    "menu14": "R5.5.4-Family14-v1.3.2"
+  },
+  "menu03_current": {
+    "display_included": true,
+    "release": "Family.Menu03.AdoptAndSave.v1.0.30",
+    "release_index": "https://drive.google.com/file/d/1-F9DwHS6PBZjnXkNPkDXBK6dvx23c7o9/view",
+    "source_commit": "e2f0262d4b804da376224fca32b9880d57c3d88e"
+  },
+  "menu13_original_attachments": true,
+  "menu14_current": {
+    "display_included": true,
+    "release": "R5.5.4-Family14-v1.3.3",
+    "release_index": "https://github.com/a23882005/LivingWaterAI/blob/main/%E7%B3%BB%E7%B5%B1%E5%B7%A5%E7%A8%8B/Family/W8/family-effective-target-current.json",
+    "source_commit": "1c56c3cad5aa50e234573455f492cc90e7a46c6f"
+  },
   "menus": [
     "02",
     "03",
@@ -8,29 +27,10 @@
     "14"
   ],
   "pack": {
-    "url": "https://drive.google.com/file/d/1gkJRIOmeyRMhLzyE77AIpuJuDWVSGbWz/view",
-    "sha256": "c4a2a092d904fb5a5411e7dfb368f99bb15f2e94900b4a7fd6883130654d0c42",
     "entry": "apply_account_display.py",
-    "manifest": "SHA256SUMS.txt"
+    "manifest": "SHA256SUMS.txt",
+    "sha256": "c4a2a092d904fb5a5411e7dfb368f99bb15f2e94900b4a7fd6883130654d0c42",
+    "url": "https://drive.google.com/file/d/1gkJRIOmeyRMhLzyE77AIpuJuDWVSGbWz/view"
   },
-  "current_base": {
-    "menu02": "R5.5.4",
-    "menu03": "v1.0.23",
-    "menu04": "93433e9-menu04.17",
-    "cash": "v1.2.2",
-    "menu14": "R5.5.4-Family14-v1.3.2"
-  },
-  "menu13_original_attachments": true,
-  "menu03_current": {
-    "release": "Family.Menu03.AdoptAndSave.v1.0.29",
-    "display_included": true,
-    "source_commit": "4141cdfd74fd08129da3b3e56673dcc234301e09",
-    "release_index": "https://drive.google.com/file/d/1-F9DwHS6PBZjnXkNPkDXBK6dvx23c7o9/view"
-  },
-  "menu14_current": {
-    "release": "R5.5.4-Family14-v1.3.3",
-    "display_included": true,
-    "source_commit": "1c56c3cad5aa50e234573455f492cc90e7a46c6f",
-    "release_index": "https://github.com/a23882005/LivingWaterAI/blob/main/%E7%B3%BB%E7%B5%B1%E5%B7%A5%E7%A8%8B/Family/W8/family-effective-target-current.json"
-  }
+  "release": "Family.AccountDisplay.v1.0.1"
 }

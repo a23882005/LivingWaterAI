@@ -2,6 +2,7 @@
 from collections import defaultdict
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 import json
@@ -12,20 +13,25 @@ import subprocess
 import tempfile
 import uuid
 
-from importlib.util import module_from_spec as _display_module, spec_from_file_location as _display_spec
+from importlib.util import module_from_spec, spec_from_file_location
+
+
+@lru_cache(maxsize=2)
+def _local_module(name):
+    spec = spec_from_file_location(name, Path(__file__).with_name(name + '.py'))
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _account_display():
-    spec = _display_spec('family_account_display', Path(__file__).with_name('family_account_display.py'))
-    module = _display_module(spec)
-    spec.loader.exec_module(module)
-    return module
+    return _local_module("family_account_display")
 
 
 ROLES = ("主軸", "衛星", "繁星")
 SLOTS = ("方案一", "方案二", "方案三")
 BENCH = ("VT", "VOO", "QQQ")
-COMPARISON_VERSION = "Family.Menu03.AdoptAndSave.v1.0.12"
+COMPARISON_VERSION = "Family.Menu03.AdoptAndSave.v1.0.29"
 POOL_NAME = "家人版03_股票配置候選池_主軸衛星繁星_20261122.xlsx"
 POOL_ID = "19iRgc-lwC_xp3lvYMqsq_b0zmA2E02Cn"
 HISTORY = "查詢舊方案"
@@ -393,6 +399,8 @@ def next_layer(st):
 
 def explain_choices(plans, rows, guide):
     """Apply one member-selected preference set at a time to all six common-period rows."""
+    if rows[0]["歷史試算"]["狀態"] in ("交易日行情待補", "交易日待核"):
+        return []
     reports=[]
     questions=guide.QUESTIONS
     for slot,plan in zip(SLOTS,plans):
@@ -497,20 +505,30 @@ def with_price_sources(history, weights, decisions):
     return {**history, "行情來源": sources} if sources else history
 
 
-def six(plans, prices, exposures, calc, single_stocks=(), *, fx_issue=None, price_decisions=None):
+def six(plans, prices, exposures, calc, single_stocks=(), *, fx_reader=None, fx_issue=None,
+        price_decisions=None):
     allocation=[weights(p) for p in plans]+[{s:100} for s in BENCH]
     relevant=set().union(*allocation)
-    missing=sorted(s for s in relevant if not prices.get(s))
+    present = {symbol: prices[symbol] for symbol in relevant if prices.get(symbol)}
+    missing = sorted(relevant - present.keys())
     common={}
     dates=set()
-    if not fx_issue and not missing and len({prices[s][0] for s in relevant})==1:
-        dates=set.intersection(*(set(prices[s][1]) for s in relevant))
-        common={s:(prices[s][0],{d:prices[s][1][d] for d in dates}) for s in relevant}
+    session_issue = None
+    if not missing:
+        session_issue = _local_module("family03_prices").comparison_session_issue(present)
+        if not session_issue and not fx_issue:
+            if {currency for currency, _ in present.values()} == {"USD", "TWD"}:
+                present, fx_issue = calc.common_currency(present, fx_reader)
+            if not fx_issue and len({currency for currency, _ in present.values()}) == 1:
+                dates = set.intersection(*(set(points) for _, points in present.values()))
+                common = {s: (currency, {day: points[day] for day in dates})
+                          for s, (currency, points) in present.items()}
+    history_issue = session_issue or {"狀態": "待補六組共同幣別與共同日線", "缺行情": missing,
+                                      **(fx_issue or {})}
     period = price_period(dates)
     rows=[]
     for label,w in zip((*SLOTS,*BENCH),allocation):
-        h = (calc.simulate(w, common) if common else
-             {"狀態": "待補六組共同幣別與共同日線", "缺行情": missing, **(fx_issue or {})})
+        h = calc.simulate(w, common) if common else dict(history_issue)
         h.update(period)
         h = with_price_sources(h, w, price_decisions or {})
         look=calc.exposure(w,exposures)
@@ -928,16 +946,16 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         if all_six:
             symbols.update(BENCH)
         prices, price_decisions = comparison_market_data(symbols, meta)
-        prices, fx_issue = calc.common_currency(prices, comparison_market_reader)
         catalog=pool_rows(pool)
         stocks={s for s in catalog["繁星"] if "ETF" not in catalog["繁星"][s]["名稱"]} | {"ZTS"}
         exposures=calc.direct_exposures(symbols,stocks,exposures)
         if all_six:
-            rows = six(plans, prices, exposures, calc, stocks, fx_issue=fx_issue,
+            rows = six(plans, prices, exposures, calc, stocks, fx_reader=comparison_market_reader,
                        price_decisions=price_decisions)
             common = rows[0]["歷史試算"]
             return {"比較版號": COMPARISON_VERSION, "六組比較": rows, "六組行情採用": price_decisions,
                     "六組共同期間": {field: common[field] for field in ("起日", "迄日", "共同觀察筆數")}}
+        prices, fx_issue = calc.common_currency(prices, comparison_market_reader)
         w=weights(plans[0])
         history_result = with_price_sources(fx_issue or calc.simulate(w, prices), w, price_decisions)
         return {"歷史試算":history_result, "共同曝險":calc.exposure(w,exposures),

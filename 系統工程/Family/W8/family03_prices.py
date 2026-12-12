@@ -42,6 +42,59 @@ LISTINGS[VALU_IDENTITY["symbol"]]=(VALU_IDENTITY["market_data"]["yahoo_symbol"],
 LISTINGS["USDTWD"]=("TWD=X","TWD_PER_USD")
 
 
+@lru_cache(maxsize=1)
+def _comparison_calendars():
+    data = json.loads(Path(__file__).with_name("family03_exchange_sessions.json").read_text(encoding="utf-8"))
+    calendars = {}
+    for market, info in data["markets"].items():
+        first, last = map(date.fromisoformat, (info["first_date"], info["through_date"]))
+        closed = set(info["closed_weekdays"])
+        days = (first + timedelta(days=offset) for offset in range((last - first).days + 1))
+        sessions = {day.isoformat() for day in days if day.weekday() < 5} - closed
+        sessions.update(info["weekend_sessions"])
+        calendars[market] = (first.isoformat(), last.isoformat(), sessions)
+    return calendars
+
+
+def _listing_calendar(symbol):
+    if symbol in US:
+        return "US"
+    listing, _ = LISTINGS.get(symbol, ("", ""))
+    if listing.endswith(".TW"):
+        return "TWSE"
+    if listing.endswith(".L"):
+        return "LSE"
+    return None
+
+
+def comparison_session_issue(prices):
+    """Find missing closes from the adopted series before alignment or FX conversion."""
+    first = max(min(points) for _, points in prices.values())
+    last = min(max(points) for _, points in prices.values())
+    if first > last:
+        return None
+    missing, unverified = {}, []
+    calendars = _comparison_calendars()
+    for symbol, (_, points) in sorted(prices.items()):
+        schedule = calendars.get(_listing_calendar(symbol))
+        if schedule is None:
+            unverified.append(symbol)
+            continue
+        valid_from, valid_through, sessions = schedule
+        if first < valid_from or last > valid_through:
+            unverified.append(symbol)
+        gaps = sorted(day for day in sessions - points.keys() if first <= day <= last)
+        if gaps:
+            missing[symbol] = gaps
+    if missing:
+        return {"狀態": "交易日行情待補", "原因": "標的在下列交易日缺收盤價。補齊後再試算六組績效及排名。",
+                "缺漏交易日": missing, **({"日曆待核標的": unverified} if unverified else {})}
+    if unverified:
+        return {"狀態": "交易日待核", "原因": "請核對下列標的掛牌或共同期間的交易日曆，再試算六組。",
+                "日曆待核標的": unverified}
+    return None
+
+
 def lookup_symbol(requested):
     """Only map an exact provider listing to its registered product key."""
     if requested in VALU_IDENTITY["active_selection"]["retired_tickers"]:

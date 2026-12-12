@@ -50,12 +50,12 @@ jobs:
           from pathlib import Path
 
           manifest = json.loads(Path("routing/系統工程/Family/W5/menu04-current-runtime.json").read_text(encoding="utf-8"))
-          assert manifest["release"] == "93433e9-menu04.18"
+          assert manifest["release"] == "93433e9-menu04.19"
           assert manifest["pack"]["entry"] == "menu04_release.py:select04"
-          assert manifest["pack"]["commit"] == "91f6b20158f8cc9a639a1f4ba71c869a8fd8c6d4"
+          assert manifest["pack"]["commit"] == "1ab6e047784f2021ba47f8e26e1d85fa03dc77b8"
           assert manifest["pack"]["layout"] == "standalone"
           assert manifest["pack"]["files"] == 363
-          assert manifest["rollback"]["pack"]["commit"] == "fc6ad0c8880330398474cd392b32a1b3f3075ebd"
+          assert manifest["rollback"]["pack"]["commit"] == "91f6b20158f8cc9a639a1f4ba71c869a8fd8c6d4"
           release_dir = Path("routing/系統工程/Family/W8/releases/menu04/macro-runtime-18")
           build = runpy.run_path(str(release_dir / "build_release.py"))
           macro = manifest["macro_validation"]
@@ -136,10 +136,10 @@ jobs:
 
           assert funding["menus"] == [6, 11]
           assert funding["menu04_engine"] == index["release"]
-          assert cash["version"] == "v1.2.2"
-          assert cash["sha256"] == "cf8da8498f52f7b307685cec1491993e15d1746115b658a861a6402498e1babe"
+          assert cash["version"] == "v1.2.5"
+          assert cash["sha256"] == "f7287552a6edead8fed610ecae3b6e6ade9d5a910d4863cf38469a034b754b8f"
           assert cash["entry"] == "apply_menu04_cash.py"
-          integrated, integrated_checks = verify_cash_release(cash["version"], 29)
+          integrated, integrated_checks = verify_cash_release(cash["version"], 31)
           assert cash["entry"] in integrated_checks
 
           assert funding["release"].startswith(prefix)

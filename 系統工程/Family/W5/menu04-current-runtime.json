@@ -1,18 +1,18 @@
 {
-  "release": "93433e9-menu04.18",
+  "release": "93433e9-menu04.19",
   "pack": {
-    "url": "https://drive.google.com/file/d/1p54NPQZSLcFn2bwh7tKL_PC8jd4W56TZ/view",
-    "sha256": "7ef269f59f597d0947ef412991a8f1d4394d849ec3dded327842d0009069f5e7",
-    "commit": "91f6b20158f8cc9a639a1f4ba71c869a8fd8c6d4",
+    "url": "https://drive.google.com/file/d/1Zl8wC6WTjouPJEelgXBoMz8OpNpM3Fq8/view",
+    "sha256": "98a383ea3b7f57acda518ed5b7cdbe2c2df3668521bfb7c56d37a1a208113b24",
+    "commit": "1ab6e047784f2021ba47f8e26e1d85fa03dc77b8",
     "entry": "menu04_release.py:select04",
     "layout": "standalone",
-    "manifest_sha256": "ee1c993bab48df17abd5252fd7a39385fcdc3226810cd27852cdb544da5df10a",
+    "manifest_sha256": "28ec4282b53c9c9ff192e904083a6d3cc01b58f4ea860df94285c839ecdd5f92",
     "files": 363
   },
   "cash_overlay": {
-    "version": "v1.2.2",
-    "url": "https://drive.google.com/file/d/1OHm5cUMnXUfz2fdNbOpsEr_391TSgZmA/view?usp=drivesdk",
-    "sha256": "cf8da8498f52f7b307685cec1491993e15d1746115b658a861a6402498e1babe",
+    "version": "v1.2.5",
+    "url": "https://drive.google.com/file/d/12TxbBgi3DI4ubw-fUv_5N5UZFaUpAMYq/view",
+    "sha256": "f7287552a6edead8fed610ecae3b6e6ade9d5a910d4863cf38469a034b754b8f",
     "entry": "apply_menu04_cash.py",
     "integrated": true
   },
@@ -41,19 +41,23 @@
     "bond_etf": "V75"
   },
   "rollback": {
-    "release": "93433e9-menu04.17",
+    "release": "93433e9-menu04.18",
     "pack": {
-      "url": "https://drive.google.com/file/d/1GbXbS1toLIDazU0kbNTX1KpO_MOJ5uGW/view?usp=drivesdk",
-      "sha256": "068a4420447451969160527717be0cc04425a3962ec6374a321941a4e1ea98bf",
-      "commit": "fc6ad0c8880330398474cd392b32a1b3f3075ebd",
-      "entry": "menu04_release.py:select04"
+      "url": "https://drive.google.com/file/d/1p54NPQZSLcFn2bwh7tKL_PC8jd4W56TZ/view",
+      "sha256": "7ef269f59f597d0947ef412991a8f1d4394d849ec3dded327842d0009069f5e7",
+      "commit": "91f6b20158f8cc9a639a1f4ba71c869a8fd8c6d4",
+      "entry": "menu04_release.py:select04",
+      "layout": "standalone",
+      "manifest_sha256": "ee1c993bab48df17abd5252fd7a39385fcdc3226810cd27852cdb544da5df10a",
+      "files": 363
     },
     "cash_overlay": {
       "version": "v1.2.2",
       "url": "https://drive.google.com/file/d/1OHm5cUMnXUfz2fdNbOpsEr_391TSgZmA/view?usp=drivesdk",
       "sha256": "cf8da8498f52f7b307685cec1491993e15d1746115b658a861a6402498e1babe",
-      "entry": "apply_menu04_cash.py"
+      "entry": "apply_menu04_cash.py",
+      "integrated": true
     }
   },
-  "verification_scope": "Release .18 already includes the verified cash and account display files. Verify the ZIP and RELEASE.json, extract the standalone pack, and use the existing project Work and select04 entry."
+  "verification_scope": "Release .19 already includes the verified cash and account display files. Verify the ZIP and RELEASE.json, extract the standalone pack, and use the existing project Work and select04 entry."
 }

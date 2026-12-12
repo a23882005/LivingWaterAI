@@ -1,0 +1,36 @@
+{
+  "release": "Family.Menu06-11.CashSettlement.v1.2.5",
+  "menus": [
+    6,
+    11
+  ],
+  "baseline_sha256": "f24b395b1022ade2562802abca1085c6b52e64bfc21498307b71c9205bd65184",
+  "overlay": {
+    "buy_cash": "ccbad63b214af2d2323d6eb4ba53f6029b4d54274975d19018fbda0e71b7ee7f",
+    "cash_movements": "5d2ac08af0d4fa4e6840110a202b324bf6c4a3581db6811b583ae9735a4a96e5",
+    "cash_observation": "d97125e7a1ca8af58ae855d2d30ec0cfae3d1af0268bcfbddd73293fcb159b3a",
+    "funding_handoff": "6ef6c94c775abcad60896aad00892d151d1867f7655a427ff39b446c6e5d39b4",
+    "menu06_11_entry": "26c577305e1ec2764c993346fd0d988029306ddd0164f60a24975f4aa1205986",
+    "menu06_11_flow": "a601c7fd8cd375534e0073397545155c69bb10542fe0fcacc4ab69be56934d9e",
+    "official_mutations": "96c52fb793c3810ce9ebe6ab418c48cf4ea3f9c47bd195fe71ec9f53925a1765",
+    "on_demand_drive_io": "106218cd6b8ecdd870b642ffca2eee1b968321410d0b4ee9a258720a325ef3d3",
+    "on_demand_mutations": "b4e894e3ba1872197f731d66099c7d9a48039ef54d63388a820132d6ae4e5f0d",
+    "private_family_service": "c5e32f6c440644d1ddac039519c8c5b642a9c51211a32bb9c63b6a3073b92982",
+    "trade_flow": "8522ffc61fcb77395fff3b59e7f9abb9122f9429efb6d0bce15fc42b91a0648c"
+  },
+  "menu04_cash_reader": {
+    "baseline_release": "93433e9-menu04.18",
+    "baseline_sha256": "7ef269f59f597d0947ef412991a8f1d4394d849ec3dded327842d0009069f5e7",
+    "files": {
+      "系統工程/C-配置決策引擎＋Mentor整合/正式Runtime/contracts_c7/Family_LongTerm_V70Ceiling_v1.manifest.json": "0af944933971cd0bf9f4727a063d65d7ae068ee8e5ca3a7a45c67058fb94a9e3",
+      "系統工程/Family/W5/dependency_lock.json": "cc4fcafe8a612369518ba26110a2885ccd14315e48d9dff17b1d913959e3849e",
+      "系統工程/Family/W5/family_input.py": "22d5de3aaed7ae7bfed72d71cb1f87f0cf889d9fa34cba8680301d5fa5e320c0",
+      "系統工程/Family/W8/member_settled_funding.py": "6d45ec7443b741a85c79a6a723b73814e462e1b6cffe1be2c66426dfc9adff58",
+      "系統工程/Family/W8/menu04_account_approval.py": "0c26640b869db8a287119e087bcdcddf3051a09d8402b0ca5014a05967a5c73e",
+      "系統工程/Family/W8/native_asset_source.py": "f621929e17f2b81bf04d8ceb09bfbacae58bc69c0c9e9e6f05b74790b9a717fa",
+      "系統工程/Family/W8/on_demand_current_sources.py": "2cedd7fe8d4b0d6b581838020c45d15bec4d690626c8e932a4193efbd1f38e8b",
+      "系統工程/Family/W8/recommendation_report.py": "2d1b884bffe3a994004f87642400e8691183ba2fc7b89ce5beb84abf0faa6c3e",
+      "系統工程/Family/W8/w1_portfolio_observations.py": "8a9a1fa9147ed23c8925b10abdb82cc5a229c7960806e195ac006f897e757f63"
+    }
+  }
+}

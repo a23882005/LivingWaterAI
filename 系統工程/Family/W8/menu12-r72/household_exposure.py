@@ -116,7 +116,7 @@ def calculate(client, rid, cutoff, target, view, evidence, raw):
         base = common+[acct,key,ticker,p.get('quantity',p.get('comparable_amount')),float(mv) if mv is not None else None,asset]
         tail = [p['as_of_utc'],p['currency'],str(rate) if rate else None,str(price) if price else None]
         rows.append(base+['部位']+[None]*12+tail)
-        if asset in ('CASH','BOND','債券','債券ETF'):
+        if asset in ('CASH','BOND','債券','債券ETF') or (data.get(ticker) and all(k.startswith('FI.') for k in data[ticker])):
             continue
         direct = asset in ('STOCK','股票','EQUITY','個股')
         amounts = defaultdict(D)
@@ -134,6 +134,8 @@ def calculate(client, rid, cutoff, target, view, evidence, raw):
                             None,None,None]+tail
                 groups[kind,factor].append((row,ratio))
                 rows.append(row)
+        if not any(amounts.values()) and not data.get(ticker):
+            rows[-1][24:26] = ['未涵蓋', '缺可核對的成分資料']
         for kind in KINDS.values():
             if amounts[kind]>1:
                 rounding[kind].add(src+' 權重合計超過 100%，待核')
@@ -144,7 +146,7 @@ def calculate(client, rid, cutoff, target, view, evidence, raw):
             rows.append(common+[None]*6+[kind]+[None]*9+['未涵蓋','、'.join(sorted(gaps[kind])) or '無適用部位']+[None]*5)
     for (kind,factor), items in groups.items():
         values = [v for r,v in items if v is not None]
-        sources = {r[9] for r,v in items if v is not None and v>0}
+        sources = {r[9] for r,v in items if r[18]>0}
         for r,v in items:
             if v is not None:
                 r[21] = float(sum(values))
@@ -152,6 +154,7 @@ def calculate(client, rid, cutoff, target, view, evidence, raw):
                 r[26] = '多標的重疊' if len(sources)>1 else '單一標的'
             else:
                 r[24] = '未涵蓋'
+                r[26] = '多標的重疊' if len(sources)>1 else '單一標的'
             missing = sorted(gaps[kind] | rounding[kind])
             if r[19] not in BASIS | {'直接持股'}:
                 missing.append('另列，缺分母換算')
@@ -165,12 +168,14 @@ def render(rows):
     out = ['整戶實際持倉重複曝險']
     for r in rows:
         if r[14]=='部位':
+            if r[24]:
+                out.append(f'{r[10]} 未涵蓋，{r[25]}')
             continue
         detail = r[24]
         if r[21] is not None:
             detail += f' {r[21]:.2%}（{r[26]}），{r[8]}/{r[17]} 貢獻 {r[20]:.2%}'
         elif r[18] is not None:
-            detail += f'，{r[17]} 成分 {r[18]:.2%}（{r[19]}）'
+            detail += f'（{r[26]}），{r[17]} 成分 {r[18]:.2%}（{r[19]}）'
         out.append(f"{r[14]} {r[16] or ''} {detail}"+('，待補 '+r[25] if r[25] else ''))
     return '\n'.join(out)
 

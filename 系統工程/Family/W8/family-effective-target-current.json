@@ -1,0 +1,60 @@
+{
+  "release": "Family.EffectiveTarget.v1.0.0",
+  "decision": "Use the confirmed target revision effective at the trusted evaluation time for the same member and purpose.",
+  "menus": {
+    "12": {
+      "release": "Family.Menu12.R7.1",
+      "pack": {
+        "url": "https://drive.google.com/file/d/1gYslbX5VUXF2oWCZp19gS31RkZhXd9Hg/view",
+        "commit": "1c56c3cad5aa50e234573455f492cc90e7a46c6f",
+        "sha256": "5bbb2eacf3541c8aa0f9b93516e46a394a7801a3d3f7f4bd63b588a66cccf6b2",
+        "manifest_sha256": "19b14a7c3bc02290fae820bddc2fc929ef90046a7cbfb3ec10b7ec4bb11c4ddc",
+        "files": 651,
+        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
+      },
+      "rollback": {
+        "url": "https://drive.google.com/file/d/10rIUWja3Q94TJaUVQrSd7aDZ2ORsie8l/view",
+        "commit": "795e1df9c118315de015990c59d6d0c9262baea6",
+        "sha256": "e1ddadfef77820f7c7914604789b79eb78bb3d60bba70cd911d06554df96c5c6"
+      }
+    },
+    "14": {
+      "release": "R5.5.4-Family14-v1.3.3",
+      "pack": {
+        "url": "https://drive.google.com/file/d/1S2ExjGSwGvBfQRWeJ87xuwnJULB5Vl47/view",
+        "commit": "1c56c3cad5aa50e234573455f492cc90e7a46c6f",
+        "sha256": "044eb8ad1a798078027b40a1f9d430d9df4d4ee8a9a38d34186b22c4e92cb1c2",
+        "manifest_sha256": "20a3b073d0cdadc396894809909fe234f57b31c85efb00015c31c22ef458458a",
+        "files": 49,
+        "entry": "standalone14/系統工程/Family/W8/on_demand_project.py:build_project_menu"
+      },
+      "rollback": {
+        "url": "https://drive.google.com/file/d/1zV0uRLEHviwXcVgUYK4GRTFpXBxgIJrQ/view",
+        "commit": "077915d5de69204c2fb0511711931b534723264e",
+        "sha256": "357966435fcfa9878b5fa994d4c4a2edd5d675e6cf0bf74392dd938d737dd0fe"
+      }
+    },
+    "04": {
+      "release": "93433e9-menu04.20",
+      "pack": {
+        "url": "https://drive.google.com/file/d/13vbd3G_uTKN5ZiaNBo1PY9LoHWopaqaM/view",
+        "commit": "1c56c3cad5aa50e234573455f492cc90e7a46c6f",
+        "sha256": "5bc33362ab1e23dc7d4e2ac47e12c90056a8eb8b0edbd1e411326709182124eb",
+        "manifest_sha256": "0041df71e379c95a736cba3b768b8c529a8a9f64d879f46449c903f75749e550",
+        "files": 364,
+        "entry": "menu04_release.py:select04"
+      },
+      "rollback": {
+        "url": "https://drive.google.com/file/d/1Zl8wC6WTjouPJEelgXBoMz8OpNpM3Fq8/view",
+        "commit": "1ab6e047784f2021ba47f8e26e1d85fa03dc77b8",
+        "sha256": "98a383ea3b7f57acda518ed5b7cdbe2c2df3668521bfb7c56d37a1a208113b24"
+      }
+    }
+  },
+  "isolated_verification": {
+    "cases_per_menu_per_member": 8,
+    "actual_passed": 96,
+    "result": "https://drive.google.com/file/d/1nfRZrNX75_Qzqea11oPHSbQp7hNqu1A_/view"
+  },
+  "trade_authorization": "NONE"
+}

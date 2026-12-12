@@ -1,0 +1,55 @@
+--- a/系統工程/Family/W8/holdings_review.py
++++ b/系統工程/Family/W8/holdings_review.py
+@@ -122,7 +122,7 @@
+ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
+                   approved_target_source, load_module, valuation_provider=None,
+                   draft_dir=None, framework_runner=None, framework_source_producer=None,
+-                  review_stager=None, adoption_stager=None):
++                  review_stager=None, adoption_stager=None, exposure=None):
+     """Bind to trusted source parameters. The chat payload cannot choose a file."""
+     target_key = TARGET_KEYS[login_account]
+ 
+@@ -247,6 +247,23 @@
+                   "overview": overview, "checks": checks,
+                   "text": _render_overview(selection, overview) + "\n\n"
+                   + _render_checks(checks, suggestion)}
++        if exposure is not None and not (save or adopt):
++            engine = load_module(Path(__file__).with_name("household_exposure.py"), "family12_exposure")
++            rid = draft["review_id"] if draft else exposure.get("review_id")
++            if not rid:
++                rid = uuid4().hex
++            rows = engine.calculate(snapshot["client_id"], rid, as_of, selection, overview,
++                                    evidence, exposure["benchmark"])
++            result["exposure"] = {"version": engine.VERSION, "rows": rows, "status": "PENDING"}
++            result["text"] += "\n\n" + engine.render(rows)
++            try:
++                file_id = engine.persist(exposure["store"], snapshot["client_id"], rows)
++            except (KeyError, ValueError, OSError, RuntimeError, PermissionError) as exc:
++                result["exposure"]["reason"] = str(exc)
++                result["text"] += "\n本戶健檢 Excel 待寫回核對。"
++            else:
++                result["exposure"].update(status="VERIFIED", file_id=file_id)
++                result["text"] += "\n已讀回本戶 Excel「12 重複曝險」。"
+         if suggestion is not None:
+             result["suggestion"] = suggestion
+             result["text"] += "\n\n" + _render_suggestion(suggestion)
+--- a/系統工程/Family/W8/on_demand_project.py
++++ b/系統工程/Family/W8/on_demand_project.py
+@@ -115,7 +115,7 @@
+                        family12_valuation_provider=None, family12_draft_dir=None,
+                        family12_framework_source_producer=None,
+                        review_writeback_backend=None, review_writeback_lock_dir=None,
+-                       writeback_document_id=None):
++                       writeback_document_id=None, family12_exposure=None):
+     """Return the existing W7 menu without using a permanent Python host.
+ 
+     For menu 12 confirmation, the trusted executor supplies a freshly read
+@@ -193,7 +193,7 @@
+         official_file_id=official_drive_file_id,
+         downloaded_file_id=family12_downloaded_file_id,
+         approved_target_source=approved_review_source,
+-        load_module=_load, valuation_provider=family12_valuation_provider,
++        load_module=_load, valuation_provider=family12_valuation_provider, exposure=family12_exposure,
+         draft_dir=family12_draft_dir, framework_runner=run_original_framework,
+         framework_source_producer=family12_framework_source_producer,
+         review_stager=stager.stage_holdings_review if stager is not None else None,

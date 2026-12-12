@@ -135,7 +135,7 @@ def test_missing(case):
     assert all(x[21] is None for x in calc(r,s))
     for x in p:
         x.update(asset_type='ETF',ticker='X')
-    assert sum(x[24]=='未涵蓋' for x in calc(r,s))==4
+    assert sum(x[24]=='未涵蓋' and x[14]!='部位' for x in calc(r,s))==4
 
 
 def test_retry(case):

@@ -50,12 +50,12 @@ jobs:
           from pathlib import Path
 
           manifest = json.loads(Path("routing/系統工程/Family/W5/menu04-current-runtime.json").read_text(encoding="utf-8"))
-          assert manifest["release"] == "93433e9-menu04.19"
+          assert manifest["release"] == "93433e9-menu04.20"
           assert manifest["pack"]["entry"] == "menu04_release.py:select04"
-          assert manifest["pack"]["commit"] == "1ab6e047784f2021ba47f8e26e1d85fa03dc77b8"
+          assert manifest["pack"]["commit"] == "1c56c3cad5aa50e234573455f492cc90e7a46c6f"
           assert manifest["pack"]["layout"] == "standalone"
-          assert manifest["pack"]["files"] == 363
-          assert manifest["rollback"]["pack"]["commit"] == "91f6b20158f8cc9a639a1f4ba71c869a8fd8c6d4"
+          assert manifest["pack"]["files"] == 364
+          assert manifest["rollback"]["pack"]["commit"] == "1ab6e047784f2021ba47f8e26e1d85fa03dc77b8"
           release_dir = Path("routing/系統工程/Family/W8/releases/menu04/macro-runtime-18")
           build = runpy.run_path(str(release_dir / "build_release.py"))
           macro = manifest["macro_validation"]
@@ -126,8 +126,8 @@ jobs:
               assert release["release"] == prefix + version
               assert release["menus"] == [6, 11]
               reader = release["menu04_cash_reader"]
-              assert reader["baseline_sha256"] == index["rollback"]["pack"]["sha256"]
-              assert reader["baseline_release"] == index["rollback"]["release"]
+              assert reader["baseline_sha256"] == cash["reader_base"]["sha256"]
+              assert reader["baseline_release"] == cash["reader_base"]["release"]
               for name, expected in reader["files"].items():
                   assert checks[f"runtime/menu04/{name}"] == expected
               for name, expected in release["overlay"].items():

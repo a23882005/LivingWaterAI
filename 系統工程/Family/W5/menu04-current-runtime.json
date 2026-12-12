@@ -14,7 +14,11 @@
     "url": "https://drive.google.com/file/d/12TxbBgi3DI4ubw-fUv_5N5UZFaUpAMYq/view",
     "sha256": "f7287552a6edead8fed610ecae3b6e6ade9d5a910d4863cf38469a034b754b8f",
     "entry": "apply_menu04_cash.py",
-    "integrated": true
+    "integrated": true,
+    "reader_base": {
+      "release": "93433e9-menu04.18",
+      "sha256": "7ef269f59f597d0947ef412991a8f1d4394d849ec3dded327842d0009069f5e7"
+    }
   },
   "account_display": {
     "version": "Family.AccountDisplay.v1.0.1",

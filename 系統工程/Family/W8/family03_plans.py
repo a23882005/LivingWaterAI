@@ -955,10 +955,16 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             common = rows[0]["歷史試算"]
             return {"比較版號": COMPARISON_VERSION, "六組比較": rows, "六組行情採用": price_decisions,
                     "六組共同期間": {field: common[field] for field in ("起日", "迄日", "共同觀察筆數")}}
-        prices, fx_issue = calc.common_currency(prices, comparison_market_reader)
         w=weights(plans[0])
-        history_result = with_price_sources(fx_issue or calc.simulate(w, prices), w, price_decisions)
-        return {"歷史試算":history_result, "共同曝險":calc.exposure(w,exposures),
+        session_issue = None
+        if prices and all(series and series[1] for series in prices.values()):
+            session_issue = _local_module("family03_prices").comparison_session_issue(prices)
+        if session_issue and session_issue.get("缺漏交易日"):
+            history_result = {**session_issue, "原因": "標的在下列開市日缺收盤價，這次暫停顯示本方案績效。"}
+        else:
+            prices, fx_issue = calc.common_currency(prices, comparison_market_reader)
+            history_result = fx_issue or calc.simulate(w, prices)
+        return {"歷史試算":with_price_sources(history_result, w, price_decisions), "共同曝險":calc.exposure(w,exposures),
                 "行情採用":price_decisions}
 
     def comparison_market_data(symbols, meta):

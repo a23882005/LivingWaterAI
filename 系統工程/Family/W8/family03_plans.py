@@ -447,7 +447,7 @@ def price_period(days):
 
 def comparison_prices(original, original_basis, update):
     """Keep verified observations unless an update can extend them consistently."""
-    prices = original
+    prices, adopted_basis = original, original_basis
     method = "原歷史" if original else "缺行情"
     decision = {}
     if update:
@@ -455,6 +455,8 @@ def comparison_prices(original, original_basis, update):
         basis = update.get("basis")
         reason = update.get("error")
         decision["更新來源"] = update["source"]
+        if declared_source := update.get("declared_source"):
+            decision["更新檔聲明來源"] = declared_source
         if candidate:
             window = price_period(candidate[1])
             decision["更新期間"] = {"起日": window["起日"], "迄日": window["迄日"], "筆數": len(candidate[1])}
@@ -462,7 +464,8 @@ def comparison_prices(original, original_basis, update):
         if not reason and not standalone and (not basis or original and basis != original_basis):
             reason = "還原基準未核對"
         if not reason and not original:
-            prices, method = candidate, "既有單一來源" if standalone else "本輪已核行情"
+            prices, adopted_basis = candidate, basis
+            method = "既有單一來源" if standalone else "本輪已核行情"
         elif not reason:
             previous = original[1]
             incoming = candidate[1]
@@ -474,18 +477,27 @@ def comparison_prices(original, original_basis, update):
             elif not overlap:
                 reason = "沒有重疊日期"
             elif previous.keys() <= incoming.keys():
-                prices, method = candidate, "完整更新"
+                prices, adopted_basis, method = candidate, basis, "完整更新"
             else:
                 # Keep the exact original values for the overlapping dates.
                 prices, method = (original[0], {**incoming, **previous}), "原歷史加相容更新"
         if reason:
             decision["未採用原因"] = reason
+    if prices:
+        source = adopted_basis[3] if adopted_basis else None
+        decision["採用來源"] = source.strip() if isinstance(source, str) and source.strip() else "來源待核"
     window = price_period(prices[1] if prices else ())
     return prices, {**decision, "採用": method, "起日": window["起日"], "迄日": window["迄日"],
                     "筆數": window["共同觀察筆數"]}
 
 
-def six(plans, prices, exposures, calc, single_stocks=(), *, fx_issue=None):
+def with_price_sources(history, weights, decisions):
+    sources = {symbol: source for symbol in weights
+               if (source := decisions.get(symbol, {}).get("採用來源"))}
+    return {**history, "行情來源": sources} if sources else history
+
+
+def six(plans, prices, exposures, calc, single_stocks=(), *, fx_issue=None, price_decisions=None):
     allocation=[weights(p) for p in plans]+[{s:100} for s in BENCH]
     relevant=set().union(*allocation)
     missing=sorted(s for s in relevant if not prices.get(s))
@@ -500,6 +512,7 @@ def six(plans, prices, exposures, calc, single_stocks=(), *, fx_issue=None):
         h = (calc.simulate(w, common) if common else
              {"狀態": "待補六組共同幣別與共同日線", "缺行情": missing, **(fx_issue or {})})
         h.update(period)
+        h = with_price_sources(h, w, price_decisions or {})
         look=calc.exposure(w,exposures)
         biggest=max(w,key=w.get)
         rows.append({"名稱":label,"股票桶百分比":w,"歷史試算":h,"共同曝險":look,
@@ -662,9 +675,11 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                                     "起日":None, "迄日":None, "筆數":0}}
             meta,_=calc.workbook(bench)
             prices, decisions = comparison_market_data([symbol], meta)
+            w = {symbol: 100}
+            history_result = with_price_sources(calc.simulate(w, prices), w, decisions)
             return {"status":"FAMILY03_RESEARCH","代碼":symbol,"唯讀":True,
                     **({"查詢代碼":requested} if requested != symbol else {}),
-                    "單檔歷史":calc.simulate({symbol:100},prices), "行情採用":decisions[symbol],
+                    "單檔歷史":history_result, "行情採用":decisions[symbol],
                     "候選池":[r for r in ROLES if symbol in catalog[r]],
                     "補入方式":"想列入共用名單時，依核准分類更新 B 候選表，重新開啟 03 即會讀入。"}
         if action=="history":
@@ -744,7 +759,8 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 prices, decisions = comparison_market_data(options, meta)
                 for s,card in info["候選資料"].items():
                     card["B 基準資料"]={k:(v.isoformat() if hasattr(v,"isoformat") else v) for k in guide.FIELDS if (v:=meta[s].get(k)) is not None} if s in meta else {}
-                    card["單檔歷史"]=calc.simulate({s:100},{s:prices[s]})
+                    w = {s: 100}
+                    card["單檔歷史"] = with_price_sources(calc.simulate(w, {s: prices[s]}), w, decisions)
                     card["行情採用"] = decisions[s]
                 lesson={"主軸":"core","衛星":"sat","繁星":"star"}[role]
             elif key=="weight_band":
@@ -917,12 +933,14 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         stocks={s for s in catalog["繁星"] if "ETF" not in catalog["繁星"][s]["名稱"]} | {"ZTS"}
         exposures=calc.direct_exposures(symbols,stocks,exposures)
         if all_six:
-            rows = six(plans, prices, exposures, calc, stocks, fx_issue=fx_issue)
+            rows = six(plans, prices, exposures, calc, stocks, fx_issue=fx_issue,
+                       price_decisions=price_decisions)
             common = rows[0]["歷史試算"]
             return {"比較版號": COMPARISON_VERSION, "六組比較": rows, "六組行情採用": price_decisions,
                     "六組共同期間": {field: common[field] for field in ("起日", "迄日", "共同觀察筆數")}}
         w=weights(plans[0])
-        return {"歷史試算":fx_issue or calc.simulate(w,prices), "共同曝險":calc.exposure(w,exposures),
+        history_result = with_price_sources(fx_issue or calc.simulate(w, prices), w, price_decisions)
+        return {"歷史試算":history_result, "共同曝險":calc.exposure(w,exposures),
                 "行情採用":price_decisions}
 
     def comparison_market_data(symbols, meta):

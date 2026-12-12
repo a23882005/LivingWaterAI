@@ -133,7 +133,7 @@ def series(symbol, meta, *, with_basis=False):
         values = {row["Date"]: float(row[origin["field"]])
                   for row in csv.DictReader(StringIO(data.decode("utf-8")))}
         result = (origin["currency"], values)
-        basis = tuple(origin[key] for key in ("listing", "currency", "field", "source"))
+        basis = (origin["listing"], origin["currency"], origin["field"], origin.get("source"))
         return (result, basis) if with_basis else result
     if symbol == "0050":
         group, name, currency = "taiwan", "0050.TW", "TWD"
@@ -214,7 +214,7 @@ def simulate(weights, series_by_asset):
             "Calmar":cagr/dd if dd else None, "回撤前高點":dates[peak_at] if dd else None,
             "回撤最低點":dates[bottom] if dd else None, "回到前高日期":recovery if dd else None,
             "回復天數":(date.fromisoformat(recovery)-date.fromisoformat(dates[peak_at])).days if dd and recovery else None,
-            "口徑":"Yahoo 還原收盤價、期初配置後持有、未扣個人稅費。用共同交易日；Sharpe 無風險利率及 Sortino 門檻暫設零，年化按 252 日。"}
+            "口徑":"還原收盤價、期初配置後持有、未扣個人稅費。用共同交易日；Sharpe 無風險利率及 Sortino 門檻暫設零，年化按 252 日。"}
 
 
 def common_currency(prices, verified_reader):

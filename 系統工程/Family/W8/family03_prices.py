@@ -135,41 +135,47 @@ def reader(path):
             item = manifest.get("items", {}).get(symbol, {}) if avgv else {}
             if not isinstance(item, dict):
                 item = {}
+            source = item.get("source", manifest.get("source"))
+            evidence = {"source": path.name}
+            if isinstance(source, str) and source.strip():
+                evidence["declared_source"] = source.strip()
             if not listing or symbol+".json" not in z.namelist():
                 if avgv and with_evidence and item.get("error"):
                     reason = item["error"]
                     if not isinstance(reason, str) or reason not in AVGV_TRADE_DATE_ERRORS:
                         reason = "本輪未取得 AVGV 同來源行情"
-                    return {"source": path.name, "error": reason}
+                    return {**evidence, "error": reason}
                 return None
             obj=json.loads(z.read(symbol+".json"))
             if (obj.get("symbol"),obj.get("listing"),obj.get("currency"),obj.get("field"))!=(
                     symbol,*listing,"Adj Close" if symbol!="USDTWD" else "Close"):
                 if with_evidence:
-                    return {"source": path.name, "error": "商品掛牌、幣別或價格欄位不符"}
+                    return {**evidence, "error": "商品掛牌、幣別或價格欄位不符"}
                 if avgv or symbol == VALU_IDENTITY["symbol"]:
                     return None
                 raise ValueError("行情商品或幣別不符")
-            if avgv and item.get("source", manifest.get("source")) != AVGV_HISTORY["source"]:
+            if avgv and source != AVGV_HISTORY["source"]:
                 if with_evidence:
-                    return {"source": path.name, "error": "AVGV 還原行情來源不符"}
+                    return {**evidence, "error": "AVGV 還原行情來源不符"}
                 return None
             if avgv:
                 try:
                     data = _avgv_archive_rows(obj)
                 except AVGVTradeDateError as exc:
-                    return {"source": path.name, "error": str(exc)} if with_evidence else None
+                    return {**evidence, "error": str(exc)} if with_evidence else None
                 except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
-                    return {"source": path.name, "error": "日期、行情或檔案格式未核對"} if with_evidence else None
+                    return {**evidence, "error": "日期、行情或檔案格式未核對"} if with_evidence else None
                 if with_evidence:
-                    return {"source": path.name, "series": data,
+                    return {**evidence, "series": data,
                             "basis": (*listing, obj["field"], AVGV_HISTORY["source"])}
                 return data
             if with_evidence:
                 data = checked(listing[1], obj["rows"])
                 source = json.loads(z.read("manifest.json")).get("source") if "manifest.json" in z.namelist() else None
                 basis = (*listing, obj["field"], source) if source == PROVIDER else None
-                return {"source": path.name, "series": data, "basis": basis}
+                if isinstance(source, str) and source.strip():
+                    evidence["declared_source"] = source.strip()
+                return {**evidence, "series": data, "basis": basis}
             if symbol == VALU_IDENTITY["symbol"]:
                 try:
                     return checked(listing[1], obj["rows"])

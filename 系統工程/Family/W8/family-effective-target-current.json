@@ -3,8 +3,16 @@
   "decision": "Use the confirmed target revision effective at the trusted evaluation time for the same member and purpose.",
   "menus": {
     "12": {
-      "release": "Family.Menu12.R7.1",
+      "release": "Family.Menu12.R7.2",
       "pack": {
+        "url": "https://drive.google.com/file/d/1vwr-8rJDmB0-z0tS5rQ-HLD5pOQY1CEy/view",
+        "commit": "4fd68c5b581936f46c511f9738f923a67841d69f",
+        "sha256": "f165b3d87d2ed682502b5623589ac6eb0fde84c71ec2d975d18ab5abab40f3b0",
+        "manifest_sha256": "2fa29b096d5f3b772944b429d563b02628182ae258dea127633be99de3ffa30a",
+        "files": 653,
+        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
+      },
+      "rollback": {
         "url": "https://drive.google.com/file/d/1gYslbX5VUXF2oWCZp19gS31RkZhXd9Hg/view",
         "commit": "1c56c3cad5aa50e234573455f492cc90e7a46c6f",
         "sha256": "5bbb2eacf3541c8aa0f9b93516e46a394a7801a3d3f7f4bd63b588a66cccf6b2",
@@ -12,10 +20,12 @@
         "files": 651,
         "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
       },
-      "rollback": {
-        "url": "https://drive.google.com/file/d/10rIUWja3Q94TJaUVQrSd7aDZ2ORsie8l/view",
-        "commit": "795e1df9c118315de015990c59d6d0c9262baea6",
-        "sha256": "e1ddadfef77820f7c7914604789b79eb78bb3d60bba70cd911d06554df96c5c6"
+      "household_exposure": {
+        "worksheet": "12 重複曝險",
+        "source": "W8/menu12-r72",
+        "isolated": "https://drive.google.com/file/d/1EtrLIOp0S2ReoJuMxDHTyFanYJmFdayv/view",
+        "verified_cases": 99,
+        "live_writeback": "requires member-bound revision-conditional store; pending original-conversation verification"
       }
     },
     "14": {

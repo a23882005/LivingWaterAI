@@ -3,8 +3,16 @@
   "decision": "Use the confirmed target revision effective at the trusted evaluation time for the same member and purpose.",
   "menus": {
     "12": {
-      "release": "Family.Menu12.R7.3",
+      "release": "Family.Menu12.R7.4",
       "pack": {
+        "url": "https://drive.google.com/file/d/12Ea5qBDhk0SACKk_grOJk6FllpWy-4FY/view",
+        "commit": "f10908f858e037b368b2ebd0d58c2f12da56c2f2",
+        "sha256": "f8792eaee632631f29f812497b3c02c57c80e06b30bbd0905a37ca7e6e502e02",
+        "manifest_sha256": "9ac8abe3415b266108ce9eaa545a2d62170936431308e1531f6190d612b007b0",
+        "files": 659,
+        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
+      },
+      "rollback": {
         "url": "https://drive.google.com/file/d/1pyH4vKZbK1DhEOLA6eSkHh_usaIufbhd/view",
         "commit": "084d33901976601fa9d59079fcf17da530db3e48",
         "sha256": "5494378594e3ca7ed3ac942f6067f2cfdd35512706e4555fbe876cc925d3e98a",
@@ -12,22 +20,25 @@
         "files": 657,
         "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
       },
-      "rollback": {
-        "url": "https://drive.google.com/file/d/1vwr-8rJDmB0-z0tS5rQ-HLD5pOQY1CEy/view",
-        "commit": "4fd68c5b581936f46c511f9738f923a67841d69f",
-        "sha256": "f165b3d87d2ed682502b5623589ac6eb0fde84c71ec2d975d18ab5abab40f3b0",
-        "manifest_sha256": "2fa29b096d5f3b772944b429d563b02628182ae258dea127633be99de3ffa30a",
-        "files": 653,
-        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
-      },
       "household_exposure": {
         "worksheet": "12 重複曝險",
-        "source": "W8/menu12-r73",
+        "source": "W8/menu12-r74",
         "live_writeback": "Docs revision-conditional coordinator, locked backup, same-ID Excel update, independent readback",
-        "tests_passed": 116,
+        "tests_passed": 177,
         "legacy_isolated": "https://drive.google.com/file/d/1EtrLIOp0S2ReoJuMxDHTyFanYJmFdayv/view",
         "official_workbooks_verified": 4,
-        "dated_market_receipt": "https://drive.google.com/file/d/18FiyFOcrhMguPpw98JQjRV-ud3480DeK/view"
+        "dated_market_receipt": "https://drive.google.com/file/d/18FiyFOcrhMguPpw98JQjRV-ud3480DeK/view",
+        "baseline_acceptance": "https://drive.google.com/file/d/1EtrLIOp0S2ReoJuMxDHTyFanYJmFdayv/view",
+        "historical_comparison": {
+          "readable_menu12_versions": [
+            "R7.2",
+            "R7.3",
+            "R7.4"
+          ],
+          "isolated_households": 4,
+          "isolated_cases": 24,
+          "program_subtests": 2
+        }
       }
     },
     "14": {

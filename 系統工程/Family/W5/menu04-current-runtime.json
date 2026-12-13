@@ -1,12 +1,12 @@
 {
-  "release": "93433e9-menu04.22",
+  "release": "93433e9-menu04.23",
   "pack": {
-    "url": "https://drive.google.com/file/d/1u23uhIG62dBRpXm2BzARoiSO3AVM8kes/view",
-    "sha256": "fdbade0d265a38fea828074a1edfcd5f6f70e8516d572ca6bc5d68265fcf0535",
-    "commit": "c2502190bc5c414b1bc580bb7929fbdc103e817f",
+    "url": "https://drive.google.com/file/d/120Gxpwq2UjFRwp14Lh7NAwT-2wzjSd3e/view",
+    "sha256": "0dc2444f8ac44d036d3a7f511e8d5046925e03230e4ff2a4189567c0e9fbb1a2",
+    "commit": "b66b88fc5b0b0d0fc31992243c7df8d42431f2d0",
     "entry": "menu04_release.py:select04",
     "layout": "standalone",
-    "manifest_sha256": "5855dc1953d8f2ad327df41f8210d70a668e4da9d40006917b25676394acb015",
+    "manifest_sha256": "616d1baead7f82c20b62c2de2cf5eb702698a7ad25b831a6ba01faee5ab0218b",
     "files": 365
   },
   "cash_overlay": {
@@ -45,14 +45,14 @@
     "bond_etf": "V75"
   },
   "rollback": {
-    "release": "93433e9-menu04.21",
+    "release": "93433e9-menu04.22",
     "pack": {
-      "url": "https://drive.google.com/file/d/1lcK_30ZmbIxduIjVAuuGYc9sFE3uOsM2/view",
-      "sha256": "161714632f8fbea126cc764c735dca44a58e4cdb80f377fdac4c8c353217a800",
-      "commit": "b930f59fa30448d15123dc009fc2c602fd0fe485",
+      "url": "https://drive.google.com/file/d/1u23uhIG62dBRpXm2BzARoiSO3AVM8kes/view",
+      "sha256": "fdbade0d265a38fea828074a1edfcd5f6f70e8516d572ca6bc5d68265fcf0535",
+      "commit": "c2502190bc5c414b1bc580bb7929fbdc103e817f",
       "entry": "menu04_release.py:select04",
       "layout": "standalone",
-      "manifest_sha256": "07a8c5ed5a3a947e936b02e5127e7a31df87c9c451f743f5ffc8a0f4d9ae8675",
+      "manifest_sha256": "5855dc1953d8f2ad327df41f8210d70a668e4da9d40006917b25676394acb015",
       "files": 365
     },
     "cash_overlay": {
@@ -72,5 +72,5 @@
       "sha256": "c4a2a092d904fb5a5411e7dfb368f99bb15f2e94900b4a7fd6883130654d0c42"
     }
   },
-  "verification_scope": "Release .22 includes .21 raw and wrapped snapshot support and verified account classification. Use the existing select04 entry and bundled cash overlay."
+  "verification_scope": "Keep other-account report rows when a verified broker order summary is shown. Verify raw and wrapped holdings, missing orders and cross-account snapshots through select04."
 }

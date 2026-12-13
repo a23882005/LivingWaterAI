@@ -62,6 +62,7 @@ def exposure(weights, rows):
     by_id = defaultdict(dict)
     holding_sources = defaultdict(set)
     holding_names = defaultdict(set)
+    historical = defaultdict(list)
     direct_holdings = []
     pending = []
     for row in rows:
@@ -75,6 +76,14 @@ def exposure(weights, rows):
                 or not isfinite(weight)):
             continue
         observed = str(row["As_of_Date"])[:10]
+        quality = {flag.strip().upper() for flag in str(row.get("Quality_Flag") or "").split("|")}
+        if "STALE" in quality:
+            basis = HOLDING_BASES.get(unit, unit) if item.startswith("HOLDING.") else unit
+            historical[item, basis].append({
+                "標的": symbol, "資料日期": observed, "原權重": weight, "原單位": unit,
+                "來源": row.get("Source_URL"), "資料品質": row.get("Quality_Flag"),
+            })
+            continue
         part = {"股票桶占比百分點": round(weights[symbol] * weight, 4), "資料日期": observed}
         if item.startswith("SECTOR."):
             by_id[item, unit][symbol] = part
@@ -88,7 +97,6 @@ def exposure(weights, rows):
                 direct_holdings.append((item, basis, symbol))
             continue
         url = str(row.get("Source_URL") or "").strip()
-        quality = str(row.get("Quality_Flag") or "").split("|")
         if not url or "FALLBACK_USED" in quality:
             continue
         try:
@@ -115,7 +123,9 @@ def exposure(weights, rows):
 
     for item, basis, symbol in direct_holdings:
         parts = by_id.get((item, basis))
-        if parts and symbol not in parts and (item, symbol) not in holding_sources:
+        if parts is None and (item, basis) in historical:
+            parts = by_id[item, basis]
+        if parts is not None and symbol not in parts and (item, symbol) not in holding_sources:
             parts[symbol] = {"股票桶占比百分點": round(weights[symbol], 4), "資料日期": "直接持股",
                              "原單位": "% of direct security", "來源": "方案直接持股"}
     labels = {item: min(names, key=lambda name: (
@@ -125,7 +135,17 @@ def exposure(weights, rows):
               "基準": unit, "來自": parts,
               "已知合計百分點": round(sum(v["股票桶占比百分點"] for v in parts.values()), 4)}
              for (item, unit), parts in by_id.items() if len(parts) >= 2]
-    return {"共同曝險": sorted(items, key=lambda r: -r["已知合計百分點"]),
+    references = []
+    for (item, basis), proofs in sorted(historical.items()):
+        parts = by_id.get((item, basis), {})
+        missing = sorted({proof["標的"] for proof in proofs} - parts.keys())
+        references.append({"項目": item, "基準": basis, "歷史參考": proofs})
+        if missing:
+            pending.append({"項目": item, "基準": basis, "過期待補標的": missing, "來自": parts,
+                            "已知合計百分點": round(sum(p["股票桶占比百分點"] for p in parts.values()), 4)
+                            if parts else None, "原因": "部分成分已標過期，當輪待補"})
+    return {**({"歷史參考": references} if references else {}),
+            "共同曝險": sorted(items, key=lambda r: -r["已知合計百分點"]),
             "範圍": "只列股票部位的已知共同曝險。各基金資料日可能不同，未列項目仍可能重疊。",
             **({"共同曝險待核": pending} if pending else {})}
 

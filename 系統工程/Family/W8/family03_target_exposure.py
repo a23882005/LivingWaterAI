@@ -68,6 +68,8 @@ def calculate(preview, stock_weights, book, evaluated_at):
     totals = defaultdict(dict)
     holdings = defaultdict(list)
     separate = defaultdict(list)
+    historical = defaultdict(list)
+    current_components = set()
     for (factor, ticker, original), candidates in sorted(evidence.items()):
         category = dimension(factor)
         direct = metadata.get(ticker, {}).get("資產類型") == "個股"
@@ -77,7 +79,10 @@ def calculate(preview, stock_weights, book, evaluated_at):
             proof = {"標的": ticker, "原因子": original, "原權重": row["Exposure_Weight"], "原單位": unit,
                      "資料日期": str(row["As_of_Date"])[:10], "來源": row["Source_URL"],
                      "資料品質": row["Quality_Flag"]}
-            quality = str(row.get("Quality_Flag") or "").split("|")
+            quality = {flag.strip().upper() for flag in str(row.get("Quality_Flag") or "").split("|")}
+            if "STALE" in quality:
+                historical[factor].append({**proof, "狀態": "已標過期"})
+                continue
             if "FALLBACK_USED" in quality and not (direct and unit == "% of direct security"):
                 issues[ticker, category].add("部分因子只有替代資料")
                 continue
@@ -105,6 +110,7 @@ def calculate(preview, stock_weights, book, evaluated_at):
             "整戶百分比": percent(Decimal(stocks[ticker]) * rate / 10_000),
             "來源明細": [row for _, sources in components for row in sources],
         }
+        current_components.update((factor, ticker, component["原因子"]) for component, _ in components)
 
     # Every verified individual stock contributes exactly once to its own company.
     for ticker, whole_units in sorted(stocks.items()):
@@ -118,16 +124,23 @@ def calculate(preview, stock_weights, book, evaluated_at):
                                  "識別來源": item.get("主要來源URL"),
                                  "名稱": item.get("正式名稱")}
 
-    all_factors = sorted(totals.keys() | separate.keys())
+    all_factors = sorted(totals.keys() | separate.keys() | historical.keys())
     items = []
     covered = defaultdict(set)
+    expired_categories = set()
     for factor in all_factors:
         contributions = list(totals[factor].values())
         category = dimension(factor)
+        pending = {
+            part["標的"] for part in historical[factor]
+            if (factor, part["標的"], part["原因子"]) not in current_components
+            and totals[factor].get(part["標的"], {}).get("原單位") != "% of direct security"
+        }
+        expired_categories.update((ticker, category) for ticker in pending)
         covered[category].update(totals[factor])
         if not contributions:
             status = "未涵蓋"
-        elif set(totals[factor]) != set(stocks) or separate[factor] or any(
+        elif pending or set(totals[factor]) != set(stocks) or separate[factor] or any(
                 issues[ticker, category] for ticker in totals[factor]):
             status = "已知至少"
         else:
@@ -137,19 +150,26 @@ def calculate(preview, stock_weights, book, evaluated_at):
             label = "Alphabet（GOOGL 與 GOOG）"
         if not label:
             label = next((part["名稱"] for part in contributions if part.get("名稱")), factor)
-        items.append({"因子": factor, "類別": category, "名稱": label,
-                      "整戶已知百分比": percent(sum(Decimal(str(row["整戶百分比"])) for row in contributions))
-                      if contributions else None,
-                      "涵蓋": status, "已知來源類型": "多標的重疊"
-                      if sum(row["整戶百分比"] > 0 for row in contributions) > 1 else
-                      "單一部位" if contributions else None,
-                      "貢獻": contributions, "其他分母": separate[factor],
-                      "未涵蓋標的": sorted(set(stocks) - totals[factor].keys())})
+        item = {"因子": factor, "類別": category, "名稱": label,
+                "整戶已知百分比": percent(sum(Decimal(str(row["整戶百分比"])) for row in contributions))
+                if contributions else None,
+                "涵蓋": status, "已知來源類型": "多標的重疊"
+                if sum(row["整戶百分比"] > 0 for row in contributions) > 1 else
+                "單一部位" if contributions else None,
+                "貢獻": contributions, "其他分母": separate[factor],
+                "未涵蓋標的": sorted((set(stocks) - totals[factor].keys()) | pending)}
+        if historical[factor]:
+            item["歷史參考"] = historical[factor]
+        if pending:
+            item["過期待補標的"] = sorted(pending)
+        items.append(item)
     return {
         "分母": "整戶目標，含保留現金及非股票部位",
         "涵蓋": [{"標的": ticker, "整戶目標百分比": percent(Decimal(value)/10_000),
                   "項目": {category: {"狀態": "有已知資料" if ticker in covered[category] else "未涵蓋",
-                                    "說明": sorted(issues[ticker, category])}
+                                    "說明": sorted(issues[ticker, category] | (
+                                        {"部分成分已標過期，當輪資料待補"}
+                                        if (ticker, category) in expired_categories else set()))}
                            for category in DIMENSIONS.values()}}
                  for ticker, value in sorted(stocks.items())],
         "項目": sorted(items, key=lambda item: (
@@ -161,10 +181,11 @@ def exposure_side(factor, row, stock_units, metadata):
     """Distinguish a proven zero from an unmeasured part of the portfolio."""
     parts = {part["標的"]: part for part in row.get("貢獻", ())}
     other_basis = {part["標的"] for part in row.get("其他分母", ())}
+    stale = set(row.get("過期待補標的", ()))
     missing = {}
     for ticker, weight in stock_units.items():
         direct = metadata.get(ticker, {}).get("資產類型") == "個股"
-        if ticker in parts and ticker not in other_basis:
+        if ticker in parts and ticker not in other_basis and ticker not in stale:
             continue
         if direct and factor.startswith("HOLDING.") and company_factor(ticker) != factor:
             continue  # A verified company share has no exposure to a different company.
@@ -172,13 +193,17 @@ def exposure_side(factor, row, stock_units, metadata):
     value = row.get("整戶已知百分比")
     if value is None and not missing:
         value = 0.0
-    return {
+    side = {
         "整戶已知百分比": value,
         "涵蓋": "未涵蓋" if value is None else "已知至少" if missing else "已知",
         "未涵蓋標的": sorted(missing),
         "其他分母": row.get("其他分母", []),
         "貢獻": list(parts.values()),
-    }, parts, missing
+    }
+    for field in ("歷史參考", "過期待補標的"):
+        if field in row:
+            side[field] = row[field]
+    return side, parts, missing
 
 
 def exposure_delta(old, new, old_missing, new_missing):
@@ -275,12 +300,17 @@ def compare_to_official(baseline, preview, equity, book):
             "差異狀態": ("資料涵蓋不同，分列各自已知值" if not same_coverage else
                          "兩邊有未涵蓋部分，差異僅列已知比重" if old_missing else "可比較"),
         }
+        if old.get("過期待補標的") or new.get("過期待補標的"):
+            row["可列入升降榜"] = False
         categories[dimension(factor)].append(row)
 
     groups = []
     for label, rows in categories.items():
         rows.sort(key=lambda row: (row["差異百分點"] is None, -abs(row["差異百分點"] or 0), row["因子"]))
-        groups.append({"類別": label, "主要差異": rows[:5], "其餘差異": rows[5:]})
+        main = [row for row in rows if row.get("可列入升降榜", True)][:5]
+        main_factors = {row["因子"] for row in main}
+        groups.append({"類別": label, "主要差異": main,
+                       "其餘差異": [row for row in rows if row["因子"] not in main_factors]})
     return {**result, "分母": original["分母"], "成分資料截至": day,
             "標的涵蓋": {"原正式目標": original["涵蓋"], "新方案": proposed["涵蓋"]},
             "分類": groups}

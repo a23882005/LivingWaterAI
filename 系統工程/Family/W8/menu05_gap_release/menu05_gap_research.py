@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.2"
+RELEASE = "Family.Menu05.GapResearch.v1.1.3"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",
@@ -201,7 +201,7 @@ def _terms(raw, today):
         return {}
     return {key: raw[key] for key in (
         "annual_fee", "structure", "liquidity", "tracking_difference", "trading_cost",
-        "tax_consideration", "concentration", "currency_risk", "facts", "source",
+        "comparison_basis", "bid_ask_spread", "tax_consideration", "concentration", "currency_risk", "facts", "source",
         "exposure_objective",
     ) if raw.get(key) is not None}
 
@@ -573,6 +573,91 @@ def _basis(raw):
             "missing": []}
 
 
+# Public search vocabulary. Household text and arbitrary classification labels stay local.
+MARKETS = {"ex_us": "非美已開發及新興市場", "developed_ex_us": "非美已開發市場",
+           "emerging": "新興市場"}
+PARTS = {"ex_us": {"developed_ex_us", "emerging"}, "developed_ex_us": {"developed_ex_us"},
+         "emerging": {"emerging"}}
+
+
+def _discovery_criteria(gap):
+    market = gap.get("market")
+    if not market:
+        words = gap.get("description", "")
+        market = next((code for term, code in (("美國以外", "ex_us"), ("非美", "ex_us"),
+                      ("新興市場", "emerging"), ("已開發市場", "developed_ex_us")) if term in words), None)
+        if market == "ex_us" and "已開發" in words and "新興" not in words:
+            market = "developed_ex_us"
+    if not market:
+        return {}
+    return {"asset_class": "equity_etf", "market": market,
+            "breadth": "across_markets", "single_fund": gap.get("single_fund", "一檔" in gap.get("description", "")),
+            "purpose": gap.get("purpose", "expand")}
+
+
+def _scope_fit(product, criteria, holdings):
+    scope = product["market_scope"]
+    wanted = criteria["market"]
+    actual = PARTS.get(scope, set())
+    target = PARTS[wanted]
+    fit = 0
+    if product["kind"] == "etf" and not _nonstandard_objective(product["exposure_objective"]):
+        if actual == target:
+            fit = 3
+        elif actual & target:
+            fit = 2 if target <= actual else 1
+    held = any((row.get("ticker"), row.get("venue"), row.get("currency")) == product["listing"]
+               for row in holdings)
+    duplicate_index = any(row.get("index_id") == product["index_id"] for row in holdings if row.get("index_id"))
+    return fit, int(criteria["purpose"] == "tilt" or not (held or duplicate_index))
+
+
+def _discover(products, criteria, bases, gap):
+    holdings = [row for b in bases if b["origin"] in {"current_holdings", "user_specified"} for row in b["positions"]]
+    holdings = [dict(row, index_id=peer["index_id"] if peer else None)
+                for row in holdings for peer in [_resolve(products, row.get("ticker"),
+                                               venue=row.get("venue"), currency=row.get("currency"))]]
+    groups = {}
+    for product in products:
+        groups.setdefault(product["listing"], []).append(product)
+    ranked = []
+    for listing, rows in groups.items():
+        product = rows[0]
+        if len({(r["market_scope"], r["isin"], r["kind"], r["index_id"]) for r in rows}) > 1:
+            product = dict(product, market_scope="")
+        if criteria:
+            rank = _scope_fit(product, criteria, holdings)
+        else:
+            profile = _profile(product, gap.get("dimension"))
+            level = _known(profile, gap.get("key")) if profile else None
+            benefit = (level if gap.get("direction") != "decrease" else ONE - level) if level is not None else ZERO
+            rank = (int(level is not None), benefit)
+        ranked.append((rank, listing, product))
+    # Compare published costs only inside a like-for-like cohort. Missing
+    # fields, different conventions and conflicting tradeoffs remain ties.
+    for key in {entry[0] for entry in ranked}:
+        cohort = [entry for entry in ranked if entry[0] == key]
+        terms = [entry[2]["product_terms"] for entry in cohort]
+        comparable = (len(cohort) > 1 and len({entry[2]["index_id"] for entry in cohort}) == 1
+                      and bool(cohort[0][2]["index_id"]) and all(terms)
+                      and all(t.get("comparison_basis") == terms[0].get("comparison_basis") for t in terms)
+                      and bool(terms[0].get("comparison_basis"))
+                      and len({entry[2]["market_scope"] for entry in cohort}) == 1)
+        metrics = []
+        if comparable:
+            for t in terms:
+                values = [_number(t.get(field)) for field in ("annual_fee", "tracking_difference", "bid_ask_spread")]
+                if None in values or values[0] < 0 or values[2] < 0:
+                    break
+                metrics.append((values[0], abs(values[1]), values[2]))
+        for n, entry in enumerate(cohort):
+            dominated = (len(metrics) == len(cohort) and any(
+                all(a <= b for a, b in zip(other, metrics[n])) and other != metrics[n] for other in metrics))
+            ranked[ranked.index(entry)] = (key + (int(not dominated),), entry[1], entry[2])
+    ranked.sort(key=lambda entry: (-entry[0][0], -entry[0][1], -entry[0][2], entry[1]))
+    return ranked
+
+
 def _request(payload):
     allowed = {"intent", "tickers", "gap", "baseline", "scenario", "research_reason", "change_evidence"}
     if not isinstance(payload, dict) or payload.keys() - allowed or payload.get("intent") not in INTENTS:
@@ -582,8 +667,10 @@ def _request(payload):
             or len(set(tickers)) != len(tickers)):
         raise ValueError("INVALID_CANDIDATE_TICKERS")
     gap = payload.get("gap") or {}
-    if (not isinstance(gap, dict) or gap.keys() - {"description", "dimension", "key", "direction", "purpose", "role"}
+    if (not isinstance(gap, dict) or gap.keys() - {"description", "dimension", "key", "direction", "purpose", "role", "market", "single_fund"}
             or gap.get("dimension") not in {None, "country", "sector", "issuer", "factor"}
+            or gap.get("market") not in {None, *MARKETS}
+            or ("single_fund" in gap and not isinstance(gap["single_fund"], bool))
             or gap.get("direction", "increase") not in {"increase", "decrease"}
             or gap.get("purpose") not in {None, "expand", "tilt"}
             or gap.get("role") not in {None, *ROLES}
@@ -646,7 +733,9 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
         output["route"] = "03" if intent == "allocation" else "04"
     if intent == "fill_gap" and not _text(gap.get("description")):
         return dict(output, status="NEEDS_CRITERIA", question="你希望核心或整個組合補上哪一個缺口？")
-    if not tickers and intent == "fill_gap" and not (gap.get("dimension") and gap.get("key")):
+    discover = not tickers and intent == "fill_gap"
+    criteria = _discovery_criteria(gap) if discover else {}
+    if discover and not criteria and not (gap.get("dimension") and gap.get("key")):
         return dict(output, status="NEEDS_CRITERIA", question="這個缺口要用哪一項地區、產業、公司或因子曝險來比較？")
     if not tickers and intent != "fill_gap":
         if output.get("route"):
@@ -658,13 +747,25 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
                "baseline_tickers": research_tickers(
                    [row["ticker"] for row in baseline["positions"] if row.get("ticker")], policy
                )[0] if baseline else []}
+    if discover:
+        request["baseline_tickers"] = []
+        if criteria:
+            request.update(criteria)
+            request["dimension"], request["exposure_key"] = "country", criteria["market"]
+        elif not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", str(request["exposure_key"])):
+            request["exposure_key"] = None
     if fetcher is None:
         return dict(output, status="TOOL_FETCH_REQUIRED", operation="research_facts",
                     public_query=request, next_evidence="發行人、交易所或指數公司資料")
     today = datetime.now(timezone.utc).date()
     venues = VENUES | {_venue(alias): policy["listing"]["exchange"] for alias in policy["listing_aliases"]}
     products = _get_facts(fetcher, request, today, venues, policy, limit=16)
-    snapshot = read_snapshot() if read_snapshot else None
+    try:
+        snapshot = read_snapshot() if read_snapshot else None
+    except (FileNotFoundError, TimeoutError):
+        if not discover:
+            raise
+        snapshot = None
     bases = _private_bases(snapshot, identity, target_reader, venues) if snapshot is not None else []
     if baseline:
         bases.append(baseline)
@@ -674,7 +775,7 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
     # Look up each authorized listing individually without sending quantities,
     # weights, household identity, or a portfolio description to search.
     lookups = set()
-    for basis in bases:
+    for basis in ([] if discover else bases):
         for row in basis["positions"]:
             symbol = row.get("ticker")
             if (symbol and symbol.split(".", 1)[0] not in retired_symbols
@@ -685,9 +786,13 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
                 products.extend(_get_facts(fetcher, {"tickers": [symbol]}, today, venues, policy, limit=4))
     candidate_requests = tickers or [p["ticker"] for p in supplied_candidates
                                     if p["ticker"] not in request["baseline_tickers"]]
+    ranked = _discover(supplied_candidates, criteria, bases, gap) if discover else []
+    if discover:
+        candidates = [(p["ticker"], p) for _, _, p in ranked[:8]]
+    else:
+        candidates = [(symbol, _resolve(supplied_candidates, symbol)) for symbol in candidate_requests[:8]]
     seen = set()
-    for ticker in candidate_requests[:8]:
-        candidate = _resolve(supplied_candidates, ticker)
+    for ticker, candidate in candidates:
         if not candidate:
             output["candidate_instruments"].append({
                 "ticker": ticker, "role": None, "conclusion": "INSUFFICIENT",
@@ -764,6 +869,34 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
             if held is None:
                 item["holding_comparison_message"] = "無法確認是否為同一檔"
         output["candidate_instruments"].append(item)
+    if discover and not criteria and ranked:
+        best = ranked[0][0]
+        leaders = [p["ticker"] for rank, _, p in ranked[:8] if rank == best and rank[0]]
+        output.update(research_first=leaders, verified_candidate_count=len(ranked),
+                      research_summary=("先研究" + "、".join(leaders) + "，官方曝險資料最符合本次方向。")
+                      if leaders else "候選缺可比的官方曝險資料。")
+    if criteria:
+        first = ranked[0][0] if ranked else None
+        leaders = [p["ticker"] for score, _, p in ranked[:8] if score == first and score[0] == 3]
+        output["verified_candidate_count"] = len(ranked)
+        output["research_first"] = leaders
+        output["research_summary"] = (
+            "先研究" + "、".join(leaders) + "，因為官方範圍符合" + MARKETS[criteria["market"]]
+            + "，一檔即可涵蓋。" if leaders else "目前已取得的官方資料尚無法確認有一檔完整符合。")
+        if leaders and first[1] == 0:
+            output["research_summary"] += "本戶已有相同商品或指數，增加的是原有曝險。"
+        for item, (_, _, product) in zip(output["candidate_instruments"], ranked):
+            scope = product["market_scope"]
+            if product["method_source"]:
+                item["scope_evidence"] = product["method_source"]
+            item["research_use"] = ("適合研究" + MARKETS[scope]) if scope in MARKETS else "待補官方投資範圍"
+            if scope not in MARKETS:
+                item["next_evidence"] = "發行人或指數公司的正式投資範圍"
+            if item.get("held_in_current_portfolio"):
+                item["holding_comparison_message"] = "本戶已持有；再增加會加重原部位。"
+            elif not any(a["qualitative_exposure"] != "UNKNOWN" and a["basis"] == "current_holdings"
+                         for a in item["comparisons"]):
+                item["holding_comparison_message"] = "尚未確認與你現有持倉的重疊"
     output["bases"] = [{key: basis.get(key) for key in ("origin", "label", "scope", "version", "as_of", "missing", "positions")}
                        for basis in bases]
     if not output["candidate_instruments"]:

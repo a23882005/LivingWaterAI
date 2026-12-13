@@ -81,7 +81,7 @@ snap["tables"]["final_target_allocation"] = [
 ]
 
 
-def execute(cls, payload, *, use_facts=True):
+def execute(cls, payload, *, use_facts=True, discovered=None):
     counts[cls.household] = counts.get(cls.household, 0) + 1
     member = cls.household
     key = member + "20001208110000"
@@ -120,7 +120,7 @@ def execute(cls, payload, *, use_facts=True):
 
     def public(operation, query, maximum):
         assert operation == "research_facts"
-        assert not set(query) - {"tickers", "discover", "dimension", "exposure_key", "role", "baseline_tickers"}
+        assert not set(query) - {"tickers", "discover", "dimension", "exposure_key", "role", "baseline_tickers", "asset_class", "market", "breadth", "single_fund", "purpose"}
         observations["public"].append(query)
         wanted = list(dict.fromkeys(query["tickers"] + query.get("baseline_tickers", [])))
         assert "VALL" not in wanted
@@ -128,6 +128,8 @@ def execute(cls, payload, *, use_facts=True):
             # A provider can return the historic listing along with the active
             # fund listing, without the application requesting a VALL quote.
             wanted.append("VALL")
+        if discovered is not None and query.get("discover"):
+            return discovered[:maximum]
         if query.get("discover"):
             wanted.extend(["TECH", "FLAT"])
         return [exact[t] for t in wanted if t in exact][:maximum]
@@ -277,7 +279,45 @@ def listing_price(cls):
     finally:
         exact["VALU"] = previous
 
-cases = [same_index_different_risk,denominator,stated_holdings,genuine_gap,partial_overlap,listing_price]
+def discovery(cls):
+    def row(symbol, scope):
+        return dict(etf(symbol, scope), market_scope=scope)
+
+    def check(rows, market, compare=False):
+        payload = {"intent": "fill_gap", "compare_holdings": compare,
+                   "gap": {"description": "私人話語及金額四萬元", "market": market,
+                           "single_fund": True, "purpose": "expand"}}
+        result, events = execute(cls, payload, discovered=rows)
+        assert len(events["public"]) == 1
+        query = events["public"][0]
+        assert query == {"tickers": [], "discover": True, "dimension": "country",
+                         "exposure_key": market, "role": None, "baseline_tickers": [],
+                         "asset_class": "equity_etf", "market": market, "single_fund": True,
+                         "breadth": "across_markets", "purpose": "expand"}
+        assert len(result["candidate_instruments"]) <= 8
+        assert result["verified_candidate_count"] == len(rows)
+        return result
+
+    rows = [row("REG" + str(i), "developed_ex_us") for i in range(7)]
+    rows += [row("EMX", "emerging"), row("BROAD", "ex_us")]
+    ordinary = check(rows, "ex_us", True)
+    assert ordinary["research_first"] == ["BROAD"]
+    assert "尚未確認" in ordinary["candidate_instruments"][0]["holding_comparison_message"]
+    focused = check(rows, "emerging")
+    assert focused["research_first"] == ["EMX"]
+    renamed = [dict(r, ticker="X" + str(i)) for i,r in enumerate(rows)]
+    assert check(renamed[::-1], "ex_us")["research_first"] == ["X8"]
+    missing = [dict(rows[-1], method_source=None), rows[7]]
+    assert not check(missing, "ex_us")["research_first"]
+    assert "正式投資範圍" in check(missing, "ex_us")["candidate_instruments"][-1]["next_evidence"]
+    assert not check(rows[:8], "ex_us")["research_first"]
+    tie = check([rows[-1],dict(rows[-1],ticker="EQUAL")], "ex_us")
+    assert set(tie["research_first"]) == {"BROAD", "EQUAL"}
+    return {"ninth": ordinary["research_summary"], "focused": focused["research_summary"],
+            "renamed": "X8", "missing_scope": True, "private_query_count": 0,
+            "returned_eight_only": True, "tie": tie["research_first"]}
+
+cases = [same_index_different_risk,denominator,stated_holdings,genuine_gap,partial_overlap,listing_price,discovery]
 report = {}
 for cls in members:
     result = []

@@ -1,0 +1,83 @@
+--- a/系統工程/Family/W8/recommendation_report.py
++++ b/系統工程/Family/W8/recommendation_report.py
+@@ -189,10 +189,6 @@
+     owner = request['owner']
+     title = report['analysis_result'].get('account_label') or _account_display().account_title(owner.get('funding_domain'), owner.get('broker'))
+     intro.insert(1, f'本輪帳戶分類為「{title}」。資金與持倉仍按本戶同帳、同幣的已核資料。')
+-    for item in report.get('other_account_coverage', []):
+-        holding = item['holding_source']
+-        label = '其他帳戶' if item['status'] == 'OTHER_ACCOUNT' else '帳戶歸屬待核'
+-        intro.append(f"{label}｜{holding.get('account_key') or '待核'}｜{item['symbol']}｜{holding.get('quantity') or '未定'} 股")
+     broker=report.get('broker_readonly_source')
+     if broker is not None:
+         source=broker['order_source']
+@@ -203,6 +199,10 @@
+             intro[-1]='已保留逐筆核對的券商掛單。掛單資料未齊的標的，扣除掛單後的投入參考列待定。'
+         intro.append('券商現金總額 '+money(broker['cash']['total'],request['owner']['currency'])+
+             '。融資購買力與帳戶available funds未轉作現金。')
++    for item in report.get('other_account_coverage', []):
++        holding = item['holding_source']
++        label = '其他帳戶' if item['status'] == 'OTHER_ACCOUNT' else '帳戶歸屬待核'
++        intro.append(f"{label}｜{holding.get('account_key') or '待核'}｜{item['symbol']}｜{holding.get('quantity') or '未定'} 股")
+     if report.get('cash_trial') is not None:
+         intro.append(cash_availability_text(report['cash_trial'], broker['cash'] if broker is not None else None))
+     approval = report.get('approved_account_planning')
+--- a/tests/verify_menu04_account_scope.py
++++ b/tests/verify_menu04_account_scope.py
+@@ -28,7 +28,8 @@
+                      ('DOMESTIC_SECURITIES' if domestic else 'OVERSEAS_SECURITIES', currency))
+         conn.execute('UPDATE portfolio_instrument SET ticker="0050",instrument_key="TW0050",quote_currency=?',(currency,))
+         conn.execute('UPDATE portfolio_position SET instrument_key="TW0050",quantity_decimal="100"')
+-        conn.execute('ALTER TABLE portfolio_position DROP COLUMN source_row')
++        if scenario != 'snapshot_wrapped':
++            conn.execute('ALTER TABLE portfolio_position DROP COLUMN source_row')
+         conn.execute('UPDATE account_broker_link SET broker_key=?',(broker,))
+         conn.execute('UPDATE funding_account_domain_link SET currency_code=?',(currency,))
+         conn.execute('UPDATE currency_registry SET currency_code=?',(currency,))
+@@ -36,11 +37,11 @@
+         conn.execute('UPDATE cash_balance_snapshot SET reported_cash_minor=6000000,reserved_minor=2000000,currency_code=?',(currency,))
+         conn.execute('DROP VIEW cash_available_view')
+         conn.execute("CREATE VIEW cash_available_view AS SELECT *, 'VERIFIED' AS available_state, reported_cash_minor-reserved_minor AS available_minor FROM cash_balance_snapshot")
+-        if scenario in ('other','unknown','foreign'):
++        if scenario in ('other','unknown','foreign','snapshot_other'):
+             key = None if scenario == 'unknown' else 'OTHER-K'
+             conn.execute('INSERT INTO portfolio_position SELECT client_id,?,instrument_key,as_of_utc,"15" FROM portfolio_position',(key,))
+             if key:
+-                other_client = client if scenario == 'other' else 'separate-owner'
++                other_client = client if scenario in ('other','snapshot_other') else 'separate-owner'
+                 conn.execute('INSERT INTO account_ownership SELECT client_id,?,?,"VERIFIED",as_of_utc FROM account_ownership',(key, other_client))
+     before = db.read_bytes()
+     snapshot = read_snapshot(db, expected_client_id=client)
+@@ -87,17 +88,18 @@
+     assert db.read_bytes()==before and report['trade_action']=='NO_TRADE'
+     if scenario.startswith('snapshot'):
+         proof = report['broker_readonly_source']['order_source']
+-        assert proof['complete_for_open_order_exposure'] == (scenario == 'snapshot')
+-        assert proof['active_orders'] == ([] if scenario == 'snapshot' else None)
++        assert proof['complete_for_open_order_exposure'] == (scenario != 'snapshot_missing_orders')
++        assert proof['active_orders'] == ([] if scenario != 'snapshot_missing_orders' else None)
++        print('orders', proof['status'], 'active', proof['active_orders'])
+     if snapshot_only:
+         print(household, scenario, '0050=100 approved=40000 snapshot PASS')
+         return
+     scope = report['other_account_coverage']
+-    if scenario in ('other','unknown'):
++    if scenario in ('other','unknown','snapshot_other'):
+         other, = scope
+         assert other['holding_source']['quantity']=='15'
+-        assert other['status']==('OTHER_ACCOUNT' if scenario=='other' else 'ANALYSIS_BLOCKED')
+-        assert [x['code'] for x in other['issues']]==([] if scenario=='other' else ['ACCOUNT_SCOPE_MAPPING_REQUIRED'])
++        assert other['status']==('OTHER_ACCOUNT' if scenario in ('other','snapshot_other') else 'ANALYSIS_BLOCKED')
++        assert [x['code'] for x in other['issues']]==([] if scenario in ('other','snapshot_other') else ['ACCOUNT_SCOPE_MAPPING_REQUIRED'])
+     else:
+         assert not scope, scope
+     title = '國內證券戶' if domestic else '海外證券帳戶'
+@@ -123,7 +125,7 @@
+     cache.mkdir(parents=True)
+     (cache / 'manifest.json').write_text(json.dumps({'items': {}}))
+     sys.path[:0]=[str(root),str(root/'系統工程/Family/W5'),str(root/'系統工程/Family/W8')]
+-    scenarios = ('only','other','unknown','foreign','overseas','snapshot','snapshot_missing_orders')
++    scenarios = ('only','other','unknown','foreign','overseas','snapshot','snapshot_missing_orders','snapshot_wrapped','snapshot_other')
+     for scenario in (('snapshot','snapshot_missing_orders') if args.snapshot_only else scenarios):
+         with TemporaryDirectory() as directory:
+             run(root,Path(directory),args.household,scenario,args.snapshot_only)

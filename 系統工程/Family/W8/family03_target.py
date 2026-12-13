@@ -285,6 +285,85 @@ def target_order(row):
     return effective, effective > confirmed, confirmed, row["version_no"]
 
 
+def effective_target(snapshot, target_key, cutoff):
+    eligible = [
+        row for row in snapshot["tables"]["final_target_version"]
+        if row["target_key"] == target_key and row.get("client_id") == snapshot.get("client_id")
+        and selectable_target(row, cutoff)
+    ]
+    return max(eligible, key=target_order, default=None)
+
+
+def target_lines(snapshot, target_key, version):
+    client = snapshot.get("client_id")
+    return (line for line in snapshot["tables"]["final_target_allocation"]
+            if line["target_key"] == target_key and line["version_no"] == version
+            and line.get("client_id", client) == client)
+
+
+def target_instruments(snapshot):
+    client = snapshot.get("client_id")
+    return {row["instrument_key"]: row for row in snapshot["tables"]["portfolio_instrument"]
+            if row.get("client_id", client) == client}
+
+
+def exposure_identity(item, metadata, lookup_symbol):
+    """Use B evidence only for the listed product held in the official target."""
+    ticker = item.get("ticker")
+    if not ticker:
+        return None
+    market = market_key(item.get("exchange_code"))
+    currency = (item.get("quote_currency") or "").strip().upper()
+    symbol = ticker
+    if symbol not in metadata:
+        if (not lookup_symbol or item.get("identity_state") not in (None, "KNOWN")
+                or not market or not currency or currency == "UNKNOWN"):
+            return None
+        symbol = lookup_symbol(ticker.strip().upper())
+    row = metadata.get(symbol)
+    if not row:
+        return None
+    venues = benchmark_venues(symbol, row, "" if currency == "UNKNOWN" else currency)
+    if not venues or (market and market not in venues and market != market_key(row["主要掛牌/市場"])):
+        return None
+    return symbol
+
+
+def target_exposure_baseline(snapshot, target_key, cutoff, metadata, lookup_symbol):
+    """Capture the immutable allocation used for display in this draft round."""
+    stamp = cutoff.astimezone(timezone.utc).isoformat()
+    chosen = effective_target(snapshot, target_key, cutoff)
+    if chosen is None:
+        return {"截止UTC": stamp, "狀態": "首次設定"}
+    version = chosen["version_no"]
+    _, effective = target_times(chosen)
+    base = {"截止UTC": stamp, "狀態": "可比較", "版次": version,
+            "生效UTC": effective.astimezone(timezone.utc).isoformat()
+            if chosen.get("effective_at_utc") or chosen.get("confirmed_at_utc") or chosen.get("created_at_utc")
+            else None}
+    instruments = target_instruments(snapshot)
+    units, stocks = {}, {}
+    for line in target_lines(snapshot, target_key, version):
+        key, amount = line["instrument_key"], line["weight_units"]
+        item = instruments.get(key)
+        if not item or type(amount) is not int or amount <= 0:
+            return {**base, "狀態": "原配置資料待核"}
+        identity = exposure_identity(item, metadata, lookup_symbol)
+        kind = item["instrument_type"]
+        known_bond = identity and is_bond_label(metadata[identity])
+        if kind in ("BOND", "CASH") or known_bond:
+            symbol = key
+        else:
+            # A different/unverified listing is a distinct, uncovered source.
+            symbol = identity or (item.get("ticker") or key) + "〔掛牌或成分待核〕"
+            stocks[symbol] = True
+        units[symbol] = units.get(symbol, 0) + amount
+    if sum(units.values()) != 1_000_000:
+        return {**base, "狀態": "原配置資料待核"}
+    stock_units = {symbol: units[symbol] for symbol in stocks}
+    return {**base, "每百萬單位": units, "股票部位": stock_units}
+
+
 def stock_listings(stock_weights, metadata):
     return {symbol: (market_key(metadata.get(symbol, {}).get("主要掛牌/市場")),
                      metadata.get(symbol, {}).get("基礎幣別"))
@@ -298,7 +377,6 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
         raise ValueError("請先指定本人的股票方案")
     if any(retired_ticker(symbol) for symbol in stock_weights):
         return {"status":"FAMILY03_RETIRED_LISTING", "text":"此舊方案含歷史掛牌。現行採用倫敦美元 VALU，舊方案與本戶原目標保留。"}
-    tables = snapshot["tables"]
     cutoff = target_date(evaluated_at) if isinstance(evaluated_at, str) else (
         evaluated_at or datetime.now(timezone.utc))
     if cutoff.utcoffset() is None:
@@ -308,12 +386,8 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
             return preview
         return {**preview, "目標重複曝險": exposure(preview, stock_weights, cutoff.date().isoformat())}
 
-    eligible = [
-        row for row in tables["final_target_version"]
-        if row["target_key"] == target_key and row.get("client_id") == snapshot.get("client_id")
-        and selectable_target(row, cutoff)
-    ]
-    if not eligible:
+    latest = effective_target(snapshot, target_key, cutoff)
+    if latest is None:
         if document_source is not None:
             approved = document_source()
             available_at = approved["trusted_approved_target_source"].get("source_available_at")
@@ -322,15 +396,12 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
             preview = document_preview(final, stock_weights, revision, snapshot, approved, target_key=target_key)
             return show({**preview, "股票掛牌": stock_listings(stock_weights, benchmark_metadata())})
         raise ValueError("尚缺本輪已生效的完整正式配置")
-    latest = max(eligible, key=target_order)
     version = latest["version_no"]
-    instruments = {r["instrument_key"]: r for r in tables["portfolio_instrument"]}
+    instruments = target_instruments(snapshot)
     metadata = benchmark_metadata()
     equity_units, retained, existing = 0, {}, {}
     roles = {}
-    for line in tables["final_target_allocation"]:
-        if line["target_key"] != target_key or line["version_no"] != version:
-            continue
+    for line in target_lines(snapshot, target_key, version):
         key = line["instrument_key"]
         item = instruments[key]
         symbol = item["ticker"] or key

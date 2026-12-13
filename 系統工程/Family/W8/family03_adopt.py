@@ -29,7 +29,10 @@ def option(preview, client_id, file_id):
 
 
 def comparable_preview(preview):
-    return {k: v for k, v in preview.items() if k not in ("帳本摘要", "採用並儲存")}
+    # The displayed official-target comparison is advisory. Keep existing
+    # proposal validation and receipt identity independent of that view.
+    return {k: v for k, v in preview.items()
+            if k not in ("帳本摘要", "採用並儲存", "和目前正式目標相比")}
 
 
 def changed_preview(stager, before, after):

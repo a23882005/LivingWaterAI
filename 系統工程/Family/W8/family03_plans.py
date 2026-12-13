@@ -648,6 +648,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
     pool=folder/POOL_NAME
     bench=folder/"標的績效基準資料.xlsx"
     work_opened = datetime.now(timezone.utc)
+    work_comparison = None
 
     def cutoff(state, history):
         return holdings_round_time(state, history, holdings_evaluated_at, work_opened,
@@ -667,6 +668,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                               progress_path=progress, holdings_cutoff=cutoff,
                               holdings_at=holdings_at, holdings_context=holding_question_context)
     def run(payload, *, preview_snapshot=None, evaluated_at=None, preview_progress=None):
+        nonlocal work_comparison
         action = payload.get("action")
         # Only target preview needs the usual current-position projection.
         # Questionnaire holdings apply their own cutoff to the original history.
@@ -705,14 +707,27 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                     lookup_symbol=lookup_symbol, exposure=lambda view, stock, day: exposure.calculate(view, stock, book, day))
 
             final = st.get("final")
+            active = st["plans"][st["slot"]]
+            if st["step"] == "review" and complete(active):
+                final = {"方案": SLOTS[st["slot"]], "配置": active}
             result = preview_for(final)
             if result["status"] != "FAMILY03_ACCOUNT_PREVIEW":
                 return result
-            if previous := st.get("account_preview_previous"):
+            if (previous := st.get("account_preview_previous")) and final == st.get("final"):
                 before = preview_for(previous)
                 if before["status"] == "FAMILY03_ACCOUNT_PREVIEW":
                     result["目標曝險調整前後"] = exposure.compare(
                         before["目標重複曝險"], result["目標重複曝險"])
+            start = holdings_time(evaluated_at or holdings_evaluated_at or work_opened)
+            saved = st.get("account_comparison_baseline")
+            if work_comparison is None:
+                if saved and (not new_holdings_round or saved["截止UTC"] == start.isoformat()):
+                    work_comparison = saved
+                else:
+                    work_comparison = target.target_exposure_baseline(
+                        snapshot, target_key, start, book[0], lookup_symbol)
+            result["和目前正式目標相比"] = exposure.compare_to_official(
+                work_comparison, result, weights(final["配置"]), book)
             result["調整配置"] = {"action": "edit_account_preview", "revision": revision}
             if action == "account_preview":
                 if set(payload) != {"action"}:
@@ -731,6 +746,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             if st["plans"][selected_slot] == final["配置"]:
                 st["plans"][selected_slot] = deepcopy(edited["配置"])
             st["account_preview_previous"] = final
+            st["account_comparison_baseline"] = work_comparison
             st["final"] = edited
             draft = write(st, {"問題":"調整整戶預覽的股票方案", "選項":[]},
                           json.dumps(changes, sort_keys=True, ensure_ascii=False), action,
@@ -860,6 +876,8 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 if len(weights(p))>1:
                     options.insert(1,"微調兩檔比例")
                 info["配置"]=p
+                if complete(p):
+                    info["查看全帳戶目標"] = {"action": "account_preview"}
                 info["整組試算"]=evaluate([p],False)
                 hist=info["整組試算"]["歷史試算"]
                 if hist.get("狀態")=="歷史粗估" and all(k in p["prefs"] for k in ("returns","loss")):

@@ -42,11 +42,15 @@ def percent(value):
     return float(round(value, 6))
 
 
+def stock_exposure_units(preview, symbols):
+    units = preview["每百萬單位"]
+    return {ticker: units[ticker] for ticker in symbols if ticker in units}
+
+
 def calculate(preview, stock_weights, book, evaluated_at):
     metadata, definitions, rows = book
     defined = {holding_id(row["Exposure_ID"]): row for row in definitions}
-    units = preview["每百萬單位"]
-    stocks = {ticker: units[ticker] for ticker in stock_weights if ticker in units}
+    stocks = stock_exposure_units(preview, stock_weights)
     evidence = defaultdict(list)
     issues = defaultdict(set)
 
@@ -153,23 +157,6 @@ def calculate(preview, stock_weights, book, evaluated_at):
     }
 
 
-def compare(before, after):
-    original = {row["因子"]: row for row in before["項目"]}
-    latest = {row["因子"]: row for row in after["項目"]}
-    changes = []
-    for factor in sorted(original.keys() | latest.keys()):
-        old, new = original.get(factor, {}), latest.get(factor, {})
-        old_weight = old.get("整戶已知百分比")
-        new_weight = new.get("整戶已知百分比")
-        if old == new:
-            continue
-        changes.append({"因子": factor, "名稱": (new or old)["名稱"],
-                        "調整前": old or {"涵蓋": "未涵蓋"}, "調整後": new or {"涵蓋": "未涵蓋"},
-                        "已知比重差百分點": percent(Decimal(str(new_weight)) - Decimal(str(old_weight)))
-                        if old_weight is not None and new_weight is not None else None})
-    return changes
-
-
 def exposure_side(factor, row, stock_units, metadata):
     """Distinguish a proven zero from an unmeasured part of the portfolio."""
     parts = {part["標的"]: part for part in row.get("貢獻", ())}
@@ -192,6 +179,42 @@ def exposure_side(factor, row, stock_units, metadata):
         "其他分母": row.get("其他分母", []),
         "貢獻": list(parts.values()),
     }, parts, missing
+
+
+def exposure_delta(old, new, old_missing, new_missing):
+    before, after = old["整戶已知百分比"], new["整戶已知百分比"]
+    if old_missing != new_missing or before is None or after is None:
+        return None
+    return percent(Decimal(str(after)) - Decimal(str(before)))
+
+
+def compare(before, after, before_stocks, after_stocks, metadata):
+    original = {row["因子"]: row for row in before["項目"]}
+    latest = {row["因子"]: row for row in after["項目"]}
+    changes = []
+    for factor in sorted(original.keys() | latest.keys()):
+        old_row, new_row = original.get(factor, {}), latest.get(factor, {})
+        old, _, old_missing = exposure_side(factor, old_row, before_stocks, metadata)
+        new, _, new_missing = exposure_side(factor, new_row, after_stocks, metadata)
+        if old_row == new_row and old == new and old_missing == new_missing:
+            continue
+        delta = exposure_delta(old, new, old_missing, new_missing)
+        if old_missing != new_missing:
+            status = "兩邊資料涵蓋不同，暫無法判斷升降"
+        elif delta is None:
+            status = "已知比重資料不足，暫無法判斷升降"
+        elif old_missing:
+            status = "只比較已知部分"
+        else:
+            status = "可比較整戶曝險"
+        changes.append({
+            "因子": factor, "類別": dimension(factor), "名稱": (new_row or old_row)["名稱"],
+            "調整前": {**old, "未涵蓋標的整戶比重": {key: weight / 10_000 for key, weight in old_missing.items()}},
+            "調整後": {**new, "未涵蓋標的整戶比重": {key: weight / 10_000 for key, weight in new_missing.items()}},
+            "已知比重差百分點": delta, "差異狀態": status,
+            "可列入升降榜": delta is not None and not old_missing,
+        })
+    return changes
 
 
 def source_changes(left_parts, right_parts, left_stocks, right_stocks, left_missing, right_missing):
@@ -230,8 +253,7 @@ def compare_to_official(baseline, preview, equity, book):
 
     day = baseline["截止UTC"][:10]
     left_stocks = baseline["股票部位"]
-    right_stocks = {ticker: preview["每百萬單位"][ticker] for ticker in equity
-                    if ticker in preview["每百萬單位"]}
+    right_stocks = stock_exposure_units(preview, equity)
     original = calculate(baseline, left_stocks, book, day)
     proposed = calculate(preview, right_stocks, book, day)
     original_rows = {row["因子"]: row for row in original["項目"]}
@@ -242,10 +264,8 @@ def compare_to_official(baseline, preview, equity, book):
         old_row, new_row = original_rows.get(factor, {}), proposed_rows.get(factor, {})
         old, old_parts, old_missing = exposure_side(factor, old_row, left_stocks, book[0])
         new, new_parts, new_missing = exposure_side(factor, new_row, right_stocks, book[0])
-        before, after = old["整戶已知百分比"], new["整戶已知百分比"]
         same_coverage = old_missing == new_missing
-        delta = (percent(Decimal(str(after)) - Decimal(str(before)))
-                 if same_coverage and before is not None and after is not None else None)
+        delta = exposure_delta(old, new, old_missing, new_missing)
         changes = source_changes(old_parts, new_parts, left_stocks, right_stocks, old_missing, new_missing)
         if not changes and not delta and old == new:
             continue

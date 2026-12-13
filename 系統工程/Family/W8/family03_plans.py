@@ -700,13 +700,20 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             target = _local_module("family03_target")
             exposure = _local_module("family03_target_exposure")
             book = calc.target_workbook(bench)
+            start = holdings_time(evaluated_at or holdings_evaluated_at or work_opened)
+            saved = st.get("account_comparison_baseline")
+            round_baseline = work_comparison
+            if round_baseline is None and saved and (not new_holdings_round or saved["截止UTC"] == start.isoformat()):
+                round_baseline = saved
+            evidence_day = round_baseline["截止UTC"][:10] if round_baseline else start.date().isoformat()
 
             def preview_for(selection):
                 return target.account_preview(
                     snapshot, selection, weights(selection["配置"]) if selection else {},
                     revision, document_source, target_key=target_key,
-                    benchmark_metadata=lambda: book[0], evaluated_at=evaluated_at,
-                    lookup_symbol=lookup_symbol, exposure=lambda view, stock, day: exposure.calculate(view, stock, book, day))
+                    benchmark_metadata=lambda: book[0], evaluated_at=start,
+                    lookup_symbol=lookup_symbol,
+                    exposure=lambda view, stock, _: exposure.calculate(view, stock, book, evidence_day))
 
             final = st.get("final")
             active = st["plans"][st["slot"]]
@@ -718,16 +725,13 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             if (previous := st.get("account_preview_previous")) and final == st.get("final"):
                 before = preview_for(previous)
                 if before["status"] == "FAMILY03_ACCOUNT_PREVIEW":
+                    before_stocks = exposure.stock_exposure_units(before, weights(previous["配置"]))
+                    after_stocks = exposure.stock_exposure_units(result, weights(final["配置"]))
                     result["目標曝險調整前後"] = exposure.compare(
-                        before["目標重複曝險"], result["目標重複曝險"])
-            start = holdings_time(evaluated_at or holdings_evaluated_at or work_opened)
-            saved = st.get("account_comparison_baseline")
+                        before["目標重複曝險"], result["目標重複曝險"], before_stocks, after_stocks, book[0])
             if work_comparison is None:
-                if saved and (not new_holdings_round or saved["截止UTC"] == start.isoformat()):
-                    work_comparison = saved
-                else:
-                    work_comparison = target.target_exposure_baseline(
-                        snapshot, target_key, start, book[0], lookup_symbol)
+                work_comparison = round_baseline or target.target_exposure_baseline(
+                    snapshot, target_key, start, book[0], lookup_symbol)
             result["和目前正式目標相比"] = exposure.compare_to_official(
                 work_comparison, result, weights(final["配置"]), book)
             result["調整配置"] = {"action": "edit_account_preview", "revision": revision}

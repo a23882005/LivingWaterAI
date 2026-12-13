@@ -16,7 +16,7 @@ import uuid
 from importlib.util import module_from_spec, spec_from_file_location
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=6)
 def _local_module(name):
     spec = spec_from_file_location(name, Path(__file__).with_name(name + '.py'))
     module = module_from_spec(spec)
@@ -1109,10 +1109,14 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                     data["assets"][key] = {"calendar": part["calendar"], "basis": "total_return",
                                            "source": basis[3], "rows": points}
         working = {}
-        key_prefix = digest([case, data])
         rows = []
         for group in groups:
-            key = (case_id, group["id"], key_prefix, digest(group))
+            positions = group.get("positions", ())
+            pricing = {stress.asset_key(part): data["assets"].get(stress.asset_key(part))
+                       for part in positions if part["verified"] and part["kind"] != "CASH"}
+            rates = {part["currency"]: data["fx"].get(part["currency"])
+                     for part in positions if part["verified"] and part["currency"] != "TWD"}
+            key = (case_id, group["id"], digest([group, pricing, rates]))
             if key not in stress_results:
                 stress_results[key] = stress.replay(group, dates, case, calendars, data, working)
             row = stress_results[key]

@@ -11,7 +11,7 @@ STARTING_VALUE = Decimal(MILLION)
 ONE = Decimal(1)
 CAPTION = "以新台幣 100 萬作比較。把今天選的配置放回歷史，這是歷史試算，並非你當時的績效或未來預測。"
 CLOSES = {"US": ("America/New_York", "16:00"), "LSE": ("Europe/London", "16:35"),
-          "TWSE": ("Asia/Taipei", "13:30"), "FX_TW": ("Asia/Taipei", "17:00")}
+          "TPEX": ("Asia/Taipei", "13:30"), "TWSE": ("Asia/Taipei", "13:30"), "FX_TW": ("Asia/Taipei", "17:00")}
 BASES = {"total_return": "含息與分割調整", "price": "價格報酬（未含息）", "fx": "匯率",
          "cash": "名目本金"}
 
@@ -127,11 +127,17 @@ def leg_value(part, dates, case, calendars, data, cache):
     holding = data.get("assets", {}).get(key)
     if not part["verified"]:
         price, missing = {}, [{"日期": dates[0], "原因": "標的、掛牌、幣別或資產類別待核"}]
+    elif part["calendar"] == "TPEX" and holding and (
+            holding.get("calendar") != "TPEX" or holding.get("currency", currency) != currency
+            or holding.get("listing", listing) != listing or holding.get("ticker", ticker) != ticker):
+        price, missing = {}, [{"日期": dates[0], "原因": "上櫃行情的掛牌、市場、標的或幣別與部位不符"}]
     elif part.get("listed_from") and dates[-1] < part["listed_from"] and kind != "CASH":
         price, missing = {}, [{"日期": dates[0], "原因": "當時尚未上市",
                                "上市起日": part["listed_from"]}]
     elif kind == "CASH":
         price, missing = scalar_points(dates), []
+    elif part["calendar"] == "TPEX" and "TPEX" not in calendars:
+        price, missing = {}, [{"日期": dates[0], "迄日": dates[-1], "原因": "缺台灣上櫃交易日曆"}]
     else:
         if holding and (holding.get("basis") not in ("total_return", "price")
                         or holding.get("calendar") != part["calendar"]):

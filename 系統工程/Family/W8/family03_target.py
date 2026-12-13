@@ -506,7 +506,7 @@ def confirmed_request(preview, payload, client):
 STRESS_CALENDARS = {"nyse": "US", "nysearca": "US", "arca": "US", "pcx": "US",
                     "nasdaq": "US", "nasdaqgs": "US", "nasdaqgm": "US",
                     "cboebzx": "US", "bats": "US", "amex": "US", "nyseamerican": "US",
-                    "twse": "TWSE", "lse": "LSE"}
+                    "twse": "TWSE", "tpex": "TPEX", "lse": "LSE"}
 
 
 def stress_position(item, units, metadata, listings, lookup_symbol=None):
@@ -533,6 +533,12 @@ def stress_position(item, units, metadata, listings, lookup_symbol=None):
             venue = next(iter(venues))
         verified = verified and venue in venues
     listing, approved_currency = listings.get(symbol, (ticker, None))
+    if venue == "tpex":
+        # Yahoo-format keys distinguish Taipei Exchange from TWSE in the archive.
+        if symbol not in listings and re.fullmatch(r"[0-9]{4,6}[A-Z]?", ticker):
+            listing = ticker + ".TWO"
+        if listing.endswith(".TW"):
+            verified = False
     currency = currency or approved_currency or row.get("基礎幣別") or ""
     if approved_currency and currency != approved_currency:
         verified = False

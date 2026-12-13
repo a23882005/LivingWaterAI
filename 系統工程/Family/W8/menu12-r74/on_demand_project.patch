@@ -1,0 +1,41 @@
+--- a/系統工程/Family/W8/on_demand_project.py
++++ b/系統工程/Family/W8/on_demand_project.py
+@@ -115,11 +115,13 @@
+                        family12_valuation_provider=None, family12_draft_dir=None,
+                        family12_framework_source_producer=None,
+                        review_writeback_backend=None, review_writeback_lock_dir=None,
+-                       writeback_document_id=None, family12_exposure=None):
++                       writeback_document_id=None, family12_exposure=None,
++                       family12_workbook_snapshot=None):
+     """Return the existing W7 menu without using a permanent Python host.
+ 
+     For menu 12 confirmation, the trusted executor supplies a freshly read
+-    Drive copy and its verified hash, as with the initial preview.
++    Drive copy and its verified hash. For the historical comparison the executor
++    supplies metadata and bytes of the registered Excel before running the menu.
+     """
+     auth=FamilyLoginAdapter(family_login,login_account,client_id)
+     coordinator=OnDemandReadCoordinator(
+@@ -154,6 +156,14 @@
+     if "holdings_review" in handlers:
+         raise ValueError("CONFLICTING_FAMILY_REVIEW_HANDLER")
+     review = _load(ROOT/"holdings_review.py", "family_w8_holdings_review")
++    if family12_exposure is not None and family12_workbook_snapshot is not None:
++        family12_exposure = {**family12_exposure, "workbook_snapshot": family12_workbook_snapshot}
++
++    def read_review_fills(start, end):
++        db = coordinator.snapshot(coordinator.key, coordinator.principal())
++        history = _load(ROOT/"menu12_history.py", "family12_history_fills")
++        return history.read_fills(db["data"], client_id, start, end)
++
+     approved_review_source = (family12_approved_target_source
+                               if family12_approved_target_source is not None
+                               else None)
+@@ -196,6 +206,7 @@
+         load_module=_load, valuation_provider=family12_valuation_provider, exposure=family12_exposure,
+         draft_dir=family12_draft_dir, framework_runner=run_original_framework,
+         framework_source_producer=family12_framework_source_producer,
++        history_fills=read_review_fills,
+         review_stager=stager.stage_holdings_review if stager is not None else None,
+         adoption_stager=stager.stage_holdings_adoption if stager is not None else None,
+     )

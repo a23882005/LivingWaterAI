@@ -1,0 +1,124 @@
+--- a/系統工程/Family/W8/holdings_analysis.py
++++ b/系統工程/Family/W8/holdings_analysis.py
+@@ -255,6 +255,49 @@
+             '右側／Runaway不成立不等於禁止Base／Left；部署缺口所缺欄位：'+','.join(conclusion['deployment_gap']['missing_fields'])+'。')
+     text+=f"尚有 {len(row['issues'])} 項明列缺項。持股分析說明；不是完整部署 Mentor，未計算買賣金額或授權交易。"
+     return text
++
++
++def other_account_rows(request, holdings, positions):
++    client = request['client_id']
++    account = request['owner']['account']
++    used_keys = {p['instrument_key'] for p in positions}
++    used_sources = set()
++    for position in positions:
++        for item in (position, position.get('original_db_position')):
++            if item:
++                used_sources.add(digest(original_position_row(item)))
++    tables = request['client_snapshot']['payload']['tables']
++    owners = {}
++    for row in tables.get('account_ownership', []):
++        if (row.get('client_id', client) == client and row.get('ownership_state') == 'VERIFIED'
++                and (row.get('as_of_utc') or row.get('created_at_utc'))
++                and datetime.fromisoformat((row.get('as_of_utc') or row['created_at_utc']).replace('Z', '+00:00'))
++                <= datetime.fromisoformat(request['evaluation_at'].replace('Z', '+00:00'))):
++            owners.setdefault(row['account_key'], set()).add(row.get('owner_client_id'))
++    result = []
++    for row in holdings['analysis_security_positions'] + holdings['ledger_only_positions']:
++        source = row['source_row']
++        metadata = source if isinstance(source, dict) else {}
++        if metadata.get('client_id', client) != client:
++            continue
++        key = row.get('account_key') or metadata.get('account_key')
++        instrument = row.get('instrument_key') or metadata.get('instrument_key')
++        if key == account and instrument in used_keys:
++            continue
++        if key in (None, account) and digest(source) in used_sources:
++            continue
++        if key == account:
++            continue  # A same-account holding outside the selected analysis scope.
++        proof = owners.get(key, set())
++        if proof and client not in proof:
++            continue
++        known = bool(key and proof == {client})
++        result.append({'status': 'OTHER_ACCOUNT' if known else 'ANALYSIS_BLOCKED',
++            'symbol': row.get('symbol'), 'holding_source': deepcopy(row),
++            'issues': [] if known else [issue('owner.account_scope',
++                '持倉帳戶歸屬待核', '保留原持倉，待核實帳戶歸屬', category=1,
++                code='ACCOUNT_SCOPE_MAPPING_REQUIRED')]})
++    return result
+ 
+ 
+ def build_analysis_report(producer,request,context,prepared,holdings,observations,trial,investment=None,tactical=None,fx_observation=None,*,equity_only=False):
+@@ -473,25 +516,19 @@
+     trace.extend({'function':name} for name in target_projection['call_trace'])
+     status=('ANALYSIS_BLOCKED' if not rows or all(r['status']=='ANALYSIS_BLOCKED' for r in rows)
+         else 'ANALYSIS_PARTIAL' if any(r['status']!='ANALYSIS_COMPLETE' for r in rows) else 'ANALYSIS_COMPLETE')
+-    # Other brokers remain distinct rows. An IB account proof cannot authorize
+-    # a different broker binding; preserve those holdings and exact gaps.
+-    other_sources=[r for r in holdings['analysis_security_positions'] if
+-        not ((r.get('source_kind')=='SEALED_W6' and r.get('broker_label')=='IB')
+-             or r.get('source_kind')=='OWNER_SCREENSHOT_SOURCE'
+-             or (r.get('source_kind')=='BROKER_READONLY_SNAPSHOT'
+-                 and r['source_row'].get('account_key')==request['owner']['account']))]
+-    other_sources.extend(holdings['ledger_only_positions'])
+-    other_coverage=[{'status':'ANALYSIS_BLOCKED','symbol':r.get('symbol'),
+-        'holding_source':deepcopy(r),'issues':[issue('owner.account_scope',
+-            'This source belongs to another account/broker, outside the verified IB request scope',
+-            'Preserved separately; needs its own original account binding before native analysis',
+-            category=1,code='ACCOUNT_SCOPE_MAPPING_REQUIRED')]} for r in other_sources]
++    other_coverage = other_account_rows(request, holdings, positions)
++    from family_account_display import account_title, snapshot_account_labels
++    owner = request['owner']
++    labels = snapshot_account_labels(request['client_snapshot']['payload'])
++    title = labels.get(owner['account'])
++    if title is None or title == '帳戶類型待核':
++        title = account_title(owner.get('funding_domain'), owner.get('broker'))
+     report={'schema_version':'Family.W8.HoldingsAnalysisReport.v1','status':status,
+         'client_id':request['client_id'],'run_id':request['run_id'],'owner':deepcopy(request['owner']),
+         'source_db_sha256':holdings['source_db_sha256'],'request_digest':digest(request),
+         'snapshot_digest':digest(request['client_snapshot']['payload']),
+         'mode':'CASH_ZERO_SIMULATION','source_data_provenance':'SOURCE_BACKED',
+-        'analysis_result':{'scope':'SELECTED_ACCEPTED_IB_ACCOUNT__NOT_ALL_HOUSEHOLD_ASSETS',
++        'analysis_result':{'scope':'SELECTED_ACCOUNT', 'account_label':title,
+             'positions':rows,'coverage':{'requested':len(positions),'returned':len(rows),
+                 'partial':sum(r['status']=='ANALYSIS_PARTIAL' for r in rows),
+                 'blocked':sum(r['status']=='ANALYSIS_BLOCKED' for r in rows)}},
+--- a/系統工程/Family/W8/recommendation_report.py
++++ b/系統工程/Family/W8/recommendation_report.py
+@@ -187,8 +187,12 @@
+         intro[1]='¹ 本人已確認無未成交掛單；持股缺口依當輪階段參考計算，不等於本次立即應買金額。'
+         intro[-1]='本人已確認無掛單；其餘配置、模式及資金限制各自列示。'
+     owner = request['owner']
+-    title = _account_display().account_title(owner.get('funding_domain'), owner.get('broker'))
++    title = report['analysis_result'].get('account_label') or _account_display().account_title(owner.get('funding_domain'), owner.get('broker'))
+     intro.insert(1, f'本輪帳戶分類為「{title}」。資金與持倉仍按本戶同帳、同幣的已核資料。')
++    for item in report.get('other_account_coverage', []):
++        holding = item['holding_source']
++        label = '其他帳戶' if item['status'] == 'OTHER_ACCOUNT' else '帳戶歸屬待核'
++        intro.append(f"{label}｜{holding.get('account_key') or '待核'}｜{item['symbol']}｜{holding.get('quantity') or '未定'} 股")
+     broker=report.get('broker_readonly_source')
+     if broker is not None:
+         source=broker['order_source']
+@@ -314,7 +318,7 @@
+     body+=''.join('<details><summary>'+escape(r['symbol'])+'｜Mentor與來源日期 '+escape(r['market_date'] or '未定')+'</summary><pre>'+escape(r['mentor_explanation'])+'</pre></details>' for r in rows)
+     html='<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>第04項持股建議</title><style>body{font:16px system-ui;margin:24px;color:#182333}table{border-collapse:collapse;width:100%}td,th{padding:12px;border:1px solid #ccd4df;text-align:left;vertical-align:top}th{background:#edf3fa}pre{white-space:pre-wrap}details{margin-top:16px}tr:nth-child(even){background:#f7f9fc}</style>'+body+'</html>'
+     out={'schema_version':'Family.W8.RecommendationReport.v1','status':'REPORT_COMPLETE_WITH_LIMITATIONS',
+-        'report_delivery_status':'COMPLETE','scope':'SELECTED_IB_HOLDINGS_RECOMMENDATIONS',
++        'report_delivery_status':'COMPLETE','scope':'SELECTED_ACCOUNT_HOLDINGS_RECOMMENDATIONS', 'account_label':title,
+         'client_id':request['client_id'],'run_id':request['run_id'],'positions_returned':len(rows),
+         'net_after_orders_status':order_result_status(broker['order_source']) if broker else 'OWNER_CONFIRMED_NO_OPEN_ORDERS' if all_orders_confirmed else 'PENDING_OWNER_ORDER_CONFIRMATION',
+         'analysis_status':report['status'],'full_native_deployment_complete':False,
+--- a/系統工程/Family/W5/dependency_lock.json
++++ b/系統工程/Family/W5/dependency_lock.json
+@@ -617,8 +617,8 @@
+   },
+   {
+     "path": "系統工程/Family/W8/holdings_analysis.py",
+-    "sha256": "21359c563c7996e95ddff9846dc591c81a4a7126a0f77880f8e98d60dbf705be",
+-    "sha": "c72b7e36f256616f11c7496d6d1c1334235684a2"
++    "sha256": "5a8bba674880ebd9d2ed26ffbf818a935064c1ffd2481f538c99d31aefba3f1c",
++    "sha": "99beee95d3836da38de022d46489e027fb5f6560"
+   },
+   {
+     "path": "系統工程/Family/W8/v82_core_source.py",

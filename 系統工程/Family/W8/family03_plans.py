@@ -1092,10 +1092,10 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             # The Work may provide separately verified history; menu input can only select the case.
             extra = stress_history_reader(case_id, deepcopy(request))
             if extra:
-                for name in ("assets", "fx"):
-                    for key, value in extra.get(name, {}).items():
-                        if key not in data[name] and isinstance(value, dict):
-                            data[name][key] = value
+                stress.merge_asset_history(data["assets"], extra.get("assets", {}), calendars, case)
+                for key, value in extra.get("fx", {}).items():
+                    if key not in data["fx"] and isinstance(value, dict):
+                        data["fx"][key] = value
         checked = set()
         for part in request:
             symbol, listing, currency = (part[k] for k in ("ticker", "listing", "currency"))

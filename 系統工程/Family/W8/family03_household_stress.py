@@ -65,6 +65,57 @@ def observed(bar, expected, cutoff, case):
     return expected, value, available.isoformat()
 
 
+def merge_asset_history(assets, supplements, calendars, case):
+    """Merge verified quotes by session without mutating the packaged history."""
+    for key, supplement in supplements.items():
+        if not isinstance(supplement, dict) or not isinstance(key, str):
+            continue
+        parts = key.split("|")
+        if len(parts) != 3:
+            continue
+        listing, market, currency = parts
+        original = assets.get(key)
+        if (market not in calendars or market not in CLOSES or supplement.get("calendar") != market
+                or supplement.get("listing", listing) != listing or supplement.get("currency", currency) != currency
+                or not supplement.get("source") or not isinstance(supplement.get("rows"), dict)
+                or supplement.get("basis") not in ("price", "total_return")):
+            continue
+        if original and (original["basis"] != supplement["basis"] or original["calendar"] != market):
+            continue
+        # Price-only bars can be raw or split-adjusted. The same source contract
+        # may be reused; different sources must declare the same adjustment.
+        if original and original["basis"] == "price":
+            adjustment = original.get("price_adjustment")
+            supplied = supplement.get("price_adjustment")
+            if supplied != adjustment and (supplied or supplement["source"] != original["source"]):
+                continue
+            if not adjustment and supplement["source"] != original["source"]:
+                continue
+        merged = dict(original or supplement)
+        rows = dict(original["rows"]) if original else {}
+        audit = dict(merged.get("supplement_audit", {}))
+        for day in supplement["rows"]:
+            if day not in calendars[market][2]:
+                continue
+            cutoff = close_at(case["calendar"], day, case)
+            point = observed(supplement, day, cutoff, case)
+            if not point:
+                continue
+            prior = observed(original, day, cutoff, case) if original else None
+            evidence = {"來源": supplement["source"], "可用時間": point[2], "補件價格": str(point[1])}
+            if prior:
+                if prior[1] != point[1]:
+                    audit[day] = {**evidence, "處理": "價格衝突，保留原價", "原價": str(prior[1]),
+                                  "原來源": original["source"]}
+                continue
+            rows[day] = supplement["rows"][day]
+            audit[day] = {**evidence, "處理": "補缺"}
+        merged["rows"] = rows
+        if audit:
+            merged["supplement_audit"] = audit
+        assets[key] = merged
+
+
 def series_for(bar, dates, case, calendars, *, absent, cache, cache_key):
     if cache_key in cache:
         return cache[cache_key]
@@ -171,6 +222,8 @@ def leg_value(part, dates, case, calendars, data, cache):
         "期初原幣價格": describe(price.get(first)), "期末原幣價格": describe(price.get(last)),
         "期初匯率": describe(rates.get(first)), "期末匯率": describe(rates.get(last)),
     }
+    if holding and holding.get("supplement_audit"):
+        details["行情補件明細"] = holding["supplement_audit"]
     gaps = [{**gap, "標的": ticker, "掛牌": listing, "幣別": currency}
             for gap in (*missing, *fx_gaps)]
     if first not in price or first not in rates:

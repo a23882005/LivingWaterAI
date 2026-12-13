@@ -1,0 +1,275 @@
+--- a/系統工程/Family/W8/holdings_review.py
++++ b/系統工程/Family/W8/holdings_review.py
+@@ -163,18 +163,25 @@
+             as_of = datetime.now(timezone.utc)
+             selection = _confirmed_target(snapshot, target_key, as_of)
+             if selection is None and login_account == "JO":
+-                if approved_target_source is None:
++                if approved_target_source is not None:
++                    selection = _document_target(
++                        approved_target_source, snapshot["client_id"], as_of, load_module
++                    )
++                elif exposure is None:
+                     raise ValueError("APPROVED_DOCUMENT_SOURCE_REQUIRED")
+-                selection = _document_target(
+-                    approved_target_source, snapshot["client_id"], as_of, load_module
+-                )
+         except (PermissionError, OSError, ValueError, TypeError, KeyError, AttributeError,
+                 RuntimeError, sqlite3.Error):
+             return {"status": "REVIEW_SOURCE_PENDING", "text": "本戶資料來源待核對。"}
+         if selection is None:
+-            return {"status": "INITIAL_03_REQUIRED",
+-                    "text": "請先用選單 03 建立並確認您的第一份全戶配置。",
+-                    "next_menu": 3}
++            result = {"status": "INITIAL_03_REQUIRED", "next_menu": 3,
++                      "text": "若要比較目標，請用選單 03 建立並確認第一份全戶配置。"}
++            if exposure is not None and not payload:
++                valuation = _review_valuation(valuation_provider, snapshot, exposure, as_of, load_module)
++                overview = _overview(snapshot, {"lines": []}, as_of, valuation)
++                result["overview"] = overview
++                _add_exposure(result, exposure, snapshot, {}, overview,
++                              _review_evidence(snapshot, valuation, as_of), as_of, None, load_module)
++            return result
+         draft = None
+         if draft_dir is not None:
+             try:
+@@ -189,13 +196,7 @@
+             if draft["conflict"]:
+                 return {"status": "REVIEW_ANSWER_CONFLICT", "draft": draft,
+                         "text": "這一輪的內容已更新。請依目前題目作答。\n" + _render_draft(draft)}
+-        valuation = None
+-        if valuation_provider is not None:
+-            try:
+-                valuation = valuation_provider(snapshot)
+-            except (OSError, RuntimeError, ValueError):
+-                # Quotes are optional at entry. A provider failure must not hide targets.
+-                pass
++        valuation = _review_valuation(valuation_provider, snapshot, exposure, as_of, load_module)
+         overview = _overview(snapshot, selection, as_of, valuation)
+         evidence = _review_evidence(snapshot, valuation, as_of)
+         if (framework_source_producer is not None and draft
+@@ -248,22 +249,7 @@
+                   "text": _render_overview(selection, overview) + "\n\n"
+                   + _render_checks(checks, suggestion)}
+         if exposure is not None and not (save or adopt):
+-            engine = load_module(Path(__file__).with_name("household_exposure.py"), "family12_exposure")
+-            rid = draft["review_id"] if draft else exposure.get("review_id")
+-            if not rid:
+-                rid = uuid4().hex
+-            rows = engine.calculate(snapshot["client_id"], rid, as_of, selection, overview,
+-                                    evidence, exposure["benchmark"])
+-            result["exposure"] = {"version": engine.VERSION, "rows": rows, "status": "PENDING"}
+-            result["text"] += "\n\n" + engine.render(rows)
+-            try:
+-                file_id = engine.persist(exposure["store"], snapshot["client_id"], rows)
+-            except (KeyError, ValueError, OSError, RuntimeError, PermissionError) as exc:
+-                result["exposure"]["reason"] = str(exc)
+-                result["text"] += "\n本戶健檢 Excel 待寫回核對。"
+-            else:
+-                result["exposure"].update(status="VERIFIED", file_id=file_id)
+-                result["text"] += "\n已讀回本戶 Excel「12 重複曝險」。"
++            _add_exposure(result, exposure, snapshot, selection, overview, evidence, as_of, draft, load_module)
+         if suggestion is not None:
+             result["suggestion"] = suggestion
+             result["text"] += "\n\n" + _render_suggestion(suggestion)
+@@ -335,6 +321,49 @@
+     return review
+ 
+ 
++def _review_valuation(provider, snapshot, exposure, as_of, load_module):
++    try:
++        if provider is not None:
++            evidence = provider(snapshot)
++            if evidence:
++                return evidence
++        if exposure and exposure.get("market"):
++            market = load_module(Path(__file__).with_name("menu12_market_input.py"), "family12_market_input")
++            return market.build(snapshot, exposure["market"], checked_at=as_of.isoformat(),
++                                approved_listings=exposure.get("approved_listings"),
++                                uncovered_assets=exposure.get("uncovered_assets", ()))
++    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
++        # Quotes are optional at entry. A provider failure must not hide targets.
++        pass
++    return None
++
++
++def _add_exposure(result, exposure, snapshot, selection, overview, evidence, as_of, draft, load_module):
++    engine = load_module(Path(__file__).with_name("household_exposure.py"), "household_exposure")
++    rid = exposure.get("review_id") or (draft["review_id"] if draft else uuid4().hex)
++    try:
++        rows = engine.calculate(snapshot["client_id"], rid, as_of, selection, overview,
++                                evidence, exposure["benchmark"])
++        result["exposure"] = {"version": engine.VERSION, "rows": rows, "status": "PENDING"}
++        result["text"] += "\n\n" + engine.render(rows)
++        if "workbook" in exposure:
++            writer = load_module(Path(__file__).with_name("menu12_excel_writeback.py"),
++                                 "family12_excel_writeback")
++            result["exposure"].update(
++                status="EXCEL_WRITEBACK_REQUIRED",
++                writeback_plan=writer.plan(exposure["workbook"], snapshot["client_id"], rows),
++            )
++            result["text"] += "\n健檢資料已備妥，正在寫入並核對本戶 Excel。"
++        else:
++            file_id = engine.persist(exposure["store"], snapshot["client_id"], rows)
++            result["exposure"].update(status="VERIFIED", file_id=file_id)
++            result["text"] += "\n已讀回本戶 Excel「12 重複曝險」。"
++    except (KeyError, ValueError, OSError, RuntimeError, PermissionError) as exc:
++        result.setdefault("exposure", {"version": engine.VERSION, "status": "PENDING"})
++        result["exposure"]["reason"] = str(exc)
++        result["text"] += "\n本戶健檢 Excel 待寫回核對。"
++
++
+ def _target_line(row, instrument):
+     return {
+         "instrument_key": row["instrument_key"], "ticker": instrument.get("ticker"),
+@@ -352,11 +381,15 @@
+     return amount if amount.is_finite() else None
+ 
+ 
+-def _positions(tables, instruments):
++def _positions(tables, instruments, as_of=None):
+     # current_snapshot already overlays sealed post-trade corrections and
+     # explicit closures. Prefer its newest row per account and instrument.
+     latest = {}
+     for row in tables["portfolio_position"]:
++        observed_at = row["as_of_utc"]
++        recorded_at = row.get("recorded_at_utc") or observed_at
++        if as_of and max(_date(observed_at), _date(recorded_at)) > as_of:
++            continue
+         key = row["account_key"], row["instrument_key"]
+         if key not in latest or row["as_of_utc"] > latest[key]["as_of_utc"]:
+             latest[key] = row
+@@ -378,11 +411,15 @@
+     return positions
+ 
+ 
+-def _cash(tables):
++def _cash(tables, as_of=None):
+     digits = {row["currency_code"]: row["minor_digits"] for row in tables["currency_registry"]
+               if row["data_state"] == "VERIFIED"}
+     latest = {}
+     for row in tables["cash_balance_snapshot"]:
++        observed_at = row["as_of_utc"]
++        reconciled_at = row.get("reconciled_at_utc") or observed_at
++        if as_of and max(_date(observed_at), _date(reconciled_at)) > as_of:
++            continue
+         key = row["account_key"], row["currency_code"]
+         rank = row["as_of_utc"], row["version"], row["cash_snapshot_id"]
+         if key not in latest or rank > latest[key][0]:
+@@ -483,9 +520,9 @@
+     source can include asset_classes by key and dated holdings_comparison
+     data with a screenshot reference and normalized account/position rows.
+     """
+-    def pending(reasons, stamp=None):
+-        return {"status": "PENDING", "as_of_utc": stamp, "currency": None,
+-                "total": None, "missing": sorted(reasons)}
++    def pending(reasons, stamp=None, currency=None, subtotal=None):
++        return {"status": "PENDING", "as_of_utc": stamp, "currency": currency,
++                "total": None, "known_subtotal": subtotal, "missing": sorted(reasons)}
+ 
+     if not isinstance(source, dict) or not source:
+         return pending({"缺同輪價格與匯率資料"})
+@@ -505,20 +542,33 @@
+     if not isinstance(base, str) or len(base) != 3 or not base.isupper() or not base.isascii() or not base.isalpha():
+         return pending({"估值基準幣別未核對"}, stamp)
+ 
+-    missing = set()
++    missing = set(source.get("uncovered_assets", ()))
+     values = {}
+     cash_accounts = {row["account_key"] for row in cash}
+-    if any(row["account_key"] not in cash_accounts for row in accounts
+-           if row.get("account_state") != "CLOSED"):
+-        missing.add("部分帳戶缺現金資料")
++    for row in accounts:
++        if row.get("account_state") != "CLOSED" and row["account_key"] not in cash_accounts:
++            missing.add((row.get("account_label") or row["account_key"]) + "缺同輪現金餘額")
++
++    def observed(value):
++        if not value:
++            return True  # Older verified providers attest the whole bundle.
++        try:
++            return _date(value) <= when
++        except (ValueError, TypeError, AttributeError):
++            return False
+ 
+-    def rate_for(currency, amount):
++    def rate_for(row, amount):
++        currency = row["currency"]
+         if currency == base or amount == 0:
+             return Decimal(1)
++        observation = source.get("fx_observations", {}).get(currency, {})
+         rate = _decimal(fx.get(currency))
+-        if rate is None or rate <= 0:
+-            missing.add("缺同輪匯率")
++        if rate is None or rate <= 0 or not observed(observation.get("observed_at")):
++            missing.add("缺同輪 " + str(currency) + " 兌 " + base + " 匯率")
+             return None
++        row["fx_rate"] = str(rate)
++        row["fx_observed_at"] = observation.get("observed_at")
++        row["fx_source_reference"] = observation.get("source_reference")
+         return rate
+ 
+     for row in positions:
+@@ -529,29 +579,35 @@
+         amount = _decimal(price.get("amount")) if isinstance(price, dict) else None
+         quantity = _decimal(row["quantity"])
+         if (row["status"] != "HELD" or amount is None or amount <= 0 or quantity is None or not row["currency"]
+-                or price.get("currency") != row["currency"] or _date(row["as_of_utc"]) > when):
+-            missing.add("部分持倉缺同輪價格、股數或幣別")
++                or price.get("currency") != row["currency"] or _date(row["as_of_utc"]) > when
++                or not observed(price.get("observed_at"))):
++            missing.add((row["ticker"] or row["instrument_key"]) + "缺同輪價格、股數或幣別")
+             continue
+         value = amount * quantity
+-        rate = rate_for(row["currency"], value)
++        rate = rate_for(row, value)
+         if rate is not None:
+             values[id(row)] = value * rate
++            row["market_value_base"] = str(values[id(row)])
++            row["price_amount"] = str(amount)
++            row["price_observed_at"] = price.get("observed_at")
++            row["price_source_reference"] = price.get("source_reference") or source["source_reference"]
++            row["fx_rate"] = str(rate)
+ 
+     for row in cash:
+-        # Reported net cash is usable as-is. Verified gross cash must first
+-        # exclude unsettled payables before it enters the comparable total.
+         amount = _decimal(row.get("comparable_amount"))
+         if row["status"] != "VERIFIED" or amount is None or _date(row["as_of_utc"]) != when:
+-            missing.add("部分現金缺同時點已核對餘額")
++            missing.add(row["account_key"] + "／" + row["currency"] + "缺同時點已核對餘額")
+             continue
+-        rate = rate_for(row["currency"], amount)
++        rate = rate_for(row, amount)
+         if rate is not None:
+             values[id(row)] = amount * rate
++            row["market_value_base"] = str(values[id(row)])
++            row["fx_rate"] = str(rate)
++
+     if missing or not values:
+-        return pending(missing or {"缺估值部位"}, stamp)
++        return pending(missing or {"缺估值部位"}, stamp, base,
++                       str(sum(values.values())) if values else None)
+     total = sum(values.values())
+-    for row in positions:
+-        row["market_value_base"] = str(values[id(row)])
+     if total > 0:
+         for group in groups:
+             if group["status"] == "PENDING" or group["weight_units"] is None:
+@@ -564,13 +620,14 @@
+             group["current_percent"] = str((ratio * 100).quantize(Decimal("0.01")))
+             group["difference_pp"] = str(((ratio - target_ratio) * 100).quantize(Decimal("0.01")))
+     return {"status": "VERIFIED", "as_of_utc": stamp, "currency": base,
+-            "total": str(total), "missing": [], "source_reference": source["source_reference"]}
++            "total": str(total), "known_subtotal": str(total), "missing": [],
++            "source_reference": source["source_reference"]}
+ 
+ 
+ def _overview(snapshot, target, as_of, valuation):
+     tables = snapshot["tables"]
+     instruments = {row["instrument_key"]: row for row in tables["portfolio_instrument"]}
+-    positions, cash = _positions(tables, instruments), _cash(tables)
++    positions, cash = _positions(tables, instruments, as_of), _cash(tables, as_of)
+     accounts = sorted(tables["portfolio_account"], key=lambda row: row["account_key"])
+     holdings = _comparison(target, instruments, positions, cash)
+     return {

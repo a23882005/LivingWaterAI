@@ -3,8 +3,16 @@
   "decision": "Use the confirmed target revision effective at the trusted evaluation time for the same member and purpose.",
   "menus": {
     "12": {
-      "release": "Family.Menu12.R7.2",
+      "release": "Family.Menu12.R7.3",
       "pack": {
+        "url": "https://drive.google.com/file/d/1pyH4vKZbK1DhEOLA6eSkHh_usaIufbhd/view",
+        "commit": "084d33901976601fa9d59079fcf17da530db3e48",
+        "sha256": "5494378594e3ca7ed3ac942f6067f2cfdd35512706e4555fbe876cc925d3e98a",
+        "manifest_sha256": "e159216f4eda198bcfc9e812eff2dac610c1c7d232c5a3f1c8fe32fd8203db00",
+        "files": 657,
+        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
+      },
+      "rollback": {
         "url": "https://drive.google.com/file/d/1vwr-8rJDmB0-z0tS5rQ-HLD5pOQY1CEy/view",
         "commit": "4fd68c5b581936f46c511f9738f923a67841d69f",
         "sha256": "f165b3d87d2ed682502b5623589ac6eb0fde84c71ec2d975d18ab5abab40f3b0",
@@ -12,20 +20,14 @@
         "files": 653,
         "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
       },
-      "rollback": {
-        "url": "https://drive.google.com/file/d/1gYslbX5VUXF2oWCZp19gS31RkZhXd9Hg/view",
-        "commit": "1c56c3cad5aa50e234573455f492cc90e7a46c6f",
-        "sha256": "5bbb2eacf3541c8aa0f9b93516e46a394a7801a3d3f7f4bd63b588a66cccf6b2",
-        "manifest_sha256": "19b14a7c3bc02290fae820bddc2fc929ef90046a7cbfb3ec10b7ec4bb11c4ddc",
-        "files": 651,
-        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
-      },
       "household_exposure": {
         "worksheet": "12 重複曝險",
-        "source": "W8/menu12-r72",
-        "isolated": "https://drive.google.com/file/d/1EtrLIOp0S2ReoJuMxDHTyFanYJmFdayv/view",
-        "verified_cases": 99,
-        "live_writeback": "requires member-bound revision-conditional store; pending original-conversation verification"
+        "source": "W8/menu12-r73",
+        "live_writeback": "Docs revision-conditional coordinator, locked backup, same-ID Excel update, independent readback",
+        "tests_passed": 116,
+        "legacy_isolated": "https://drive.google.com/file/d/1EtrLIOp0S2ReoJuMxDHTyFanYJmFdayv/view",
+        "official_workbooks_verified": 4,
+        "dated_market_receipt": "https://drive.google.com/file/d/18FiyFOcrhMguPpw98JQjRV-ud3480DeK/view"
       }
     },
     "14": {

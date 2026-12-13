@@ -201,7 +201,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                        family03_market_reader=None, family03_approved_target_source=None,
                        family03_progress_path=None, family03_confirmation_source_provider=None,
                        family03_adoption_sources=None, family03_evaluated_at=None,
-                       family03_new_holdings_round=False):
+                       family03_new_holdings_round=False,
+                       family03_stress_history_reader=None, family03_stress_working_target_source=None):
     """Return the existing W7 menu without using a permanent Python host."""
     if trusted_member_w6_receiver is not None and (
             not callable(trusted_member_w6_receiver)
@@ -323,13 +324,19 @@ def build_project_menu(*, family_login, project_name, login_account,
             reader = _load(ROOT/"approved_target_input.py", "family03_approved_reader")
             return target.approved_framework(family03_approved_target_source, client_id, reader.build_approved_target_view)
 
+        def stress_working_target():
+            reader = _load(ROOT/"approved_target_input.py", "family03_approved_reader")
+            return target.approved_framework(family03_stress_working_target_source, client_id, reader.build_approved_target_view)
+
         guide_target = planner.menu_handler(public_entry, family_alias,
             Path(downloaded_db_path).resolve().parent, equity, advisor, round_holdings, market_reader=plan_prices,
             comparison_market_reader=lambda symbols: cached(symbols, with_evidence=True),
             lookup_symbol=prices.lookup_symbol, market_key=target.market_key, benchmark_kind=target.benchmark_kind,
             document_source=approved_document if family03_approved_target_source is not None else None,
             progress_path=family03_progress_path, target_key=target_keys[login_account],
-            holdings_evaluated_at=family03_evaluated_at, new_holdings_round=family03_new_holdings_round)
+            holdings_evaluated_at=family03_evaluated_at, new_holdings_round=family03_new_holdings_round,
+            stress_history_reader=family03_stress_history_reader,
+            stress_working_source=stress_working_target if family03_stress_working_target_source is not None else None)
         def fresh_adoption_preview(fresh_stager, progress_path):
             if auth.require_login() != login_account:
                 raise PermissionError("FAMILY_PROJECT_ACCOUNT_MISMATCH")

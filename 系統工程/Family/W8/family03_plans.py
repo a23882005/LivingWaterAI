@@ -641,7 +641,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                  target_key, lookup_symbol, market_key, benchmark_kind,
                  market_reader=None, comparison_market_reader=None,
                  document_source=None, progress_path=None, holdings_evaluated_at=None,
-                 new_holdings_round=False):
+                 new_holdings_round=False, stress_history_reader=None, stress_working_source=None):
     folder=Path(folder)
     progress_name = member + "_03_股票配置選擇進度.xlsx"
     progress = Path(progress_path) if progress_path is not None else folder / progress_name
@@ -649,6 +649,8 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
     bench=folder/"標的績效基準資料.xlsx"
     work_opened = datetime.now(timezone.utc)
     work_comparison = None
+    stress_original = None
+    stress_results = {}
 
     def cutoff(state, history):
         return holdings_round_time(state, history, holdings_evaluated_at, work_opened,
@@ -752,6 +754,14 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                           json.dumps(changes, sort_keys=True, ensure_ascii=False), action,
                           history, revision, source_revision, progress, folder, member, calc)
             return {**draft, "預覽入口": {"action":"account_preview"}}
+        if action == "household_stress":
+            if set(payload) - {"action", "case", "group"}:
+                raise ValueError("請從整戶七組入口選擇歷史案例")
+            if not all(complete(plan) for plan in st["plans"]):
+                return {"status": "FAMILY03_STRESS_PLANS_REQUIRED", "唯讀": True,
+                        "原因": "請沿原流程完成本人三個股票方案",
+                        "作答入口": {"action": "start_plans"}}
+            return household_stress(payload, st, history, snapshot, evaluated_at)
         if action=="lookup":
             requested=str(payload.get("symbol","")).strip().upper()
             if set(payload)!={"action","symbol"} or not 1<=len(requested)<=25 or any(
@@ -905,6 +915,8 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             prompt={"status":"FAMILY03_QUESTION","key":key,"問題":title,"選項":options,"影片":video,**info}
             stamp=digest([revision,source_revision,prompt])
             prompt.update(revision=revision,question_id=stamp,查詢入口={"action":"history"})
+            if key == "compare":
+                prompt["整戶七組｜三次歷史下跌"] = {"action": "household_stress"}
             if "reply" not in payload:
                 if action == "start_plans":
                     prompt["作答入口"] = {"action": "start_plans"}
@@ -1014,6 +1026,110 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 else:
                     st["step"]="review"
         return write(st,prompt,choice,key,history,revision,source_revision,progress,folder,member,calc)
+
+    def household_stress(payload, state, history, snapshot, evaluated_at):
+        nonlocal stress_original
+        stress = _local_module("family03_household_stress")
+        case_set = stress.cases()
+        cases_by_id = {item["id"]: item for item in case_set["cases"]}
+        case_id, selected_group = payload.get("case"), payload.get("group")
+        if case_id is None:
+            if selected_group is not None:
+                raise ValueError("請先選一段歷史案例")
+            return {"status": "FAMILY03_STRESS_CASES", "唯讀": True, "說明": stress.CAPTION,
+                    "歷史比較版": case_set["version"],
+                    "案例": [{**case, "入口": {"action": "household_stress", "case": case["id"]}}
+                             for case in case_set["cases"]]}
+        if not isinstance(case_id, str) or case_id not in cases_by_id:
+            raise ValueError("請選正式歷史案例")
+        case = cases_by_id[case_id]
+        target = _local_module("family03_target")
+        archive = _local_module("family03_prices")
+        meta = calc.target_workbook(bench)[0]
+        start = holdings_time(evaluated_at or holdings_evaluated_at or cutoff(state, history))
+        saved = work_comparison or state.get("account_comparison_baseline")
+        if stress_original is None:
+            reference = start
+            if saved and (not new_holdings_round or saved["截止UTC"] == start.isoformat()):
+                reference = holdings_time(saved["截止UTC"])
+            stress_original = (reference, target.stress_official_target(
+                snapshot, target_key, reference, meta, archive.LISTINGS, lookup_symbol))
+        original_cutoff, original = stress_original
+
+        def position_for(ticker, units, kind="STOCK"):
+            return target.stress_position({"ticker": ticker, "instrument_type": kind},
+                                          units, meta, archive.LISTINGS, lookup_symbol)
+
+        live = target.stress_official_target(snapshot, target_key, start, meta, archive.LISTINGS, lookup_symbol)
+        retained = None
+        proposed = stress_working_source or (document_source if live.get("status") == "無原配置" else None)
+        if proposed is not None:
+            try:
+                retained = target.stress_retained_document(proposed(), snapshot["client_id"], start, position_for)
+            except (KeyError, OSError, TypeError, ValueError):
+                pass
+        elif (parts := live.get("positions")) and all(p["kind"] != "UNKNOWN" for p in parts):
+            retained = [part for part in parts if part["kind"] != "STOCK"]
+        source_groups = [(name, f"plan{i + 1}", weights(plan), digest(weights(plan)))
+                         for i, (name, plan) in enumerate(zip(SLOTS, state["plans"]))]
+        source_groups.extend((s, s, {s: 100}, s) for s in ("QQQ", "VT", "VOO"))
+        groups = [original] + [target.stress_group(name, code, stock_weights, rev, retained, position_for)
+                               for name, code, stock_weights, rev in source_groups]
+        if selected_group is not None and selected_group not in {row["id"] for row in groups}:
+            raise ValueError("請選畫面列出的配置")
+        calendars = dict(archive._comparison_calendars())
+        packaged = stress.public_history()["cases"][case_id]
+        for name, schedule in packaged["calendars"].items():
+            calendars[name] = (schedule["from"], schedule["through"], set(schedule["sessions"]))
+        dates = stress.days_for(case, calendars)
+        data = {"assets": dict(packaged["assets"]), "fx": dict(packaged["fx"])}
+        request = [part for group in groups for part in group.get("positions", ()) if part["verified"]]
+        if stress_history_reader:
+            # The Work may provide separately verified history; menu input can only select the case.
+            extra = stress_history_reader(case_id, deepcopy(request))
+            if extra:
+                for name in ("assets", "fx"):
+                    for key, value in extra.get(name, {}).items():
+                        if key not in data[name] and isinstance(value, dict):
+                            data[name][key] = value
+        checked = set()
+        for part in request:
+            symbol, listing, currency = (part[k] for k in ("ticker", "listing", "currency"))
+            if part["kind"] == "CASH" or part["calendar"] not in calendars:
+                continue
+            key = stress.asset_key(part)
+            if key in data["assets"] or key in checked:
+                continue
+            checked.add(key)
+            old_price, basis = calc.series(symbol, meta.get(symbol, {}), with_basis=True)
+            if old_price and basis == (listing, currency, "Adj Close", archive.PROVIDER):
+                points = {day: value for day, value in old_price[1].items()
+                          if packaged["from"] <= day <= case["end"]}
+                if points:
+                    data["assets"][key] = {"calendar": part["calendar"], "basis": "total_return",
+                                           "source": basis[3], "rows": points}
+        working = {}
+        key_prefix = digest([case, data])
+        rows = []
+        for group in groups:
+            key = (case_id, group["id"], key_prefix, digest(group))
+            if key not in stress_results:
+                stress_results[key] = stress.replay(group, dates, case, calendars, data, working)
+            row = stress_results[key]
+            if group["id"] == selected_group:
+                rows.append(deepcopy(row))
+            else:
+                summary = {k: v for k, v in row.items() if k not in ("部位", "每日整戶估值", "缺項")}
+                if row.get("缺項"):
+                    summary["缺項數"] = len(row["缺項"])
+                    summary["主要缺項"] = row["缺項"][0]["原因"]
+                rows.append({**deepcopy(summary), "展開": {"action": "household_stress", "case": case_id, "group": group["id"]}})
+        if len(stress_results) > 63:
+            for key in list(stress_results)[:-42]:
+                del stress_results[key]
+        return {"status": "FAMILY03_STRESS_RESULT", "唯讀": True, "說明": stress.CAPTION,
+                "歷史比較版": case_set["version"], "原配置截止UTC": original_cutoff.isoformat(),
+                **stress.present(case, rows)}
 
     def evaluate(plans, all_six):
         meta,exposures=calc.workbook(bench)

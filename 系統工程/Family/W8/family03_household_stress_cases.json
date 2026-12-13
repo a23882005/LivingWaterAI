@@ -1,0 +1,8 @@
+{
+  "version": "Family.Menu03.HouseholdStress.1",
+  "cases": [
+    {"id":"covid-2020","name":"2020 疫情急跌","start":"2020-02-19","end":"2020-03-23","calendar":"US","early_closes":{},"background":{"標普500起點":3386.15,"標普500終點":2237.40,"期末百分比":-33.92},"sources":["https://fred.stlouisfed.org/data/SP500","https://content.sdcera.org/wp-content/uploads/2023/01/2020_04_CIO-Markets-Report.pdf#page=3"]},
+    {"id":"rates-2022","name":"2022 升息壓力","start":"2022-01-03","end":"2022-10-12","calendar":"US","early_closes":{},"background":{"標普500起點":4796.56,"標普500終點":3577.03,"期末百分比":-25.43},"sources":["https://fred.stlouisfed.org/data/SP500"]},
+    {"id":"drawdown-2026","name":"2026 秋冬回檔","start":"2026-10-06","end":"2026-12-11","calendar":"US","early_closes":{"US":{"2026-11-27":"13:00"}},"background":{"標普500起點":7818.93,"標普500終點":7066.17,"期末百分比":-9.63,"期間低點日期":"2026-11-20","期間低點":6910.39,"起點至低點百分比":-11.62},"sources":["https://fred.stlouisfed.org/data/SP500","https://www.nyse.com/markets/hours-calendars"]}
+  ]
+}

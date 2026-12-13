@@ -501,3 +501,127 @@ def confirmed_request(preview, payload, client):
     return {"request_id":token, "owner_confirmed":True,
             "record":{"confirmed":True, "target_key":preview["原全帳戶目標"], "allocations":preview["allocations"],
                       "source_reference":f"Family03 {token} / Excel {preview['revision']}"}}
+
+
+STRESS_CALENDARS = {"nyse": "US", "nysearca": "US", "arca": "US", "pcx": "US",
+                    "nasdaq": "US", "nasdaqgs": "US", "nasdaqgm": "US",
+                    "cboebzx": "US", "bats": "US", "amex": "US", "nyseamerican": "US",
+                    "twse": "TWSE", "lse": "LSE"}
+
+
+def stress_position(item, units, metadata, listings, lookup_symbol=None):
+    """Keep exact official venue and quote currency, even if prices are unavailable."""
+    ticker = item.get("ticker") or item.get("instrument_key") or "未識別部位"
+    raw_kind = item.get("instrument_type")
+    currency = (item.get("quote_currency") or "").strip().upper()
+    venue = market_key(item.get("exchange_code"))
+    verified = item.get("identity_state") in (None, "", "KNOWN")
+    if raw_kind == "CASH":
+        cash = engine_role(ticker, ticker, "CASH").get("currency")
+        verified = verified and (not cash or not currency or currency == cash)
+        currency = currency or cash or ""
+        return {"ticker": ticker, "listing": ticker, "venue": "", "calendar": None,
+                "currency": currency, "kind": "CASH", "units": units,
+                "verified": verified and bool(re.fullmatch(r"[A-Z]{3}", currency))}
+    symbol = ticker if ticker in metadata else (lookup_symbol(ticker) if lookup_symbol else None)
+    row = metadata.get(symbol) or {}
+    if row:
+        venues = benchmark_venues(symbol, row, currency if re.fullmatch(r"[A-Z]{3}", currency) else "")
+        if venue == market_key(row["主要掛牌/市場"]) and venue not in venues:
+            venue = ""
+        if not venue and len(venues) == 1:
+            venue = next(iter(venues))
+        verified = verified and venue in venues
+    listing, approved_currency = listings.get(symbol, (ticker, None))
+    currency = currency or approved_currency or row.get("基礎幣別") or ""
+    if approved_currency and currency != approved_currency:
+        verified = False
+    if not row:
+        # A catalogue role with no citation of its listing cannot borrow a similarly named price.
+        verified = verified and bool(item.get("exchange_code") and item.get("quote_currency"))
+    if not venue or not re.fullmatch(r"[A-Z]{3}", currency):
+        verified = False
+    if raw_kind == "BOND" or is_bond_label(row):
+        kind = "BOND"
+    elif raw_kind == "STOCK" or benchmark_kind({**item, "ticker": symbol}, metadata) == "STOCK":
+        kind = "STOCK"
+    else:
+        kind = "UNKNOWN"
+    inception = row.get("成立日")
+    return {"ticker": ticker, "listing": listing, "venue": venue, "calendar": STRESS_CALENDARS.get(venue),
+            "currency": currency, "kind": kind, "units": units,
+            "verified": verified and kind != "UNKNOWN", "listed_from": str(inception)[:10] if inception else None}
+
+
+def stress_official_target(snapshot, target_key, cutoff, metadata, listings, lookup_symbol):
+    official = effective_target(snapshot, target_key, cutoff)
+    if official is None:
+        return {"id": "official", "name": "原正式配置", "status": "無原配置",
+                "reason": "首次設定，無原配置可比較"}
+    version = official["version_no"]
+    result = {"id": "official", "name": "原正式配置", "version": version}
+    instruments = target_instruments(snapshot)
+    parts = []
+    for line in target_lines(snapshot, target_key, version):
+        amount = line["weight_units"]
+        if type(amount) is not int or amount <= 0:
+            return {**result, "status": "缺資料", "reason": "原配置資料不足，正式比重待核"}
+        key = line["instrument_key"]
+        item = instruments.get(key, {"instrument_key": key, "identity_state": "UNKNOWN"})
+        parts.append(stress_position(item, amount, metadata, listings, lookup_symbol))
+    if sum(p["units"] for p in parts) != 1_000_000:
+        return {**result, "status": "缺資料", "reason": "原配置資料不足，正式整戶比重未達 100%"}
+    return {**result, "positions": stress_combine(parts)}
+
+
+def stress_combine(parts):
+    grouped = {}
+    for j, p in enumerate(parts):
+        key = (p["listing"], p["venue"], p["currency"], p["kind"]) if p["verified"] else (j,)
+        if key in grouped:
+            grouped[key]["units"] += p["units"]
+        else:
+            grouped[key] = dict(p)
+    return list(grouped.values())
+
+
+def stress_group(name, code, stock_weights, revision, retained_parts, positions_for):
+    """All six candidate groups use exactly the same established retained positions."""
+    result = {"id": code, "name": name, "version": revision}
+    if retained_parts is None:
+        return {**result, "status": "缺資料", "reason": "本輪整戶股票比例或保留部位待核對"}
+    retained = {str(i): p["units"] for i, p in enumerate(retained_parts)}
+    equity = 1_000_000 - sum(retained.values())
+    try:
+        units = whole_account_weights(equity, stock_weights, retained)
+    except ValueError as error:
+        return {**result, "status": "缺資料", "reason": str(error)}
+    stocks = [positions_for(ticker, amount) for ticker, amount in units.items() if ticker not in retained]
+    return {**result, "positions": stress_combine([*retained_parts, *stocks])}
+
+
+def stress_retained_document(pack, client, cutoff, positions_for):
+    proof = pack["trusted_approved_target_source"]
+    if proof.get("source_available_at") and target_date(proof["source_available_at"]) > cutoff:
+        return None
+    draft = pack["target"]["payload"]["draft"]
+    if draft.get("client_id", client) != client:
+        return None
+    retained = []
+    equity, total = 0, 0
+    for line in draft["target_lines"]:
+        units = Decimal(str(line["weight"]["value"])) * 1_000_000
+        if not units.is_finite() or units < 0 or units != units.to_integral_value():
+            return None
+        total += int(units)
+        if not units:
+            continue
+        kind = line["asset_type"]
+        if kind in ("股票ETF", "股票", "STOCK", "EQUITY"):
+            equity += int(units)
+            continue
+        kind = {"債券ETF": "BOND", "債券": "BOND", "BOND": "BOND",
+                "現金": "CASH", "cash": "CASH", "CASH": "CASH"}.get(kind, "UNKNOWN")
+        ticker = line["ticker"]
+        retained.append(positions_for(ticker, int(units), kind))
+    return retained if total == 1_000_000 and equity else None

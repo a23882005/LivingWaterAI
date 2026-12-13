@@ -1,0 +1,95 @@
+--- a/系統工程/Family/W8/holdings_review.py
++++ b/系統工程/Family/W8/holdings_review.py
+@@ -11,6 +11,7 @@
+ from stat import S_ISREG
+ from statistics import stdev
+ from uuid import uuid4
++from zipfile import BadZipFile
+ 
+ 
+ TARGET_KEYS = {"JO": "LONG_TERM", "AR": "LONG_TERM", "MOU": "MAIN", "LI": "LONG_TERM"}
+@@ -122,7 +123,7 @@
+ def entry_handler(entry, *, login_account, official_file_id, downloaded_file_id,
+                   approved_target_source, load_module, valuation_provider=None,
+                   draft_dir=None, framework_runner=None, framework_source_producer=None,
+-                  review_stager=None, adoption_stager=None, exposure=None):
++                  review_stager=None, adoption_stager=None, exposure=None, history_fills=None):
+     """Bind to trusted source parameters. The chat payload cannot choose a file."""
+     target_key = TARGET_KEYS[login_account]
+ 
+@@ -180,7 +181,8 @@
+                 overview = _overview(snapshot, {"lines": []}, as_of, valuation)
+                 result["overview"] = overview
+                 _add_exposure(result, exposure, snapshot, {}, overview,
+-                              _review_evidence(snapshot, valuation, as_of), as_of, None, load_module)
++                              _review_evidence(snapshot, valuation, as_of), as_of, None, load_module,
++                              history_fills)
+             return result
+         draft = None
+         if draft_dir is not None:
+@@ -249,7 +251,8 @@
+                   "text": _render_overview(selection, overview) + "\n\n"
+                   + _render_checks(checks, suggestion)}
+         if exposure is not None and not (save or adopt):
+-            _add_exposure(result, exposure, snapshot, selection, overview, evidence, as_of, draft, load_module)
++            _add_exposure(result, exposure, snapshot, selection, overview, evidence, as_of, draft,
++                          load_module, history_fills)
+         if suggestion is not None:
+             result["suggestion"] = suggestion
+             result["text"] += "\n\n" + _render_suggestion(suggestion)
+@@ -338,7 +341,8 @@
+     return None
+ 
+ 
+-def _add_exposure(result, exposure, snapshot, selection, overview, evidence, as_of, draft, load_module):
++def _add_exposure(result, exposure, snapshot, selection, overview, evidence, as_of, draft,
++                  load_module, history_fills):
+     engine = load_module(Path(__file__).with_name("household_exposure.py"), "household_exposure")
+     rid = exposure.get("review_id") or (draft["review_id"] if draft else uuid4().hex)
+     try:
+@@ -346,6 +350,7 @@
+                                 evidence, exposure["benchmark"])
+         result["exposure"] = {"version": engine.VERSION, "rows": rows, "status": "PENDING"}
+         result["text"] += "\n\n" + engine.render(rows)
++        _add_history_comparison(result, exposure, engine, rows, load_module, history_fills)
+         if "workbook" in exposure:
+             writer = load_module(Path(__file__).with_name("menu12_excel_writeback.py"),
+                                  "family12_excel_writeback")
+@@ -362,6 +367,37 @@
+         result.setdefault("exposure", {"version": engine.VERSION, "status": "PENDING"})
+         result["exposure"]["reason"] = str(exc)
+         result["text"] += "\n本戶健檢 Excel 待寫回核對。"
++
++
++def _add_history_comparison(result, exposure, engine, rows, load_module, history_fills):
++    history = load_module(Path(__file__).with_name("menu12_history.py"), "family12_history")
++    client = rows[0][0]
++    comparison = {"status": "HISTORY_UNAVAILABLE", "current_at": rows[0][2]}
++    try:
++        if "workbook" in exposure:
++            writer = load_module(Path(__file__).with_name("menu12_excel_writeback.py"),
++                                 "family12_excel_history")
++            binding = writer.Binding(**exposure["workbook"])
++            historical = exposure["workbook_snapshot"]
++            raw = historical["data"]
++            if binding.client_id != client or not isinstance(raw, bytes):
++                raise ValueError("健檢簿來源待核對")
++            writer.verified_workbook_sha256(binding, historical["metadata"], raw)
++        else:
++            store = exposure["store"]
++            if store.client != client or store.file_id != store.registered_id or not store.file_id:
++                raise PermissionError("健檢簿來源不符")
++            _, raw = store.read()
++        previous = engine.read(raw, client)
++        comparison = history.compare(rows, previous, columns=engine.COLUMNS, basis=engine.BASIS,
++                                     versions=engine.READABLE_VERSIONS, fills_reader=history_fills)
++    except (KeyError, TypeError, ValueError, AttributeError, OSError, RuntimeError, BadZipFile,
++            DecimalException):
++        pass
++    result["text"] += "\n\n" + history.render(comparison)
++    result["exposure"]["history_comparison"] = {
++        **comparison, "detail_text": history.render(comparison, expanded=True),
++    }
+ 
+ 
+ def _target_line(row, instrument):

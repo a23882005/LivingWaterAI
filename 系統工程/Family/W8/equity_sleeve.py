@@ -28,13 +28,23 @@ def reader_module():
     return reader
 
 
-def workbook(path):
+def _benchmark_sheets(path):
     reader = reader_module()
     if hashlib.sha256(path.read_bytes()).hexdigest() not in (reader.CURRENT_CLOSEOUT_SHA256, "b2459c875e35e2226add3d40d01104fab7840495400578f98fe335d62220332a"):
         raise ValueError("請核對更新後的 B 基準檔版本")
-    sheets = reader.read_xlsx(path).sheets
+    return reader.read_xlsx(path).sheets
+
+
+def workbook(path):
+    sheets = _benchmark_sheets(path)
     return ({r["Ticker"]: r for r in sheets["Sheet1_標的績效基準資料"].rows},
             sheets["Sheet4_標的曝險基準資料"].rows)
+
+
+def target_workbook(path):
+    sheets = _benchmark_sheets(path)
+    return ({row["Ticker"]: row for row in sheets["Sheet1_標的績效基準資料"].rows},
+            sheets["Sheet3_曝險度項目定義"].rows, sheets["Sheet4_標的曝險基準資料"].rows)
 
 
 # Approved Sheet4 holding units. Keep different denominators in separate groups.

@@ -608,8 +608,33 @@ def progress_receipt(path, member, payload, reader):
                          if row.get("股票配置・選擇進度") == "續選位置"), None)
         if isinstance(position, str) and position.strip():
             receipt["讀回時續選位置"] = position.strip()
+        if history[matches[0] - 1]["題目代碼"] == "edit_account_preview":
+            receipt["預覽入口"] = {"action": "account_preview"}
     return receipt
 
+
+
+def edit_account_selection(final, changes, catalog):
+    """Apply a member's explicit edits to a copy of the displayed stock plan."""
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError("請填入要調整的股票標的及股票部位百分比")
+    edited = deepcopy(final)
+    plan = edited["配置"]
+    layers = plan["layers"]
+    roles = {ticker: role for role in ROLES for ticker in layers[role]}
+    available = {ticker: role for role in ROLES for ticker in catalog[role]}
+    for ticker, value in changes.items():
+        role = roles.get(ticker) or available.get(ticker)
+        if role is None or type(value) is not int or not 0 <= value <= 100:
+            raise ValueError("請使用候選表的標的及股票部位整數百分比")
+        if value:
+            layers[role][ticker] = value
+        else:
+            layers[role].pop(ticker, None)
+    plan["targets"] = {role: sum(layers[role].values()) for role in ROLES}
+    if not complete(plan):
+        raise ValueError("調整後的股票部位百分比應合計 100%")
+    return edited
 
 
 def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
@@ -645,7 +670,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         action = payload.get("action")
         # Only target preview needs the usual current-position projection.
         # Questionnaire holdings apply their own cutoff to the original history.
-        snapshot = (entry.current_snapshot(apply_current_position_projection=action == "account_preview")
+        snapshot = (entry.current_snapshot(apply_current_position_projection=action in ("account_preview", "edit_account_preview"))
                     if preview_snapshot is None else preview_snapshot)
         selected_progress = progress if preview_progress is None else Path(preview_progress)
         if not selected_progress.is_file():
@@ -660,26 +685,57 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         versions=old_versions(history)
         st=initial(history)
         source_revision = snapshot["source_sha256"]
-        if history and json.loads(history[-1]["作答後有效答案"]).get("schema")!=2 and action not in ("history","start_plans","restore","lookup","account_preview"):
+        if history and json.loads(history[-1]["作答後有效答案"]).get("schema")!=2 and action not in ("history","start_plans","restore","lookup","account_preview","edit_account_preview"):
             # Preserve resumability of older partial interviews.
             if "review" not in json.loads(history[-1]["作答後有效答案"]):
                 q=legacy(payload, snapshot=snapshot)
                 q["新版入口"]={"action":"start_plans"}
                 q["查詢入口"]={"action":"history"}
                 return q
-        if action == "account_preview":
-            if set(payload) != {"action"}:
-                raise ValueError("請從本人的最後指定方案讀取")
-            import importlib.util
-            spec = importlib.util.spec_from_file_location("family03_target", Path(__file__).with_name("family03_target.py"))
-            target = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(target)
+        if action in ("account_preview", "edit_account_preview"):
+            target = _local_module("family03_target")
+            exposure = _local_module("family03_target_exposure")
+            book = calc.target_workbook(bench)
+
+            def preview_for(selection):
+                return target.account_preview(
+                    snapshot, selection, weights(selection["配置"]) if selection else {},
+                    revision, document_source, target_key=target_key,
+                    benchmark_metadata=lambda: book[0], evaluated_at=evaluated_at,
+                    lookup_symbol=lookup_symbol, exposure=lambda view, stock, day: exposure.calculate(view, stock, book, day))
+
             final = st.get("final")
-            return target.account_preview(snapshot, final, weights(final["配置"]) if final else {},
-                                          revision, document_source,
-                                          target_key=target_key,
-                                          benchmark_metadata=lambda: calc.workbook(bench)[0],
-                                          evaluated_at=evaluated_at, lookup_symbol=lookup_symbol)
+            result = preview_for(final)
+            if result["status"] != "FAMILY03_ACCOUNT_PREVIEW":
+                return result
+            if previous := st.get("account_preview_previous"):
+                before = preview_for(previous)
+                if before["status"] == "FAMILY03_ACCOUNT_PREVIEW":
+                    result["目標曝險調整前後"] = exposure.compare(
+                        before["目標重複曝險"], result["目標重複曝險"])
+            result["調整配置"] = {"action": "edit_account_preview", "revision": revision}
+            if action == "account_preview":
+                if set(payload) != {"action"}:
+                    raise ValueError("請從本人的最後指定方案讀取")
+                return result
+            if set(payload) != {"action", "revision", "changes"} or payload["revision"] != revision:
+                raise ValueError("請重新讀取目前的整戶預覽")
+            changes = payload["changes"]
+            edited = edit_account_selection(final, changes, catalog)
+            if edited == final:
+                return result
+            proposed = preview_for(edited)
+            if proposed["status"] != "FAMILY03_ACCOUNT_PREVIEW":
+                return proposed
+            selected_slot = SLOTS.index(final["方案"])
+            if st["plans"][selected_slot] == final["配置"]:
+                st["plans"][selected_slot] = deepcopy(edited["配置"])
+            st["account_preview_previous"] = final
+            st["final"] = edited
+            draft = write(st, {"問題":"調整整戶預覽的股票方案", "選項":[]},
+                          json.dumps(changes, sort_keys=True, ensure_ascii=False), action,
+                          history, revision, source_revision, progress, folder, member, calc)
+            return {**draft, "預覽入口": {"action":"account_preview"}}
         if action=="lookup":
             requested=str(payload.get("symbol","")).strip().upper()
             if set(payload)!={"action","symbol"} or not 1<=len(requested)<=25 or any(
@@ -934,6 +990,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 st["slot"]=SLOTS.index(choice[2:])
                 if choice.startswith("指定"):
                     key="final"
+                    st.pop("account_preview_previous", None)
                     st["final"]={"方案":SLOTS[st["slot"]],"配置":deepcopy(st["plans"][st["slot"]])}
                     st["step"]="home"
                 else:

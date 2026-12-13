@@ -292,7 +292,7 @@ def stock_listings(stock_weights, metadata):
 
 
 def account_preview(snapshot, final, stock_weights, revision, document_source=None, *,
-                    target_key, benchmark_metadata, evaluated_at=None, lookup_symbol=None):
+                    target_key, benchmark_metadata, evaluated_at=None, lookup_symbol=None, exposure=None):
     """Use the member’s established account target for both preview and confirmation."""
     if not final:
         raise ValueError("請先指定本人的股票方案")
@@ -303,6 +303,11 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
         evaluated_at or datetime.now(timezone.utc))
     if cutoff.utcoffset() is None:
         raise ValueError("FAMILY03_TARGET_TIMEZONE_REQUIRED")
+    def show(preview):
+        if exposure is None:
+            return preview
+        return {**preview, "目標重複曝險": exposure(preview, stock_weights, cutoff.date().isoformat())}
+
     eligible = [
         row for row in tables["final_target_version"]
         if row["target_key"] == target_key and row.get("client_id") == snapshot.get("client_id")
@@ -315,7 +320,7 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
             if available_at and target_date(available_at) > cutoff:
                 raise ValueError("尚缺本輪已生效的完整正式配置")
             preview = document_preview(final, stock_weights, revision, snapshot, approved, target_key=target_key)
-            return {**preview, "股票掛牌": stock_listings(stock_weights, benchmark_metadata())}
+            return show({**preview, "股票掛牌": stock_listings(stock_weights, benchmark_metadata())})
         raise ValueError("尚缺本輪已生效的完整正式配置")
     latest = max(eligible, key=target_order)
     version = latest["version_no"]
@@ -368,11 +373,11 @@ def account_preview(snapshot, final, stock_weights, revision, document_source=No
     for symbol, value in units.items():
         key = {"instrument_key":existing[symbol]} if symbol in existing else {"candidate_ticker":symbol}
         rows.append({**key, "weight":format(Decimal(value) / 1_000_000, "f")})
-    return {"status":"FAMILY03_ACCOUNT_PREVIEW", "唯讀":True, "股票方案":final["方案"],
+    return show({"status":"FAMILY03_ACCOUNT_PREVIEW", "唯讀":True, "股票方案":final["方案"],
             "原全帳戶目標":target_key, "原全帳戶版本":version, "原股票占比單位":equity_units, "每百萬單位":units,
             "保留部位":retained, "角色對照":roles, "allocations":rows, "revision":revision, "進度檔摘要":revision,
             "股票掛牌": stock_listings(stock_weights, metadata),
-            "帳本摘要":snapshot["source_sha256"]}
+            "帳本摘要":snapshot["source_sha256"]})
 
 
 def confirmed_request(preview, payload, client):

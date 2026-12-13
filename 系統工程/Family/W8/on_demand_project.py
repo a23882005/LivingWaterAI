@@ -349,6 +349,8 @@ def build_project_menu(*, family_login, project_name, login_account,
                 adoption = _load(ROOT/"family03_adopt.py", "family03_adopt")
                 return adoption.option(guide_target(payload, evaluated_at=family03_evaluated_at),
                                        client_id, official_drive_file_id)
+            if payload.get("action") == "edit_account_preview":
+                return guide_target(payload, evaluated_at=family03_evaluated_at)
             if payload.get("action") == "adopt_account":
                 if target_writer is None or family03_adoption_sources is None:
                     return {"status":"FAMILY03_SOURCE_REQUIRED","缺項":"採用並儲存的正式來源接線"}

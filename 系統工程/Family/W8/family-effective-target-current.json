@@ -3,8 +3,16 @@
   "decision": "Use the confirmed target revision effective at the trusted evaluation time for the same member and purpose.",
   "menus": {
     "12": {
-      "release": "Family.Menu12.R7.4",
+      "release": "Family.Menu12.R7.5",
       "pack": {
+        "url": "https://drive.google.com/file/d/1hfhjgaZQW0u7Wu-ocYKbr_SdG0c91tmq/view",
+        "commit": "8ab04ac768b5629f94991d695ccbda27a379166d",
+        "sha256": "b5819b85093b6bb2905399f83f38f8a1e22bf270ca2f50f185978ad5865a4c70",
+        "manifest_sha256": "5964daaa9b6097046c96bee62bf395aef2bcf46e0e094222445ca34190a9109a",
+        "files": 660,
+        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
+      },
+      "rollback": {
         "url": "https://drive.google.com/file/d/12Ea5qBDhk0SACKk_grOJk6FllpWy-4FY/view",
         "commit": "f10908f858e037b368b2ebd0d58c2f12da56c2f2",
         "sha256": "f8792eaee632631f29f812497b3c02c57c80e06b30bbd0905a37ca7e6e502e02",
@@ -12,19 +20,11 @@
         "files": 659,
         "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
       },
-      "rollback": {
-        "url": "https://drive.google.com/file/d/1pyH4vKZbK1DhEOLA6eSkHh_usaIufbhd/view",
-        "commit": "084d33901976601fa9d59079fcf17da530db3e48",
-        "sha256": "5494378594e3ca7ed3ac942f6067f2cfdd35512706e4555fbe876cc925d3e98a",
-        "manifest_sha256": "e159216f4eda198bcfc9e812eff2dac610c1c7d232c5a3f1c8fe32fd8203db00",
-        "files": 657,
-        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
-      },
       "household_exposure": {
         "worksheet": "12 重複曝險",
-        "source": "W8/menu12-r74",
+        "source": "W8/menu12-r75",
         "live_writeback": "Docs revision-conditional coordinator, locked backup, same-ID Excel update, independent readback",
-        "tests_passed": 177,
+        "tests_passed": 181,
         "legacy_isolated": "https://drive.google.com/file/d/1EtrLIOp0S2ReoJuMxDHTyFanYJmFdayv/view",
         "official_workbooks_verified": 4,
         "dated_market_receipt": "https://drive.google.com/file/d/18FiyFOcrhMguPpw98JQjRV-ud3480DeK/view",
@@ -33,11 +33,17 @@
           "readable_menu12_versions": [
             "R7.2",
             "R7.3",
-            "R7.4"
+            "R7.4",
+            "R7.5"
           ],
           "isolated_households": 4,
           "isolated_cases": 24,
           "program_subtests": 2
+        },
+        "constituent_updates": {
+          "isolated_cases_per_household": 10,
+          "additional_snapshot_test": 1,
+          "predecessor": "Family.Menu12.R7.4"
         }
       }
     },

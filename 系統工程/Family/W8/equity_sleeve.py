@@ -58,6 +58,35 @@ HOLDING_BASES = {
 }
 
 
+ALPHABET_CLASSES = {"GOOG": "C", "GOOGL": "A"}
+ALPHABET_FACTORS = {"HOLDING." + symbol for symbol in ALPHABET_CLASSES}
+
+
+def alphabet_companies(by_id):
+    groups = defaultdict(dict)
+    for (item, basis), sources in by_id.items():
+        if item not in ALPHABET_FACTORS:
+            continue
+        ticker = item.split(".")[1]
+        for source, proof in sources.items():
+            parts = groups[basis].setdefault(source, [])
+            parts.append({**proof, "股別": ALPHABET_CLASSES[ticker], "交易代碼": ticker,
+                          "持有方式": "直接" if proof["資料日期"] == "直接持股" else "間接"})
+    result = []
+    for basis, sources in sorted(groups.items()):
+        if not sources:
+            continue
+        contributions = {
+            source: {"股票桶占比百分點": round(sum(p["股票桶占比百分點"] for p in parts), 4),
+                     "股別明細": sorted(parts, key=lambda p: p["股別"])}
+            for source, parts in sorted(sources.items())
+        }
+        result.append({"項目": "HOLDING.GOOGL", "名稱": "Alphabet", "基準": basis,
+                       "來自": contributions, "已知合計百分點": round(sum(
+                           part["股票桶占比百分點"] for part in contributions.values()), 4)})
+    return result
+
+
 def exposure(weights, rows):
     by_id = defaultdict(dict)
     holding_sources = defaultdict(set)
@@ -123,7 +152,7 @@ def exposure(weights, rows):
 
     for item, basis, symbol in direct_holdings:
         parts = by_id.get((item, basis))
-        if parts is None and (item, basis) in historical:
+        if parts is None and ((item, basis) in historical or item in ALPHABET_FACTORS):
             parts = by_id[item, basis]
         if parts is not None and symbol not in parts and (item, symbol) not in holding_sources:
             parts[symbol] = {"股票桶占比百分點": round(weights[symbol], 4), "資料日期": "直接持股",
@@ -134,7 +163,7 @@ def exposure(weights, rows):
     items = [{"項目": item, **({"名稱": labels[item]} if item in labels else {}),
               "基準": unit, "來自": parts,
               "已知合計百分點": round(sum(v["股票桶占比百分點"] for v in parts.values()), 4)}
-             for (item, unit), parts in by_id.items() if len(parts) >= 2]
+             for (item, unit), parts in by_id.items() if len(parts) >= 2 and item not in ALPHABET_FACTORS]
     references = []
     for (item, basis), proofs in sorted(historical.items()):
         parts = by_id.get((item, basis), {})
@@ -144,7 +173,11 @@ def exposure(weights, rows):
             pending.append({"項目": item, "基準": basis, "過期待補標的": missing, "來自": parts,
                             "已知合計百分點": round(sum(p["股票桶占比百分點"] for p in parts.values()), 4)
                             if parts else None, "原因": "部分成分已標過期，當輪待補"})
-    return {**({"歷史參考": references} if references else {}),
+    companies = alphabet_companies(by_id)
+    items.extend(row for row in companies if len(row["來自"]) >= 2)
+    single_source = [row for row in companies if len(row["來自"]) == 1]
+    return {**({"單一來源公司曝險": single_source} if single_source else {}),
+            **({"歷史參考": references} if references else {}),
             "共同曝險": sorted(items, key=lambda r: -r["已知合計百分點"]),
             "範圍": "只列股票部位的已知共同曝險。各基金資料日可能不同，未列項目仍可能重疊。",
             **({"共同曝險待核": pending} if pending else {})}
@@ -292,8 +325,13 @@ def direct_exposures(symbols, individual, rows):
         rows.append({"Ticker":"PAWZ","Exposure_ID":"HOLDING.ZTS","Data_Status":"KNOWN",
                      "Proxy_Status":"NOT_USED","Exposure_Weight":.0999,"Weight_Unit":"% of fund",
                      "As_of_Date":"2026-11-18","Source_URL":"https://www.proshares.com/our-etfs/strategic/pawz"})
-    aliases={"2330":"TSMC","2454":"MEDIATEK","GOOG":"GOOGL"}
+    aliases={"2330":"TSMC","2454":"MEDIATEK"}
     for symbol in symbols & individual:
+        if symbol in ALPHABET_CLASSES:
+            rows.append({"Ticker": symbol, "Exposure_ID": "HOLDING." + symbol,
+                         "Data_Status": "KNOWN", "Proxy_Status": "SELF", "Exposure_Weight": 1.0,
+                         "Weight_Unit": "% of fund", "As_of_Date": "直接持股"})
+            continue
         possible={"HOLDING."+symbol,"HOLDING."+aliases.get(symbol,symbol)}
         for item,unit in {(r["Exposure_ID"],r["Weight_Unit"]) for r in rows
                           if r["Ticker"] in symbols and r["Exposure_ID"] in possible}:

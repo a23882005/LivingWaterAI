@@ -8,9 +8,9 @@
   },
   "menu03_current": {
     "display_included": true,
-    "release": "Family.Menu03.AdoptAndSave.v1.0.35",
+    "release": "Family.Menu03.AdoptAndSave.v1.0.36",
     "release_index": "https://drive.google.com/file/d/1-F9DwHS6PBZjnXkNPkDXBK6dvx23c7o9/view",
-    "source_commit": "55c75c2449218d5c5b5a789d3142fd5c1c06f65d"
+    "source_commit": "7b01266f4d886456ac84cef12ae6639d7a47c566"
   },
   "menu13_original_attachments": true,
   "menu14_current": {

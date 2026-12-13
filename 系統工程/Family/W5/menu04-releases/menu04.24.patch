@@ -1,0 +1,363 @@
+--- /dev/null
++++ b/tests/test_menu04_first_buy_position.py
+@@ -0,0 +1,71 @@
++from copy import deepcopy
++from pathlib import Path
++import sys
++
++import pytest
++
++ROOT = Path(__file__).resolve().parents[1]
++for part in ('W5', 'W8'):
++    sys.path.insert(0, str(ROOT/'系統工程/Family'/part))
++
++from member_focus_position import apply_focus_holding
++
++
++@pytest.fixture
++def case():
++    owner = {'client_id': 'isolated', 'account': 'K', 'currency': 'TWD'}
++    instrument = dict(instrument_key='TW0050', ticker='0050', exchange_code='XTAI', quote_currency='TWD')
++    at = '2026-12-10T12:00:00+08:00'
++    req = dict(owner=owner, evaluation_at=at, confirmed_target={'target_version': 4, 'payload': {
++        'draft': {'target_lines': [{'ticker': '0050', 'instrument_id': 'TW0050'}]}}},
++        client_snapshot={'payload': {'tables': {'portfolio_instrument': [instrument]}}})
++    proof = dict(owner=owner, quantity='0', symbol='0050.TW', retrieved_at=at,
++                 currency='TWD', source_sha256='a'*64)
++    focus = dict(owner=owner, instrument=instrument, symbol='0050', target_version=4,
++                 holding={'quantity': '0', 'quantity_state': 'KNOWN', 'current_broker_position': proof})
++    return req, focus
++
++
++def test_confirmed_zero_is_transient(case, monkeypatch):
++    req, focus = case
++    # The independent financial-source reader is exercised by the full replay.
++    focus['broker_quantity_source'] = {'test': True}
++    monkeypatch.setattr('current_market_contract.compare_broker_quantity', lambda *args: {
++        'current_broker_position': focus['holding']['current_broker_position']})
++    before = deepcopy(req)
++    for orders in (None, [], [{'side': 'BUY', 'remaining_qty': 3}]):
++        broker = dict(positions=[], order_source=orders)
++        result = apply_focus_holding(req, [], focus, broker)
++        assert result[0]['quantity'] == '0' and result[0]['analysis_only_absence']
++        assert broker == dict(positions=[], order_source=orders)
++    assert req == before
++
++
++@pytest.mark.parametrize('change', ['account', 'symbol', 'future', 'missing', 'unknown'])
++def test_other_or_missing_evidence(case, change):
++    req, focus = case
++    holding = focus['holding']
++    proof = holding['current_broker_position']
++    if change == 'account':
++        proof['owner'] = {**req['owner'], 'account': 'OTHER-K'}
++    elif change == 'symbol':
++        proof['symbol'] = '0056'
++    elif change == 'future':
++        proof['retrieved_at'] = '2026-12-11T12:00:00+08:00'
++    elif change == 'missing':
++        holding.pop('current_broker_position')
++    else:
++        holding['quantity_state'] = 'UNKNOWN'
++    assert apply_focus_holding(req, [], focus, None) == []
++
++
++def test_existing_position_conflict(case, monkeypatch):
++    req, focus = case
++    focus['broker_quantity_source'] = {'test': True}
++    monkeypatch.setattr('current_market_contract.compare_broker_quantity', lambda *args: {
++        'current_broker_position': focus['holding']['current_broker_position']})
++    pos = dict(instrument_key='TW0050', quantity='100', source_instrument=focus['instrument'])
++    with pytest.raises(ValueError, match='CONFLICT'):
++        apply_focus_holding(req, [pos], focus, None)
++    focus['holding'].update(quantity='100')
++    assert apply_focus_holding(req, [pos], focus, None) == [pos]
+--- a/系統工程/Family/W5/broker_snapshot_source.py
++++ b/系統工程/Family/W5/broker_snapshot_source.py
+@@ -621,6 +621,7 @@
+ def project_holdings(holdings,positions,view):
+     if view is None:return deepcopy(holdings)
+     out=deepcopy(holdings)
++    positions = [p for p in positions if not p.get('analysis_only_absence')]
+     old={digest(original_position_row(p['original_db_position'])) for p in positions}
+     out['analysis_security_positions']=[r for r in out['analysis_security_positions'] if digest(r['source_row']) not in old]
+     for p in positions:
+--- a/系統工程/Family/W5/dependency_lock.json
++++ b/系統工程/Family/W5/dependency_lock.json
+@@ -416,18 +416,18 @@
+   },
+   {
+     "path": "系統工程/Family/W8/member_financial_chain.py",
+-    "sha256": "e9177acfee82ffe3f5f7c70da4734f3ca69b3d9aa12c9b5887d1b2d31637f341",
+-    "sha": "e5a438d234e5d2db98a0c1f3654c1cbc298e9cb9"
++    "sha256": "77f8f480627c482ae0d01356075989656f09710de217212763bd63b36e06ccdb",
++    "sha": "a23afb3d246068b7b3abd11803fe7696387cfa70"
+   },
+   {
+     "path": "系統工程/Family/W8/native_asset_source.py",
+-    "sha256": "6d4d543512eea4b2f03420064bca61662732b76748063b7811cc4457938dff52",
+-    "sha": "f66508b38a6b1308a2562c14393fa6b4ac3e040b"
++    "sha256": "070ce00f4093b75a7fb99efe88d08733348f7ee354b4e623873e63dbf6eaccd9",
++    "sha": "88d2025355ffa7b2ce52f1acbd66c9a675fbc8d0"
+   },
+   {
+     "path": "系統工程/Family/W8/member_financial_producer.py",
+-    "sha256": "084a3c0c0564fa702f06701035112a3fd80ec69fa388fdc8cac6297d3dec4b9b",
+-    "sha": "d8f8a0cf4ff09223c0c34ac10780040e3a8f03a1"
++    "sha256": "5eeb5ca899386839c7750b3ba53a52bacb07e857a6ba23fc36aa1b353d6d704f",
++    "sha": "c439b4d1a1f045f1b9abac065c9cb66a4491f133"
+   },
+   {
+     "path": "系統工程/Family/W8/tools/rebuild_family_long_term_contract.py",
+@@ -617,8 +617,8 @@
+   },
+   {
+     "path": "系統工程/Family/W8/holdings_analysis.py",
+-    "sha256": "5a8bba674880ebd9d2ed26ffbf818a935064c1ffd2481f538c99d31aefba3f1c",
+-    "sha": "99beee95d3836da38de022d46489e027fb5f6560"
++    "sha256": "9634291f06918644d2363ae2694b21f3521f2c34f904f814cb58039c35b4cca6",
++    "sha": "564dde6aedabb3f0781534240dbae62f4248c0bd"
+   },
+   {
+     "path": "系統工程/Family/W8/v82_core_source.py",
+@@ -840,5 +840,11 @@
+   {
+     "path": "系統工程/Family/W8/target_effective.py",
+     "sha256": "42f00bf88c2dfabb35acd0f7bb04f9f061e3e5394e57c85ce1ae74d6939a3dd5"
++  },
++  {
++    "path": "系統工程/Family/W8/member_focus_position.py",
++    "reason": "04 首次投入已核持倉",
++    "sha": "0f5acf31023c67e51a1c1c48e05ca32cde68bcfc",
++    "sha256": "9287ed56745183b30af3aaa7b2d466c5c967ea161064eea092f89bc6d1dcc983"
+   }
+ ]
+--- a/系統工程/Family/W5/family_boundary.py
++++ b/系統工程/Family/W5/family_boundary.py
+@@ -221,7 +221,19 @@
+         broker_source=read_broker(req,ctx['broker_snapshot_source'], registered_positions=positions,
+                                   analysis_focus_symbol=analysis_focus_symbol)
+         original_positions=positions
+-        positions=broker_positions(original_positions,broker_source)
++        projection = broker_source
++        focus = ctx.get('member_focus_holding')
++        if focus:
++            from member_focus_position import apply_focus_holding
++            checked = apply_focus_holding(req, original_positions, focus, broker_source)
++            if len(checked) > len(original_positions):
++                # The verified first-buy zero has no original ledger row to replace.
++                # Other broker rows still pass the ordinary registry checks.
++                extra = checked[-1]
++                aliases = extra['verified_listing_names']
++                projection = {**broker_source, 'positions': [r for r in broker_source['positions']
++                    if r['symbol'] not in aliases or amount(r['quantity']) != 0]}
++        positions=broker_positions(original_positions,projection)
+         if analysis_focus_symbol and not any(
+                 row['source_instrument']['ticker']==analysis_focus_symbol for row in positions):
+             omitted=project_omitted_analysis_position(original_positions,broker_source,analysis_focus_symbol)
+@@ -230,6 +242,9 @@
+     else:
+         require(req.get('broker_snapshot_source_digest') is None,
+                 'TRUSTED_BROKER_SOURCE_REQUIRED','broker_snapshot_source_digest')
++    if ctx.get('member_focus_holding'):
++        from member_focus_position import apply_focus_holding
++        positions = apply_focus_holding(req, positions, ctx['member_focus_holding'], broker_source)
+     macro=req.get('macro_snapshot',{})
+     if macro.get('capture_receipt') is not None:
+         require(digest(macro['capture_receipt'])==ctx.get('macro_capture_digest'),
+--- a/系統工程/Family/W8/holdings_analysis.py
++++ b/系統工程/Family/W8/holdings_analysis.py
+@@ -360,6 +360,9 @@
+             row['macro_observations'] = deepcopy(safety)
+         if broker_view is not None:
+             row['broker_order_source']=deepcopy(orders)
++        if position.get('analysis_only_absence'):
++            row['source_refs'][0] = deepcopy(source['source_row'])
++        elif broker_view is not None:
+             row['source_refs'][0]['source_reference']=deepcopy(original_position_row(position['original_db_position']))
+             row['source_refs'].append({'source_kind':'BROKER_READONLY_SNAPSHOT',
+                 'source_descriptor_digest':broker_view['source_descriptor_digest'],
+--- a/系統工程/Family/W8/member_financial_chain.py
++++ b/系統工程/Family/W8/member_financial_chain.py
+@@ -238,6 +238,15 @@
+             if config.get('approved_account_planning_source') is not None:
+                 market_options['approved_account_planning_source'] = config['approved_account_planning_source']
+                 market_options['approved_account_db_path'] = config.get('member_db_path')
++            if row.get('target_lines'):
++                market_options['focus_holding'] = {
++                    'owner': deepcopy((out.get('approved_account_planning') or {}).get('owner') or request.get('owner')),
++                    'broker_quantity_source': deepcopy(config.get('current_cash_corroboration')),
++                    'owner_business_source': deepcopy((out.get('current_owner_business_facts') or {}).get('source_descriptor')),
++                    'symbol': row['symbol'],
++                    'instrument': deepcopy(row['native_product_identity']['registry_identity']),
++                    'holding': deepcopy(row['holding']),
++                    'target_version': request['confirmed_target']['target_version']}
+             attempt,descriptor=produce(root,request,row['symbol'],producers[row['symbol']],
+                 observation_cache=observation_cache,reconciliation_source=reconciliation_source,
+                 public_history_sources=config.get('public_history_sources',{}).get(row['symbol']),
+--- a/系統工程/Family/W8/member_financial_producer.py
++++ b/系統工程/Family/W8/member_financial_producer.py
+@@ -86,7 +86,7 @@
+         'source_commit':source.get('source_commit')}
+ 
+ 
+-def produce(root,request,symbol,descriptor,*,producer_factory=None,observation_cache=None,reconciliation_source=None,public_history_sources=None,issuer_facts_sources=None,equity_only=False,london_market_source=None,v70_safety_sources=None,member_history_source=None,member_product_source=None,approved_account_planning_source=None,approved_account_db_path=None):
++def produce(root,request,symbol,descriptor,*,producer_factory=None,observation_cache=None,reconciliation_source=None,public_history_sources=None,issuer_facts_sources=None,equity_only=False,focus_holding=None,london_market_source=None,v70_safety_sources=None,member_history_source=None,member_product_source=None,approved_account_planning_source=None,approved_account_db_path=None):
+     attempt={'schema_version':'Family.W8.MemberFinancialProducerAttempt.v1','client_id':request['client_id'],
+         'asset_id':symbol,'run_id':request['run_id'],'evaluation_at':request['evaluation_at'],
+         'source_db_sha256':request['client_snapshot']['payload']['source_sha256'],
+@@ -222,6 +222,9 @@
+             'issues':[{
+             'code':'MEMBER_PRODUCER_PRECAPTURED_MACRO_REQUIRED','field_path':'request.macro_snapshot',
+             'kind':'ORIGINAL_PRODUCER_SOURCE_REQUIRED'}]},None
++    cfg.pop('focus_holding', None)
++    if focus_holding:
++        cfg['focus_holding'] = deepcopy(focus_holding)
+     cfg.update(repo_root=root,focus_symbol=symbol,flow='V82_FINANCIAL' if equity_only else 'DEPLOYMENT',observation_cache=observation_cache,run_binding={
+         'client_id':request['client_id'],'run_id':request['run_id'],'evaluation_at':request['evaluation_at'],
+         'source_db_sha256':data['source_db_sha256'],'owner':deepcopy(owner),'macro_snapshot':deepcopy(request['macro_snapshot'])})
+--- /dev/null
++++ b/系統工程/Family/W8/member_focus_position.py
+@@ -0,0 +1,70 @@
++"""Project a verified first-buy absence for one calculation only."""
++from copy import deepcopy
++from decimal import Decimal
++from pathlib import Path
++
++from member_market_source import time
++from on_demand_market_observations import resolve_analysis_market
++
++
++def apply_focus_holding(request, positions, focus, broker):
++    owner = request['owner']
++    symbol = focus['symbol']
++    holding = focus['holding']
++    instrument = focus.get('instrument') or {}
++    if (holding.get('quantity_state') != 'KNOWN' or holding.get('quantity') is None
++            or Decimal(str(holding['quantity'])) != 0 or holding.get('quantity_discrepancy')
++            or focus['target_version'] != request['confirmed_target']['target_version']
++            or not instrument.get('instrument_key') or instrument.get('ticker') != symbol
++            or instrument.get('quote_currency') != owner['currency']):
++        return positions
++    snapshot = request['client_snapshot']['payload']
++    lines = request['confirmed_target']['payload']['draft']['target_lines']
++    if not any(line.get('ticker') == symbol or line.get('instrument_id') == instrument['instrument_key']
++               for line in lines):
++        return positions
++    registered = [r for r in snapshot['tables']['portfolio_instrument']
++                  if r.get('instrument_key') == instrument['instrument_key']]
++    if registered != [instrument]:
++        return positions
++    provider, _ = resolve_analysis_market(instrument, Path(__file__).resolve().parents[3], request['evaluation_at'])
++    names = {symbol, provider}
++    proof = holding.get('current_broker_position') or {}
++    if proof:
++        if (proof.get('owner') != owner or proof.get('symbol') not in names
++                or proof.get('currency') != owner['currency'] or Decimal(str(proof['quantity'])) != 0):
++            return positions
++        from current_market_contract import compare_broker_quantity
++        captured = focus.get('broker_quantity_source')
++        replay = compare_broker_quantity(captured, {'quantity': '0', 'source_facts': holding.get('source_facts', [])},
++                                         symbol, request) if captured else {}
++        if replay.get('current_broker_position') != proof:
++            return positions
++        when, fingerprint = proof['retrieved_at'], proof['source_sha256']
++    else:
++        proof = holding.get('confirmed_absence_source') or {}
++        if not proof or focus['owner'] != owner:
++            return positions
++        from owner_current_business import read
++        current = read(focus.get('owner_business_source'), request)
++        if (not current or current['source_sha256'] != proof['sha256']
++                or not names.intersection(current['explicit_position_absences'])):
++            return positions
++        when, fingerprint = current['available_at'], current['source_sha256']
++    if time(when) > time(request['evaluation_at']):
++        return positions
++    matches = [r for r in positions if r['instrument_key'] == instrument['instrument_key']
++               or r['source_instrument'].get('ticker') in names]
++    if matches:
++        if any(r.get('quantity') is not None and Decimal(str(r['quantity'])) != 0 for r in matches):
++            raise ValueError('FOCUS_ZERO_CONFLICT_WITH_CURRENT_POSITION')
++        return positions
++    if broker and any(r['symbol'] in names and Decimal(r['quantity']) != 0 for r in broker['positions']):
++        raise ValueError('FOCUS_ZERO_CONFLICT_WITH_CURRENT_POSITION')
++    evidence = {'source_kind': 'VERIFIED_MEMBER_POSITION_ABSENCE', 'sha256': fingerprint,
++                'owner': deepcopy(owner), 'source_reference': deepcopy(proof),
++                'symbol': symbol, 'observed_at': when}
++    return [*positions, {'analysis_only_absence': True, 'verified_listing_names': sorted(names), 'instrument_key': instrument['instrument_key'],
++                         'quantity': '0', 'quantity_state': 'KNOWN', 'source_instrument': deepcopy(instrument),
++                         'source_position': {'source_kind': evidence['source_kind'], 'as_of_utc': when,
++                                             'received_at_utc': when, 'source_row': evidence}}]
+--- a/系統工程/Family/W8/native_asset_source.py
++++ b/系統工程/Family/W8/native_asset_source.py
+@@ -382,12 +382,13 @@
+     def __init__(self, *, repo_root, request_seed, context_seed, cash_policy,
+                  classification_source, source_commit, focus_symbol='VT',db_path=None,product_source=None,
+                  flow='HOLDINGS_ANALYSIS', analyze_all=True,alternative_source_dir=None,issuer_facts_source=None,
+-                 product_sources=None,issuer_facts_sources=None,new_investment_policy=None,account_presence_policy=None,v70_strategic_policy=None,fx_observation=None,order_confirmation=None,loop2_target_projection_policy=None,official_target_base_source=None,bond_market_supplement_source=None,v75_macro_source_manifest=None,verified_macro_feed_source=None,broker_snapshot_source=None,qualified_equity_source_manifest=None,core_sources=None,run_binding=None,observation_cache=None,family_c7_assembly_inputs=None,member_settlement_sources=None,approved_account_planning_source=None):
++                 product_sources=None,issuer_facts_sources=None,new_investment_policy=None,account_presence_policy=None,v70_strategic_policy=None,fx_observation=None,order_confirmation=None,loop2_target_projection_policy=None,official_target_base_source=None,bond_market_supplement_source=None,v75_macro_source_manifest=None,verified_macro_feed_source=None,broker_snapshot_source=None,qualified_equity_source_manifest=None,core_sources=None,run_binding=None,observation_cache=None,family_c7_assembly_inputs=None,member_settlement_sources=None,approved_account_planning_source=None,focus_holding=None):
+         self.root=Path(repo_root);self.req=deepcopy(request_seed);self.ctx=deepcopy(context_seed)
+         self.broker_snapshot_source=deepcopy(broker_snapshot_source)
+         self.qualified_equity_source_manifest=deepcopy(qualified_equity_source_manifest)
+         self.core_sources=deepcopy(core_sources or {})
+         self.run_binding=deepcopy(run_binding)
++        self.focus_holding=deepcopy(focus_holding) if run_binding else None
+         self.observation_cache=observation_cache
+         self.family_c7_assembly_inputs=deepcopy(family_c7_assembly_inputs)
+         self.member_settlement_sources=deepcopy(member_settlement_sources)
+@@ -572,9 +573,13 @@
+         ctx.pop('broker_analysis_focus_symbol',None)
+         if self.flow=='HOLDINGS_ANALYSIS' and self.broker_snapshot_source is not None:
+             ctx['broker_analysis_focus_symbol']=self.symbol
++        if self.focus_holding and self.flow in ('V82_FINANCIAL', 'DEPLOYMENT'):
++            ctx['member_focus_holding'] = deepcopy(self.focus_holding)
+         prepared=prepare_input(req,trusted_context=ctx,analysis_focus_symbol=ctx.get('broker_analysis_focus_symbol'))
+         broker_view=prepared.payload.get('broker_snapshot_source')
+         found=[r for r in prepared.payload['positions'] if r['source_instrument'].get('ticker')==self.symbol]
++        if not found and self.focus_holding:
++            raise ValueError('FOCUS_POSITION_QUANTITY_UNKNOWN')
+         if len(found)!=1:raise ValueError('FOCUS_ASSET_SOURCE_MISSING_OR_AMBIGUOUS')
+         held=found[0];asset_class=classification(self.symbol,self.class_source,self.product_sources.get(self.symbol),
+             evaluation_at=req['evaluation_at'] if self.symbol == 'AVGV' else None)
+@@ -684,7 +689,12 @@
+                 listed_source, found[0]['source_instrument'], self.symbol, when, self.root, self.approved_rule_profile)
+             ctx['member_listed_history_source'] = deepcopy(listed_source)
+         cache=self.observation_cache if self.run_binding is not None else None
+-        if cache is not None:
++        if (held.get('analysis_only_absence') and not market_arguments.get('registered_market')
++                and not (self.root / 'data/market_history/global/manifest.json').is_file()):
++            observations = {'assets': [], 'missing': [{'symbol': self.symbol,
++                'instrument_key': held['instrument_key'], 'code': 'MARKET_HISTORY_MANIFEST_REQUIRED'}],
++                'formal_deployment_eligible': False}
++        elif cache is not None:
+             from same_run_market_cache import SameRunMarketCache
+             if not isinstance(cache,SameRunMarketCache):raise TypeError('MEMBER_MARKET_CACHE_INTERNAL_INSTANCE_REQUIRED')
+             observations=cache.build(market.build_member_market_observations,market_arguments)
+--- a/系統工程/Family/W8/on_demand_market_observations.py
++++ b/系統工程/Family/W8/on_demand_market_observations.py
+@@ -319,8 +319,13 @@
+     manifest_path = base / 'manifest.json'
+     if not instruments:
+         return {'assets': [], 'missing': [], 'formal_deployment_eligible': False}
+-    manifest_raw = manifest_path.read_bytes()
+-    manifest = json.loads(manifest_raw)
++    if (registered_market is not None and equity_symbol == registered_market['symbol']
++            and all(item.get('ticker') == equity_symbol for item in instruments)):
++        manifest_raw = None
++        manifest = {}
++    else:
++        manifest_raw = manifest_path.read_bytes()
++        manifest = json.loads(manifest_raw)
+     alternate={};alternate_raw=None;alternate_base=None
+     if alternative_source_dir is not None:
+         alternate_base=Path(alternative_source_dir).resolve(strict=True)
+@@ -506,7 +511,7 @@
+                 **result})
+         except (KeyError, ValueError) as exc:
+             missing.append({'instrument_key': key, 'symbol': symbol, 'code': str(exc)})
+-    if manifest_path.read_bytes() != manifest_raw:
++    if manifest_raw is not None and manifest_path.read_bytes() != manifest_raw:
+         raise ValueError('MANIFEST_CHANGED_DURING_CALCULATION')
+     if alternate_raw is not None and (alternate_base/'manifest.json').read_bytes()!=alternate_raw:
+         raise ValueError('ALTERNATIVE_MANIFEST_CHANGED_DURING_CALCULATION')

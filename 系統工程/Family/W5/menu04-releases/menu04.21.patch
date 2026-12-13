@@ -1,0 +1,189 @@
+--- a/系統工程/Family/W5/broker_snapshot_source.py
++++ b/系統工程/Family/W5/broker_snapshot_source.py
+@@ -613,15 +613,21 @@
+     return row
+ 
+ 
++def original_position_row(position):
++    source = position['source_position']
++    return source.get('source_row') if source.get('source_row') is not None else source
++
++
+ def project_holdings(holdings,positions,view):
+     if view is None:return deepcopy(holdings)
+     out=deepcopy(holdings)
+-    old={digest(p['original_db_position']['source_position']['source_row']) for p in positions}
++    old={digest(original_position_row(p['original_db_position'])) for p in positions}
+     out['analysis_security_positions']=[r for r in out['analysis_security_positions'] if digest(r['source_row']) not in old]
+     for p in positions:
+         source=p['source_position']
+         out['analysis_security_positions'].append({'symbol':p['source_instrument']['ticker'],
+             'instrument':deepcopy(p['source_instrument']),'quantity':p['quantity'],'quantity_state':p['quantity_state'],
++            'account_key':view['owner']['account'],'instrument_key':p['instrument_key'],
+             'currency':view['owner']['currency'],'broker_label':'IB','source_kind':'BROKER_READONLY_SNAPSHOT',
+             'source_row':deepcopy(source['source_row']),'source_run_id':view['run_id'],
+             'observed_at':source['as_of_utc'],'received_at':source['received_at_utc'],
+--- a/系統工程/Family/W8/holdings_analysis.py
++++ b/系統工程/Family/W8/holdings_analysis.py
+@@ -13,6 +13,7 @@
+ import json
+ import re
+ 
++from broker_snapshot_source import original_position_row
+ from family_input import digest
+ from family_boundary import prepare_input
+ from analysis_requirements import audit as audit_requirements
+@@ -316,7 +317,7 @@
+             row['macro_observations'] = deepcopy(safety)
+         if broker_view is not None:
+             row['broker_order_source']=deepcopy(orders)
+-            row['source_refs'][0]['source_reference']=deepcopy(position['original_db_position']['source_position']['source_row'])
++            row['source_refs'][0]['source_reference']=deepcopy(original_position_row(position['original_db_position']))
+             row['source_refs'].append({'source_kind':'BROKER_READONLY_SNAPSHOT',
+                 'source_descriptor_digest':broker_view['source_descriptor_digest'],
+                 'source_reference':deepcopy(source['source_row']),'observed_at':broker_view['captured_at']})
+--- a/系統工程/Family/W5/dependency_lock.json
++++ b/系統工程/Family/W5/dependency_lock.json
+@@ -617,8 +617,8 @@
+   },
+   {
+     "path": "系統工程/Family/W8/holdings_analysis.py",
+-    "sha256": "7aa15d4daa3e7c17a8259e440f3ed6a8843377a83e61006cd028949e7ac1c22b",
+-    "sha": "ed00d740e112a72dafe281821aee12141e7c0b2b"
++    "sha256": "21359c563c7996e95ddff9846dc591c81a4a7126a0f77880f8e98d60dbf705be",
++    "sha": "c72b7e36f256616f11c7496d6d1c1334235684a2"
+   },
+   {
+     "path": "系統工程/Family/W8/v82_core_source.py",
+--- /dev/null
++++ b/tests/verify_menu04_account_scope.py
+@@ -0,0 +1,129 @@
++"""Exercise raw, wrapped, cross-account and unresolved ledger rows via select04."""
++from pathlib import Path
++from tempfile import TemporaryDirectory
++from hashlib import sha256
++import argparse
++import json
++import sqlite3
++import sys
++import shutil
++
++import verify_menu04_order_receipt_entry as fx
++
++
++def run(root, folder, household, scenario, snapshot_only=False):
++    from approved_target_input import build_approved_target_view
++    from family_input import TABLES, read_snapshot
++    from menu04_release import select04
++
++    client = 'fam_' + sha256(household.encode()).hexdigest()[:32]
++    domestic = scenario != 'overseas'
++    currency = 'TWD' if domestic else 'USD'
++    broker = 'LOCAL' if domestic else 'IBKR'
++    owner = dict(client_id=client, account='K', broker=broker, currency=currency, funding_domain='INVESTMENT')
++    db = fx.make_database(folder, client, fx.ALIASES[household], owner, TABLES)
++    with sqlite3.connect(db) as conn:
++        conn.execute('ALTER TABLE portfolio_account ADD COLUMN account_kind TEXT')
++        conn.execute('UPDATE portfolio_account SET account_kind=?, account_currency=?',
++                     ('DOMESTIC_SECURITIES' if domestic else 'OVERSEAS_SECURITIES', currency))
++        conn.execute('UPDATE portfolio_instrument SET ticker="0050",instrument_key="TW0050",quote_currency=?',(currency,))
++        conn.execute('UPDATE portfolio_position SET instrument_key="TW0050",quantity_decimal="100"')
++        conn.execute('ALTER TABLE portfolio_position DROP COLUMN source_row')
++        conn.execute('UPDATE account_broker_link SET broker_key=?',(broker,))
++        conn.execute('UPDATE funding_account_domain_link SET currency_code=?',(currency,))
++        conn.execute('UPDATE currency_registry SET currency_code=?',(currency,))
++        conn.execute('ALTER TABLE cash_balance_snapshot ADD COLUMN reserved_minor INTEGER')
++        conn.execute('UPDATE cash_balance_snapshot SET reported_cash_minor=6000000,reserved_minor=2000000,currency_code=?',(currency,))
++        conn.execute('DROP VIEW cash_available_view')
++        conn.execute("CREATE VIEW cash_available_view AS SELECT *, 'VERIFIED' AS available_state, reported_cash_minor-reserved_minor AS available_minor FROM cash_balance_snapshot")
++        if scenario in ('other','unknown','foreign'):
++            key = None if scenario == 'unknown' else 'OTHER-K'
++            conn.execute('INSERT INTO portfolio_position SELECT client_id,?,instrument_key,as_of_utc,"15" FROM portfolio_position',(key,))
++            if key:
++                other_client = client if scenario == 'other' else 'separate-owner'
++                conn.execute('INSERT INTO account_ownership SELECT client_id,?,?,"VERIFIED",as_of_utc FROM account_ownership',(key, other_client))
++    before = db.read_bytes()
++    snapshot = read_snapshot(db, expected_client_id=client)
++    config = fx.native_configuration(root, folder, snapshot, owner, None)
++    config['analyze_all'] = True
++    config['focus_symbol'] = '0050'
++    approved = fx.descriptor(folder, 'target4.md', f'| 標的 | 比例 | 目標金額 {currency} |\n| --- | --- | --- |\n| 0050 | 100% | 40000 |\n')
++    target = build_approved_target_view(client_id=client, source_path=approved['local_path'],
++        source_reference='TEST-TARGET-4',source_available_at=fx.APPROVED, target_version=4,allocation_version='4',
++        rows=[dict(source_line='| 0050 | 100% | 40000 |',weight='1')],
++        mappings=[dict(instrument_id='TW0050',ticker='0050',asset_type='BROAD_ETF')])
++    seed, ctx = config['request_seed'], config['context_seed']
++    seed['confirmed_target'] = target['target']
++    ctx['approved_document_target_source'] = target['trusted_approved_target_source']
++    ctx['target_hash'] = target['target']['target_hash']
++    for part in (seed, ctx):
++        part['expected_versions']['target'] = '4'
++    cash = json.loads(Path(config['approved_account_planning_source']['local_path']).read_text())
++    cash['available_cash'] = '40000'
++    config['approved_account_planning_source'] = fx.descriptor(folder,'approved4.json',cash)
++    if scenario.startswith('snapshot'):
++        receipt = fx.broker_receipt(folder,owner,snapshot,fx.TODAY,[],quantity='100',trades=[])
++        manifest = json.loads(Path(receipt['local_path']).read_text())
++        if scenario == 'snapshot_missing_orders':
++            manifest.pop('orders')
++        for kind in ('positions','balances'):
++            desc = manifest[kind]
++            path = Path(desc['local_path'])
++            data = json.loads(path.read_text())
++            values = data['value']['structuredContent'][kind]
++            values[0]['currency'] = currency
++            if kind == 'positions':
++                values[0]['contract_description'] = '0050'
++            else:
++                values[0].update(cash_balance='40000',settled_cash='40000')
++            desc.update(fx.descriptor(folder,path.name,data))
++        config['broker_snapshot_source'] = fx.descriptor(folder,'broker.json',manifest)
++    work = fx.SyntheticWork(household, client, db)
++    report = select04(work, work_dir=folder/'run', fetch_drive=work.fetch,
++                      menu04={'native_source_config':config})['result']
++    row, = report['analysis_result']['positions']
++    assert row['symbol']=='0050' and float(row['holding']['quantity'])==100
++    assert float(report['approved_account_planning']['available_cash']) == 40000
++    assert db.read_bytes()==before and report['trade_action']=='NO_TRADE'
++    if scenario.startswith('snapshot'):
++        proof = report['broker_readonly_source']['order_source']
++        assert proof['complete_for_open_order_exposure'] == (scenario == 'snapshot')
++        assert proof['active_orders'] == ([] if scenario == 'snapshot' else None)
++    if snapshot_only:
++        print(household, scenario, '0050=100 approved=40000 snapshot PASS')
++        return
++    scope = report['other_account_coverage']
++    if scenario in ('other','unknown'):
++        other, = scope
++        assert other['holding_source']['quantity']=='15'
++        assert other['status']==('OTHER_ACCOUNT' if scenario=='other' else 'ANALYSIS_BLOCKED')
++        assert [x['code'] for x in other['issues']]==([] if scenario=='other' else ['ACCOUNT_SCOPE_MAPPING_REQUIRED'])
++    else:
++        assert not scope, scope
++    title = '國內證券戶' if domestic else '海外證券帳戶'
++    for fmt in ('markdown','html'):
++        rendered=report['recommendation_report'][fmt]
++        assert title in rendered
++        if scope:
++            assert '15 股' in rendered
++    print(household, scenario, title, '0050=100', 'other='+str(len(scope)), 'approved=40000', 'PASS')
++
++
++if __name__=='__main__':
++    parser=argparse.ArgumentParser()
++    parser.add_argument('root', type=Path)
++    parser.add_argument('household', choices=fx.ALIASES)
++    parser.add_argument('--snapshot-only', action='store_true')
++    args=parser.parse_args()
++    temporary = TemporaryDirectory()
++    root = Path(temporary.name) / 'runtime'
++    shutil.copytree(args.root.resolve() / '系統工程', root / '系統工程')
++    shutil.copyfile(args.root.resolve() / 'menu04_release.py', root / 'menu04_release.py')
++    cache = root / 'data/market_history/global'
++    cache.mkdir(parents=True)
++    (cache / 'manifest.json').write_text(json.dumps({'items': {}}))
++    sys.path[:0]=[str(root),str(root/'系統工程/Family/W5'),str(root/'系統工程/Family/W8')]
++    scenarios = ('only','other','unknown','foreign','overseas','snapshot','snapshot_missing_orders')
++    for scenario in (('snapshot','snapshot_missing_orders') if args.snapshot_only else scenarios):
++        with TemporaryDirectory() as directory:
++            run(root,Path(directory),args.household,scenario,args.snapshot_only)

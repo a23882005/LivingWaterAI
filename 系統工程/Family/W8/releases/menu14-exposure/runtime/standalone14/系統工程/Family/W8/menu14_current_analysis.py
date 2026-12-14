@@ -569,9 +569,24 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     household_scope = not confirmed_pool or (
         {r['account_key'] for r in positions} <= confirmed_pool[0]
         and cash_accounts <= confirmed_pool[1])
+    asset_types = {r['instrument_key']: r.get('instrument_type')
+                   for r in tables.get('portfolio_instrument', []) if r.get('identity_state') == 'KNOWN'}
+    current_exposure_positions = []
+    for row in valuations:
+        account, key = row['account_key'], row['instrument_key']
+        rate = rates.get(row['price_currency'], {}) if row['price_currency'] != 'TWD' else {}
+        current_exposure_positions.append(dict(
+            account_key=account, instrument_key=key, ticker=row['ticker'], asset_type=asset_types.get(key),
+            status='HELD', currency=row['price_currency'], quantity=quantities[account, key],
+            as_of_utc=row['quantity_as_of'], market_value_base=str(row['market_value_twd']),
+            price_amount=row['price'], price_observed_at=row['price_observed_at'],
+            price_source_reference=row['source_reference'], source_reference=row['source_reference'],
+            fx_rate=rate.get('rate', 1), fx_observed_at=rate.get('as_of'),
+            fx_source_reference=rate.get('source_reference')))
     market['exposure'] = _load('menu14_exposure').compare(
         exposure_binding, expected_client_id, observations['evaluation_at'], target,
-        quantities, current_values, total, household_scope=household_scope and not pending_positions)
+        quantities, current_values, total, household_scope=household_scope and not pending_positions,
+        current_positions=current_exposure_positions)
     if planning['total_twd'] is None:
         report_details['planning_issue'] = '本輪可核對的證券估值及規劃參考基數不足。'
     radar = _load('menu14_radar').build_menu14_radar(

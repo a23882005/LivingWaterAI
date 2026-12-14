@@ -317,7 +317,36 @@ def discovery(cls):
             "renamed": "X8", "missing_scope": True, "private_query_count": 0,
             "returned_eight_only": True, "tie": tie["research_first"]}
 
-cases = [same_index_different_risk,denominator,stated_holdings,genuine_gap,partial_overlap,listing_price,discovery]
+def market_breadth(cls):
+    broad = dict(etf("SYNB", "B", universe="region"), market_scope="emerging")
+    tech = dict(etf("SYNT", "T", "1", universe="sector"), market_scope="emerging")
+    narrow = [dict(tech, ticker="R" + str(i)) for i in range(8)]
+    cases = [
+        ([broad], ["SYNB"]), ([tech, broad], ["SYNB"]), ([tech], []),
+        (narrow + [dict(broad, ticker="NEWB")], ["NEWB"]),
+        ([dict(broad, ticker="NEWB")] + narrow[::-1], ["NEWB"]),
+    ]
+    summaries = []
+    for rows, expected in cases + [([broad, tech], ["SYNT"])]:
+        satellite = expected == ["SYNT"]
+        description = "我想加一檔新興市場科技衛星" if satellite else "想用一檔補新興市場大盤，不要單一產業"
+        result, events = execute(cls, {"intent": "fill_gap", "gap": {"description": description}}, discovered=rows)
+        assert result["research_first"] == expected
+        summary = result["research_summary"]
+        if expected:
+            assert summary.startswith("先研究" + expected[0] + "，")
+        else:
+            assert summary == "這次找到的候選裡，沒有符合你要求的新興市場大盤 ETF。"
+        if not satellite:
+            for item in result["candidate_instruments"]:
+                if item["ticker"] not in expected:
+                    assert "單一產業" in item["research_use"] and item["conclusion"] == "NO_ADDITION"
+        assert not events["drive"] and not events["snapshot"]
+        summaries.append(summary)
+    return summaries
+
+
+cases = [market_breadth,same_index_different_risk,denominator,stated_holdings,genuine_gap,partial_overlap,listing_price,discovery]
 report = {}
 for cls in members:
     result = []

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.3"
+RELEASE = "Family.Menu05.GapResearch.v1.1.4"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",
@@ -450,6 +450,43 @@ def _role(candidate, requested, bases, products):
     return "satellite" if candidate["universe"] in {"sector", "factor"} else None
 
 
+def _requires_broad_market(gap):
+    description = gap.get("description", "")
+    return (gap.get("role") == "core"
+            or any(term in description for term in ("大盤", "廣泛分散", "不要單一產業")))
+
+
+def _sector_request(gap):
+    if _requires_broad_market(gap):
+        return None
+    if gap.get("dimension") == "sector" and gap.get("key"):
+        return gap["key"]
+    words = gap.get("description", "")
+    if "科技" in words and ("衛星" in words or gap.get("role") == "satellite"):
+        return "TECH"
+    return None
+
+
+def _breadth_reason(product, gap):
+    sector = _sector_request(gap)
+    if sector and _discovery_criteria(gap):
+        profile = product["exposures"].get("sector")
+        weights = profile["weights"] if profile else {}
+        aliases = {"TECH", "TECHNOLOGY", "INFORMATION_TECHNOLOGY", "資訊科技", "科技"} if sector == "TECH" else {sector}
+        if product["universe"] != "sector" or not any(weights.get(key, ZERO) > ZERO for key in aliases):
+            return "官方範圍與曝險資料未確認為指定產業的 ETF。"
+        return None
+    if not _requires_broad_market(gap):
+        return None
+    if product["kind"] == "etf" and product["universe"] in {"broad", "region"}:
+        return None
+    if product["universe"] == "sector":
+        return "官方投資範圍集中於單一產業，不能代替大盤。"
+    if product["universe"] is None and product["kind"] == "etf":
+        return "缺少可確認跨產業投資範圍的官方資料。"
+    return "這項商品無法提供本次要求的大盤曝險。"
+
+
 def _assessment(candidate, basis, products, gap, scenario, role):
     peers = []
     for row in basis["positions"]:
@@ -503,6 +540,9 @@ def _assessment(candidate, basis, products, gap, scenario, role):
     elif "SAME_INDEX" in comparisons:
         state, added = "NO_ADDITION", "相同指數不增加底層分散；依成本、追蹤、流動性及結構比較替換。"
         next_step = None
+    elif reason := _breadth_reason(candidate, gap):
+        state = "INSUFFICIENT" if candidate["kind"] == "etf" and not candidate["universe"] else "NO_ADDITION"
+        added, next_step = reason, reason if state == "INSUFFICIENT" else None
     elif role == "core" and (candidate["kind"] == "stock" or candidate["universe"] in {"sector", "theme", "factor"}):
         state, added, next_step = "NO_ADDITION", "單一公司、產業或主題無法提供此處要求的大盤核心曝險。", None
     elif direction in {"UNCHANGED", "DECREASE" if requested == "INCREASE" else "INCREASE"}:
@@ -595,13 +635,14 @@ def _discovery_criteria(gap):
             "purpose": gap.get("purpose", "expand")}
 
 
-def _scope_fit(product, criteria, holdings):
+def _scope_fit(product, criteria, holdings, gap):
     scope = product["market_scope"]
     wanted = criteria["market"]
     actual = PARTS.get(scope, set())
     target = PARTS[wanted]
     fit = 0
-    if product["kind"] == "etf" and not _nonstandard_objective(product["exposure_objective"]):
+    if (product["kind"] == "etf" and not _breadth_reason(product, gap)
+            and not _nonstandard_objective(product["exposure_objective"])):
         if actual == target:
             fit = 3
         elif actual & target:
@@ -623,10 +664,10 @@ def _discover(products, criteria, bases, gap):
     ranked = []
     for listing, rows in groups.items():
         product = rows[0]
-        if len({(r["market_scope"], r["isin"], r["kind"], r["index_id"]) for r in rows}) > 1:
-            product = dict(product, market_scope="")
+        if len({(r["market_scope"], r["universe"], r["isin"], r["kind"], r["index_id"]) for r in rows}) > 1:
+            product = dict(product, market_scope="", universe=None)
         if criteria:
-            rank = _scope_fit(product, criteria, holdings)
+            rank = _scope_fit(product, criteria, holdings, gap)
         else:
             profile = _profile(product, gap.get("dimension"))
             level = _known(profile, gap.get("key")) if profile else None
@@ -876,13 +917,18 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
                       research_summary=("先研究" + "、".join(leaders) + "，官方曝險資料最符合本次方向。")
                       if leaders else "候選缺可比的官方曝險資料。")
     if criteria:
+        market_name = MARKETS[criteria["market"]]
+        broad_request = _requires_broad_market(gap)
         first = ranked[0][0] if ranked else None
         leaders = [p["ticker"] for score, _, p in ranked[:8] if score == first and score[0] == 3]
         output["verified_candidate_count"] = len(ranked)
         output["research_first"] = leaders
         output["research_summary"] = (
             "先研究" + "、".join(leaders) + "，因為官方範圍符合" + MARKETS[criteria["market"]]
-            + "，一檔即可涵蓋。" if leaders else "目前已取得的官方資料尚無法確認有一檔完整符合。")
+            + "，一檔即可涵蓋。" if leaders else ("這次找到的候選裡，沒有符合你要求的" + market_name + "大盤 ETF。"
+                                if broad_request else "目前已取得的官方資料尚無法確認有一檔完整符合。"))
+        if leaders and _sector_request(gap):
+            output["research_summary"] = "先研究" + "、".join(leaders) + "，官方範圍符合指定地區與產業衛星用途。"
         if leaders and first[1] == 0:
             output["research_summary"] += "本戶已有相同商品或指數，增加的是原有曝險。"
         for item, (_, _, product) in zip(output["candidate_instruments"], ranked):
@@ -890,6 +936,12 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
             if product["method_source"]:
                 item["scope_evidence"] = product["method_source"]
             item["research_use"] = ("適合研究" + MARKETS[scope]) if scope in MARKETS else "待補官方投資範圍"
+            if reason := _breadth_reason(product, gap):
+                item["research_use"] = reason
+                if not item["comparisons"]:
+                    item["adds"] = [reason]
+                    item["conclusion"] = "NO_ADDITION" if product["universe"] else "INSUFFICIENT"
+                    item["conclusion_text"] = CONCLUSIONS[item["conclusion"]]
             if scope not in MARKETS:
                 item["next_evidence"] = "發行人或指數公司的正式投資範圍"
             if item.get("held_in_current_portfolio"):

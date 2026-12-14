@@ -163,3 +163,21 @@ def test_w8_real_input_missing_does_not_claim_completed_execution():
     assert got['result']['missing'] == ['final_target_allocation']
     assert got['pending_operation'] == 'deployment_pace'
     assert got['menu'] == render_menu('Joseph')
+
+
+def test_menu10_only_uses_stage_handler_and_preserves_confirmation_boundary():
+    auth = Auth()
+    auth.active = True
+    seen = []
+    def stage(payload):
+        seen.append(payload)
+        return {'status': 'CONFIRM_STAGE', 'text': '在職 → 已退休'}
+    ui = make_menu(auth, handlers={'update_life_stage': stage})
+    assert '🌿 10｜人生階段更新' in render_menu('Joseph')
+    assert ui.select(10)['text'] == '你現在進入了哪個人生階段？'
+    assert not seen
+    answer = {'record': {'value': '已退休'}}
+    preview = ui.select(10, payload=answer)
+    assert preview['status'] == 'CONFIRM_STAGE' and seen == [answer]
+    ui.handlers['update_life_stage'] = lambda p: {'status': 'STAGED_NOT_PERSISTED'}
+    assert ui.select(10, payload=answer)['status'] == 'DB_WRITEBACK_REQUIRED'

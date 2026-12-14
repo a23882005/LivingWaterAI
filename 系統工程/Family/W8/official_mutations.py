@@ -151,7 +151,7 @@ def profile(db,client,data):
     if meta is None:
         raise ValueError("UNKNOWN_PROFILE_FIELD")
     kind,values=meta
-    if kind=="ENUM" and value not in json.loads(values):
+    if kind=="ENUM" and value not in (json.loads(values) if values.lstrip().startswith("[") else values.split("|")):
         raise ValueError("PROFILE_ENUM_INVALID")
     col={"TEXT":"value_text","ENUM":"value_text","INTEGER":"value_integer",
          "DECIMAL":"value_real","BOOLEAN":"value_boolean","DATE":"value_date"}[kind]
@@ -180,6 +180,68 @@ def profile(db,client,data):
          cols["value_boolean"],cols["value_date"],ref,old[0] if old else stamp,stamp))
     return {"status":"STORED","operation":"update_profile","field_key":key,
             "trade_authorization":"NONE"}
+
+
+STAGE_LABELS = {
+    "PRECAREER": "就業前", "EARLY_CAREER": "職涯初期", "MID_CAREER": "職涯中期",
+    "LATE_CAREER": "職涯後期", "PRE_RETIREMENT": "退休前", "RETIRED": "已退休", "OTHER": "其他",
+}
+STAGE_INPUTS = {label: code for code, label in STAGE_LABELS.items()}
+STAGE_INPUTS.update({"求學": "PRECAREER", "學生": "PRECAREER", "剛開始就業": "EARLY_CAREER",
+                     "我剛開始工作": "EARLY_CAREER", "剛開始工作": "EARLY_CAREER",
+                     "從求學轉為就業": "EARLY_CAREER", "從求學轉為剛就業": "EARLY_CAREER",
+                     "從在職轉為退休": "RETIRED", "我從在職轉為退休": "RETIRED",
+                     "退休": "RETIRED", "我已退休": "RETIRED"})
+
+
+def life_stage_field(db):
+    row = db.execute("""SELECT value_type, allowed_values FROM personal_profile_field_catalog
+                        WHERE field_key='life_stage'""").fetchone()
+    if row is None or row[0] != "ENUM":
+        raise ValueError("LIFE_STAGE_FIELD_UNRESOLVED")
+    return "life_stage", row[1].split("|")
+
+
+def read_life_stage(db, client):
+    """Read from this family's verified official database or isolated equivalent."""
+    identity(db, client)
+    key, allowed = life_stage_field(db)
+    row = db.execute("""SELECT value_text, updated_at_utc FROM personal_profile_attribute
+        WHERE client_id=? AND field_key=? AND value_state='KNOWN'""", (client, key)).fetchone()
+    value = row[0] if row and row[0] in allowed else None
+    return {"client_id": client, "field_key": key, "code": value,
+            "label": STAGE_LABELS.get(STAGE_INPUTS.get(value, value)),
+            "updated_at_utc": row[1] if value else None}
+
+
+def stage_decision(db, client, record):
+    current = read_life_stage(db, client)
+    if (set(record) - {"field_key", "value", "source_reference"}
+            or record.get("field_key", current["field_key"]) != current["field_key"]):
+        return {"status": "STAGE_ONLY", "text": "選單 10 只更新本人的人生階段。"}
+    raw = str(record.get("value", "")).strip().rstrip("。")
+    code = STAGE_INPUTS.get(raw, raw)
+    key, allowed = life_stage_field(db)
+    stored = next((v for v in allowed if STAGE_INPUTS.get(v, v) == code), None)
+    if code not in STAGE_LABELS or stored is None:
+        question = "你目前是職涯初期、中期，還是後期？" if raw in ("就業", "在職", "已就業") else "你現在進入了哪個人生階段？"
+        return {"status": "STAGE_REQUIRED", "text": question}
+    label = STAGE_LABELS[code]
+    if current["code"] == stored:
+        return {"status": "UNCHANGED", "text": "目前已是這個階段：" + label}
+    change = current["label"] + " → " + label if current["label"] else "首次登記：" + label
+    return {"status": "CONFIRM_STAGE", "text": "請確認：" + change,
+            "field_key": key, "value": stored, "change": change}
+
+
+def update_life_stage(db, client, record):
+    decision = stage_decision(db, client, record)
+    if decision["status"] != "CONFIRM_STAGE":
+        return decision
+    profile(db, client, {"field_key": decision["field_key"], "value": decision["value"],
+                        "source_reference": record["source_reference"]})
+    return {"status": "STORED", "operation": "update_life_stage",
+            "change": decision["change"], "stage": read_life_stage(db, client)}
 
 
 def record_current_holdings(db, client, data):
@@ -414,7 +476,7 @@ def record_event(db,client,data):
 
 
 WRITERS={"adjust_target":target,"new_funding":funding,"update_profile":profile,
-         "record_event":record_event}
+         "record_event":record_event, "update_life_stage":update_life_stage}
 
 
 def make_writer(operation, client_id):

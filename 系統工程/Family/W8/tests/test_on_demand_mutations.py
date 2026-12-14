@@ -109,5 +109,70 @@ class MutationStageTests(unittest.TestCase):
     def test_all_five_mutation_routes_are_bound(self):
         self.assertEqual(set(MUT.mutation_handlers(self.stager)),set(MUT.OPERATIONS))
 
+class LifeStageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = self.root / "original.db"
+        seed(self.path)
+        with sqlite3.connect(self.path) as db:
+            db.executescript("""
+                CREATE TABLE personal_profile_field_catalog(field_key PRIMARY KEY,value_type,allowed_values);
+                INSERT INTO personal_profile_field_catalog VALUES
+                  ('life_stage','ENUM','PRECAREER|EARLY_CAREER|MID_CAREER|LATE_CAREER|PRE_RETIREMENT|RETIRED|OTHER');
+                CREATE TABLE personal_profile_attribute(client_id,field_key,value_state,value_text,
+                    value_integer,value_real,value_boolean,value_date,source_kind,source_reference,
+                    recorded_at_utc,updated_at_utc,PRIMARY KEY(client_id,field_key));
+            """)
+        self.bind()
+
+    def bind(self):
+        self.stager = MUT.OnDemandMutationStager(
+            auth=Auth(),login_account="JO",client_id=CLIENT,family_alias="Joseph",
+            official_drive_file_id="isolated_file",downloaded_db_path=self.path,
+            verified_drive_sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(),
+            staging_dir=self.root)
+
+    def stage(self, record, confirmed=False):
+        return self.stager.stage("update_life_stage",
+            {"request_id":"isolated","record":record,"owner_confirmed":confirmed})
+
+    def test_clear_and_ambiguous_answers(self):
+        for answer in ("從求學轉為就業", "我剛開始工作"):
+            self.assertEqual(self.stage({"value":answer})["value"],"EARLY_CAREER")
+        self.assertEqual(self.stage({"value":"就業"})["status"],"STAGE_REQUIRED")
+        self.assertEqual(self.stage({"value":"從在職轉為退休"})["value"],"RETIRED")
+
+    def test_source_changed_after_preview(self):
+        self.stage({"value":"我已退休"})
+        with sqlite3.connect(self.path) as db:
+            db.execute("INSERT INTO portfolio_instrument VALUES(?,?)",(CLIENT,"DEMO"))
+        with self.assertRaisesRegex(RuntimeError,"OFFICIAL_DB_SOURCE_CHANGED"):
+            self.stage({"value":"我已退休"},True)
+
+    def test_full_lifecycle(self):
+        self.assertEqual(self.stage({})["status"], "STAGE_REQUIRED")
+        self.assertEqual(self.stage({"field_key":"income","value":"1"}, True)["status"],"STAGE_ONLY")
+        for value, expected in [("求學","首次登記：就業前"),("剛開始就業","就業前 → 職涯初期"),("我已退休","職涯初期 → 已退休")]:
+            preview = self.stage({"value":value})
+            self.assertEqual(preview["change"],expected)
+            pending = self.stage({"value":value},True)
+            self.assertEqual(pending["status"],"STAGED_NOT_PERSISTED")
+            with self.assertRaises((ValueError, RuntimeError)):
+                self.stager.verify_stage_readback(pending,self.path,"isolated_file")
+            remote = self.root / "redownload.db"
+            remote.write_bytes(Path(pending["writeback_plan"]["candidate"]["path"]).read_bytes())
+            receipt = self.stager.verify_stage_readback(pending,remote,"isolated_file")
+            self.assertEqual(receipt["text"],"人生階段已更新："+expected)
+            self.path.write_bytes(remote.read_bytes())
+            self.bind()
+            self.assertEqual(self.stage({"value":value},True)["status"],"UNCHANGED")
+        with sqlite3.connect(self.path) as db:
+            rows=db.execute("SELECT client_id,field_key,value_text FROM personal_profile_attribute").fetchall()
+            self.assertEqual(rows,[(CLIENT,"life_stage","RETIRED")])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM final_target_version").fetchone(),(0,))
+
+
 if __name__ == "__main__":
     unittest.main()

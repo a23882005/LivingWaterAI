@@ -17,7 +17,7 @@ ITEMS = (
     ('🌐', '查看目前總體經濟情況', 'macro_link', '07_總經網站.md', False),
     ('📰', '查看今日重大財經新聞', 'market_news', None, False),
     ('🔎', '查看我的投資標的相關新聞', 'holding_news', None, True),
-    ('🌿', '更新生活狀況與投資需求', 'update_profile', None, True),
+    ('🌿', '人生階段更新', 'update_life_stage', None, True),
     ('📝', '倉位變更或記錄交易', 'record_event', None, True),
     ('📑', '查看上次我的配置報告', 'previous_report', '12_查看配置報告.md', True),
     ('📑', '產生我的最新配置報告', 'generate_report', '11_產生配置報告.md', True),
@@ -130,6 +130,10 @@ class FamilyMenu:
         if choice['operation'] == 'account' and payload.get('action') == 'logout':
             self.pending = None
             return complete_work(self.auth.logout(), self.project_name)
+        if choice['operation'] == 'update_life_stage' and not payload:
+            self.pending = (10, {})
+            return {'status': 'NEEDS_INPUT', 'text': '你現在進入了哪個人生階段？',
+                    'pending_operation': 'update_life_stage'}
         if choice['operation'] == 'record_event' and not payload:
             self.pending = (choice['number'], {})
             return {'status': 'NEEDS_INPUT', 'text': RECORD_EVENT_PROMPT,
@@ -151,6 +155,15 @@ class FamilyMenu:
             if choice['operation'] == 'first_allocation':
                 self.pending = (choice['number'], dict(payload))
             raise
+        if choice['operation'] == 'update_life_stage':
+            if result['status'] in ('STAGE_REQUIRED', 'STAGE_ONLY', 'CONFIRM_STAGE'):
+                self.pending = (10, dict(payload))
+                return {**result, 'pending_operation': 'update_life_stage'}
+            if result['status'] == 'UNCHANGED':
+                return {**result, 'menu': render_menu(self.project_name)}
+            if result['status'] not in ('STAGED_NOT_PERSISTED', 'READY_NOT_PERSISTED',
+                                        'CONNECTOR_FILE_REFERENCE_REQUIRED'):
+                return {**result, 'pending_operation': 'update_life_stage'}
         if (choice['operation'] == 'deployment_pace'
             and isinstance(result, dict) and result.get('status') == 'DATA_UNAVAILABLE'):
             return {'status': 'DATA_UNAVAILABLE', 'result': result,
@@ -175,7 +188,7 @@ class FamilyMenu:
         # is not the authoritative Google Drive database. Never call it saved
         # until the original remote file was updated and read back.
         if (choice['operation'] in ('first_allocation','adjust_target',
-                                    'new_funding','update_profile','record_event')
+                                    'new_funding','update_life_stage','record_event')
             and isinstance(result, dict)
             and result.get('status') in ('STAGED_NOT_PERSISTED',
                                           'READY_NOT_PERSISTED',

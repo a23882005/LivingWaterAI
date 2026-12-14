@@ -14,7 +14,7 @@ import secrets
 import sqlite3
 
 OPERATIONS=("first_allocation","adjust_target","new_funding",
-            "update_profile","record_event")
+            "update_profile","record_event","update_life_stage")
 
 def _load(name, filename):
     path=Path(__file__).with_name(filename)
@@ -55,7 +55,8 @@ class OnDemandMutationStager:
             raise PermissionError("FAMILY_PROJECT_ACCOUNT_MISMATCH")
         if (not isinstance(payload,dict)
                 or set(payload)!={"request_id","record","owner_confirmed"}
-                or payload["owner_confirmed"] is not True
+                or (payload["owner_confirmed"] is not True and
+                    not (operation=="update_life_stage" and payload["owner_confirmed"] is False))
                 or not isinstance(payload["record"],dict)
                 or not isinstance(payload["request_id"],str)
                 or not 1 <= len(payload["request_id"]) <= 128):
@@ -63,6 +64,14 @@ class OnDemandMutationStager:
         original=self.drive.inspect(self.original,self.binding)
         if original["sha256"]!=self.source_sha:
             raise RuntimeError("OFFICIAL_DB_SOURCE_CHANGED")
+        mutation=_load("family_w8_mutation_writer","official_mutations.py")
+        record=dict(payload["record"])
+        if operation=="update_life_stage":
+            with sqlite3.connect(self.original.as_uri()+"?mode=ro",uri=True) as db:
+                decision=mutation.stage_decision(db,self.client_id,record)
+            if decision["status"]!="CONFIRM_STAGE" or not payload["owner_confirmed"]:
+                return decision
+            record.setdefault("source_reference",payload["request_id"])
         nonce=secrets.token_hex(16)
         working=self.staging_dir/("w8-working-"+nonce+".db")
         sealed=self.staging_dir/("w8-candidate-"+nonce+".db")
@@ -75,8 +84,6 @@ class OnDemandMutationStager:
                 with sqlite3.connect(working) as dst:
                     src.backup(dst)
             os.chmod(working,0o600)
-            mutation=_load("family_w8_mutation_writer","official_mutations.py")
-            record=dict(payload["record"])
             if operation=="first_allocation":
                 record["request_id"]=payload["request_id"]
             with sqlite3.connect(working) as db:
@@ -104,6 +111,19 @@ class OnDemandMutationStager:
         finally:
             if working.exists():
                 working.unlink()
+
+    def verify_stage_readback(self, staged, remote, remote_file_id):
+        result = staged["business_result"]
+        if result["operation"] != "update_life_stage":
+            raise ValueError("LIFE_STAGE_RESULT_REQUIRED")
+        expected = result["stage"]
+        check = ("SELECT value_text, updated_at_utc FROM personal_profile_attribute "
+                 "WHERE client_id=? AND field_key=? AND value_state='KNOWN'",
+                 (self.client_id, expected["field_key"]),
+                 [(expected["code"], expected["updated_at_utc"])])
+        receipt = self.writer.verify_readback(staged["writeback_plan"], remote, remote_file_id, [check])
+        return {**receipt, "stage": expected, "text": "人生階段已更新：" + result["change"]}
+
 
 def mutation_handlers(stager):
     if not isinstance(stager,OnDemandMutationStager):

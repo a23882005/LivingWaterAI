@@ -16,7 +16,7 @@
 |07|查看目前總體經濟情況|`macro_link`|[07_總經網站.md](menu/07_總經網站.md)|
 |08|查看今日重大財經新聞|`market_news`|依Sources同版路由與正式handler|
 |09|查看我的投資標的相關新聞|`holding_news`|依Sources同版路由與正式handler|
-|10|更新生活狀況與投資需求|`update_profile`|依Sources同版路由與正式handler|
+|10|人生階段更新|`update_life_stage`|本人確認後只更新本戶人生階段，從原帳本讀回。|
 |11|記錄交易與資金變動|`record_event`|依Sources同版路由與正式handler|
 |12|查看上次我的配置報告|`previous_report`|[12_查看配置報告.md](menu/12_查看配置報告.md)|
 |13|產生我的最新配置報告|`generate_report`|[11_產生配置報告.md](menu/11_產生配置報告.md)|

@@ -1,0 +1,17 @@
+{
+  "release": "Family.Menu10.v1.0.0",
+  "menus": [10],
+  "pack": {
+    "url": "https://drive.google.com/file/d/1J4uJVkua63DsrS_rPGWhH7LsHv7KQXDs/view",
+    "sha256": "ddd36b01767558fc6b3deda4b871dec137403381b469ab02b753e71b2b6e9a3e",
+    "release_manifest_sha256": "4958461face5d8bac3f4f720c002481c880a1292ef8f240a6062c21801ef71d2",
+    "manifest": "SHA256SUMS.txt",
+    "verified_files": 12,
+    "verification": "verify_households.py"
+  },
+  "entry": "entries/{household_lower}_menu_entry.py",
+  "runtime_overlay": "runtime/core/系統工程/Family",
+  "instructions": "使用本戶原 Work(10)。僅在本輪私人工作目錄，將包中四個共用程式覆蓋到 R5.5 基底的同一相對路徑；正式寫回協調器須載入本包 W8/on_demand_drive_io.py。",
+  "read_contract": "menu10-life-stage-readback.md",
+  "rollback": "還原四戶原 Instructions、Sources 及 R5.5.1 原入口。原入口指紋見 RELEASE.json 的 base_entries。"
+}

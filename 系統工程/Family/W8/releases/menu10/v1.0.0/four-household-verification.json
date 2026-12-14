@@ -1,0 +1,70 @@
+{
+  "Arthur": [
+    {
+      "code": "PRECAREER",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "首次登記：就業前"
+    },
+    {
+      "code": "EARLY_CAREER",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "人生階段已更新：就業前 → 職涯初期"
+    },
+    {
+      "code": "RETIRED",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "人生階段已更新：職涯初期 → 已退休"
+    }
+  ],
+  "Joseph": [
+    {
+      "code": "PRECAREER",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "首次登記：就業前"
+    },
+    {
+      "code": "EARLY_CAREER",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "人生階段已更新：就業前 → 職涯初期"
+    },
+    {
+      "code": "RETIRED",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "人生階段已更新：職涯初期 → 已退休"
+    }
+  ],
+  "MOU": [
+    {
+      "code": "PRECAREER",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "首次登記：就業前"
+    },
+    {
+      "code": "EARLY_CAREER",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "人生階段已更新：就業前 → 職涯初期"
+    },
+    {
+      "code": "RETIRED",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "人生階段已更新：職涯初期 → 已退休"
+    }
+  ],
+  "Lilian": [
+    {
+      "code": "PRECAREER",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "首次登記：就業前"
+    },
+    {
+      "code": "EARLY_CAREER",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "人生階段已更新：就業前 → 職涯初期"
+    },
+    {
+      "code": "RETIRED",
+      "status": "PERSISTED_REMOTE_VERIFIED",
+      "text": "人生階段已更新：職涯初期 → 已退休"
+    }
+  ]
+}

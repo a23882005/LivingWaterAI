@@ -1,12 +1,12 @@
 {
-  "release": "93433e9-menu04.24",
+  "release": "93433e9-menu04.25",
   "pack": {
-    "url": "https://drive.google.com/file/d/1fTmW72QSd-kZj8l7WqXGPKFx3-j7yXK3/view",
-    "sha256": "8259a4fa6c2318ecf1d40d93e331c2c3c6108e6698158886b26d044baa0b2fbb",
-    "commit": "be127949eb3fb848b3c3a19ff2424eea90205bee",
+    "url": "https://drive.google.com/file/d/1arsSc3HpEHlXRpYVCR4nKvo9iJSl_0xK/view?usp=drivesdk",
+    "sha256": "976df0428772ad331fc60c92a08e7cf72a1b2c1003e05a8e5188a94cdb710412",
+    "commit": "2592c19976cb5342ec1065cbae88fca619a5bf69",
     "entry": "menu04_release.py:select04",
     "layout": "standalone",
-    "manifest_sha256": "62c4407767d93901f4ff7e86021baa6ff0624c41fb285e86bd6bddbcf65e78aa",
+    "manifest_sha256": "798ffe9fff68d3d0f656967f560d98f7a12086e5538078dabe11bbb2f442fe2f",
     "files": 367
   },
   "cash_overlay": {
@@ -45,15 +45,15 @@
     "bond_etf": "V75"
   },
   "rollback": {
-    "release": "93433e9-menu04.23",
+    "release": "93433e9-menu04.24",
     "pack": {
-      "url": "https://drive.google.com/file/d/120Gxpwq2UjFRwp14Lh7NAwT-2wzjSd3e/view",
-      "sha256": "0dc2444f8ac44d036d3a7f511e8d5046925e03230e4ff2a4189567c0e9fbb1a2",
-      "commit": "b66b88fc5b0b0d0fc31992243c7df8d42431f2d0",
+      "url": "https://drive.google.com/file/d/1fTmW72QSd-kZj8l7WqXGPKFx3-j7yXK3/view",
+      "sha256": "8259a4fa6c2318ecf1d40d93e331c2c3c6108e6698158886b26d044baa0b2fbb",
+      "commit": "be127949eb3fb848b3c3a19ff2424eea90205bee",
       "entry": "menu04_release.py:select04",
       "layout": "standalone",
-      "manifest_sha256": "616d1baead7f82c20b62c2de2cf5eb702698a7ad25b831a6ba01faee5ab0218b",
-      "files": 365
+      "manifest_sha256": "62c4407767d93901f4ff7e86021baa6ff0624c41fb285e86bd6bddbcf65e78aa",
+      "files": 367
     },
     "cash_overlay": {
       "version": "v1.2.5",
@@ -65,12 +65,7 @@
         "release": "93433e9-menu04.18",
         "sha256": "7ef269f59f597d0947ef412991a8f1d4394d849ec3dded327842d0009069f5e7"
       }
-    },
-    "account_display": {
-      "version": "Family.AccountDisplay.v1.0.1",
-      "integrated": true,
-      "sha256": "c4a2a092d904fb5a5411e7dfb368f99bb15f2e94900b4a7fd6883130654d0c42"
     }
   },
-  "verification_scope": "Four isolated households, select04. First purchase with an independently verified zero, unknown holdings, working or unknown orders, and rule-based pause. Existing positive positions and cross-account scope verified."
+  "verification_scope": "Four isolated households via select04: wrong account, newer and older positions, missing time and simultaneous conflicts, valuation, text and HTML; existing account and order coverage."
 }

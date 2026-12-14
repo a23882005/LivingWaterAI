@@ -15,9 +15,9 @@
   "menu13_original_attachments": true,
   "menu14_current": {
     "display_included": true,
-    "release": "R5.5.4-Family14-v1.3.3",
+    "release": "R5.5.4-Family14-v1.3.4",
     "release_index": "https://github.com/a23882005/LivingWaterAI/blob/main/%E7%B3%BB%E7%B5%B1%E5%B7%A5%E7%A8%8B/Family/W8/family-effective-target-current.json",
-    "source_commit": "1c56c3cad5aa50e234573455f492cc90e7a46c6f"
+    "source_commit": "0f6f6f721ae3bebf7f42e2808a471a2ad0df015b"
   },
   "menus": [
     "02",

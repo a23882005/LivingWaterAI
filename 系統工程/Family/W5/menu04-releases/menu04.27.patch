@@ -1,0 +1,69 @@
+--- a/系統工程/Family/W8/recommendation_report.py
++++ b/系統工程/Family/W8/recommendation_report.py
+@@ -146,6 +146,7 @@
+         new_amount=r.get('new_external_funding_buy_amount')
+         native_funding=c.get('native_funding_advice',{})
+         rows.append({'instrument_id':key,'symbol':p['symbol'],'quantity':p['holding']['quantity'],
++            'confirmed_position_amount':r.get('confirmed_position_amount'),
+             'market_date':c['market'].get('observed_date'),'current_judgment':current,
+             'approved_allocation_weight':allocation,'approved_target_display':target_view,
+             'long_term_allocation_target':deepcopy(c.get('long_term_allocation_target')),
+@@ -165,10 +166,14 @@
+             'reason':'；'.join(reasons),'remaining_analysis_fields':limitations,
+             'mentor_explanation':mentor[key]['explanation']})
+     if len(seen)!=len(mentor):raise ValueError('RECOMMENDATION_REPORT_MENTOR_COVERAGE_MISMATCH')
+-    headings=['標的／持股','目前判斷','長期配置比／當輪累積目標比','已確認持股缺口¹','本次既有資產建議投入額','原生可用現金試算買入³','本輪新增外部資金買入²','賣出建議金額','簡短理由']
++    headings=['標的／持股','已確認持倉市值','目前判斷','長期配置比／當輪累積目標比','已確認持股缺口¹','本次既有資產建議投入額','原生可用現金試算買入³','本輪新增外部資金買入²','賣出建議金額','簡短理由']
+     cells=[]
+     for r in rows:
+-        cells.append([f"{r['symbol']}／{r['quantity']}",r['current_judgment'],
++        quantity = r['quantity']
++        holding = '待核' if quantity is None else f'{quantity} 股'
++        value = r['confirmed_position_amount']
++        market_value = '待核' if value is None else money(value, r['holding_gap_currency'])
++        cells.append([f"{r['symbol']}／{holding}",market_value,r['current_judgment'],
+             percent(r['approved_allocation_weight'])+'／'+percent(r['stage_cumulative_rate']),
+             money(r['holding_gap_amount'],r['holding_gap_currency']),
+             money(r['proposed_existing_asset_redeployment_amount'],r['holding_gap_currency']),
+--- a/系統工程/Family/W5/mentor_bridge.py
++++ b/系統工程/Family/W5/mentor_bridge.py
+@@ -225,7 +225,9 @@
+         facts=item['native_component_delivery'];market=facts.get('market',{})
+         valuation=facts.get('valuation',{}).get('native_result',{});tech=facts.get('technical',{}).get('native_result',{})
+         target=item['cumulative_target_amount'];ratio=item['target_ratio']
+-        text=[f"{item['asset_id']}：來源持股 {facts['holding']['quantity']}；行情日期 {market.get('observed_date') or '未取得'}。"]
++        quantity = facts['holding']['quantity']
++        holding = '待核' if quantity is None else f'{quantity} 股'
++        text=[f"{item['asset_id']}：來源持股 {holding}；行情日期 {market.get('observed_date') or '未取得'}。"]
+         if valuation:text.append(f"原生估值 {valuation.get('level','UNKNOWN')}。")
+         if tech:text.append(f"原生技術：Right {tech.get('right_confirmation','UNKNOWN')}；Runaway Up／Down {tech.get('runaway_up','UNKNOWN')}／{tech.get('runaway_down','UNKNOWN')}。")
+         if ratio['status']=='KNOWN':
+--- a/tests/verify_menu04_recorded_fill.py
++++ b/tests/verify_menu04_recorded_fill.py
+@@ -134,6 +134,14 @@
+     assert (None if qty is None else float(qty))==expected,(scenario,qty,expected)
+     value=rec['confirmed_position_amount']
+     assert (None if value is None else float(value))==(None if expected is None else expected*100)
++    for fmt in ('markdown','html'):
++        rendered = report['recommendation_report'][fmt]
++        assert '已確認持倉市值' in rendered and 'None' not in rendered
++        holding_text = '待核' if expected is None else f'{expected} 股'
++        value_text = '待核' if expected is None else f'TWD {expected * 100:,.2f}'
++        pair = (f'0050／{holding_text} | {value_text} |' if fmt == 'markdown'
++                else f'0050／{holding_text}</td><td>{value_text}</td>')
++        assert pair in rendered, (scenario,fmt,pair)
+     if expected is None:
+         assert row['holding']['quantity_state']=='UNKNOWN'
+         assert rec['confirmed_holdings_component'] is None and rec['order_adjusted_reference_gap'] is None and rec['buy_gap_amount'] is None
+--- a/系統工程/Family/W5/dependency_lock.json
++++ b/系統工程/Family/W5/dependency_lock.json
+@@ -472,7 +472,8 @@
+   },
+   {
+     "path": "系統工程/Family/W5/mentor_bridge.py",
+-    "sha256": "404f6c62a21e34c6ea3048af0966085ea1936e43322e976a27f6006221b092a4"
++    "sha256": "38fd88cfff4f1efe9877e331e2b4421ad05593da4eac222ae0a389a66c768de4",
++    "sha": "0736ead2d5faf07a1acb35651288ece8501a1041"
+   },
+   {
+     "path": "系統工程/Family/W5/mentor_scope.py",

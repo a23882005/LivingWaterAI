@@ -566,9 +566,12 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
         total = planning['total_twd']
     if not has_target:
         missing.append('本輪截止前無已生效目標')
+    household_scope = not confirmed_pool or (
+        {r['account_key'] for r in positions} <= confirmed_pool[0]
+        and cash_accounts <= confirmed_pool[1])
     market['exposure'] = _load('menu14_exposure').compare(
         exposure_binding, expected_client_id, observations['evaluation_at'], target,
-        quantities, current_values, total)
+        quantities, current_values, total, household_scope=household_scope and not pending_positions)
     if planning['total_twd'] is None:
         report_details['planning_issue'] = '本輪可核對的證券估值及規劃參考基數不足。'
     radar = _load('menu14_radar').build_menu14_radar(

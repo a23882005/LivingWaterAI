@@ -569,8 +569,8 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     if not (planning['cash_unavailable'] or planning['cash_issues'] or planning['unpriced_symbols']
             or reported_unpriced or pending_positions) and planning['total_twd']:
         current_values = dict(values)
-        current_values[('REPORT', 'CASH.TWD')] = planning['cash_twd']
-        total = planning['total_twd']
+        current_values[('REPORT', 'CASH.TWD')] = planning['exposure_cash_twd']
+        total = sum((Decimal(str(amount)) for amount in current_values.values()), Decimal(0))
     if not has_target:
         missing.append('本輪截止前無已生效目標')
     household_scope = not confirmed_pool or (

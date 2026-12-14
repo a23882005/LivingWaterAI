@@ -95,6 +95,8 @@ def actual_snapshot(binding, client, cutoff, target, quantities, values, total):
             except ValueError:
                 # The original, dated review remains useful when current valuation is incomplete.
                 pass
+    if snapshot and snapshot['用途'] not in ('當輪重新加權', '舊快照僅供參考'):
+        snapshot = {**snapshot, '用途': '舊快照僅供參考'}
     return snapshot
 
 
@@ -153,6 +155,8 @@ def compare(binding, client, cutoff, target, quantities, values=None, total=None
     mode = snap['用途'] if snap else '本戶適用健檢未取得'
     historical = mode == '舊快照僅供參考'
     reweighted = mode == '當輪重新加權'
+    priced = {(p['account_key'], p['instrument_key']): Decimal(str(p['market_value_base']))
+              for p in (current_positions or [])}
     for key in sorted(left.keys() | groups.keys()):
         item = left.get(key, {})
         group = groups[key]
@@ -179,6 +183,13 @@ def compare(binding, client, cutoff, target, quantities, values=None, total=None
         b = ratio * 100 if ratio is not None and not historical else None
         btext = ('歷史參考' if historical else '未涵蓋') if b is None else (
             '' if complete else '已知至少 ') + number(b) + '%'
+        if historical and household_scope and total is None:
+            # Dated fund weights can only value matching shares with a verified current price.
+            known = [priced[r[8], r[9]] * Decimal(str(r[18])) for r in ready
+                     if (r[8], r[9]) in priced and quantities.get((r[8], r[9])) is not None
+                     and r[11] is not None and Decimal(str(quantities[r[8], r[9]])) == Decimal(str(r[11]))]
+            if known:
+                btext = '已核 ' + number(sum(known)) + ' TWD，整戶比例待核'
         if b is None and not historical:
             amounts = {r[36] for r in ready if r[36] is not None}
             if len(amounts) == 1:
@@ -198,7 +209,7 @@ def compare(binding, client, cutoff, target, quantities, values=None, total=None
                 by_source[str(r[10])] += Decimal(str(contribution))*100
             value = number(Decimal(str(contribution))*100)+'%' if contribution is not None else (
                 number(r[35])+' '+str(r[5]) if r[35] is not None else str(r[24] or '待核'))
-            details.append([title, '實際／'+str(r[17] or r[10]), value, str(r[22] or ''), '；'.join(str(x) for x in [r[23],r[24],r[25]] if x)])
+            details.append([title, ('歷史參考／' if historical else '實際／')+str(r[17] or r[10]), value, str(r[22] or ''), '；'.join(str(x) for x in [r[23],r[24],r[25]] if x)])
         if by_source:
             label = '多檔重疊' if len(sources) > 1 else '單一標的'
             summary[-1][4] = label + '：' + '、'.join(f'{src} {number(val)}%' for src, val in sorted(

@@ -1,0 +1,320 @@
+--- a/tests/verify_menu04_account_scope.py
++++ b/tests/verify_menu04_account_scope.py
+@@ -17,6 +17,7 @@
+     from menu04_release import select04
+ 
+     client = 'fam_' + sha256(household.encode()).hexdigest()[:32]
++    selection = scenario.startswith('snapshot_select_')
+     domestic = scenario != 'overseas'
+     currency = 'TWD' if domestic else 'USD'
+     broker = 'LOCAL' if domestic else 'IBKR'
+@@ -37,12 +38,16 @@
+         conn.execute('UPDATE cash_balance_snapshot SET reported_cash_minor=6000000,reserved_minor=2000000,currency_code=?',(currency,))
+         conn.execute('DROP VIEW cash_available_view')
+         conn.execute("CREATE VIEW cash_available_view AS SELECT *, 'VERIFIED' AS available_state, reported_cash_minor-reserved_minor AS available_minor FROM cash_balance_snapshot")
+-        if scenario in ('other','unknown','foreign','snapshot_other'):
++        if selection or scenario in ('other','unknown','foreign','snapshot_other'):
+             key = None if scenario == 'unknown' else 'OTHER-K'
+             conn.execute('INSERT INTO portfolio_position SELECT client_id,?,instrument_key,as_of_utc,"15" FROM portfolio_position',(key,))
+             if key:
+-                other_client = client if scenario in ('other','snapshot_other') else 'separate-owner'
++                other_client = client if selection or scenario in ('other','snapshot_other') else 'separate-owner'
+                 conn.execute('INSERT INTO account_ownership SELECT client_id,?,?,"VERIFIED",as_of_utc FROM account_ownership',(key, other_client))
++        if selection:
++            conn.execute('ALTER TABLE portfolio_instrument ADD COLUMN exchange_code TEXT')
++            conn.execute("UPDATE portfolio_instrument SET exchange_code='XTAI'")
++            conn.execute("UPDATE portfolio_position SET as_of_utc='2026-12-06T12:00:00+08:00'")
+     before = db.read_bytes()
+     snapshot = read_snapshot(db, expected_client_id=client)
+     config = fx.native_configuration(root, folder, snapshot, owner, None)
+@@ -64,6 +69,17 @@
+     config['approved_account_planning_source'] = fx.descriptor(folder,'approved4.json',cash)
+     if scenario.startswith('snapshot'):
+         receipt = fx.broker_receipt(folder,owner,snapshot,fx.TODAY,[],quantity='100',trades=[])
++        if selection:
++            observation = '2026-12-06T13:00:00+08:00'
++            if scenario.endswith('older'):
++                observation = '2026-12-06T11:00:00+08:00'
++            elif scenario.endswith('conflict'):
++                observation = '2026-12-06T12:00:00+08:00'
++            data = dict(account='OTHER-K' if scenario.endswith('wrong') else 'K')
++            if not scenario.endswith('missing'):
++                data['position_as_of'] = observation
++            receipt = fx.broker_receipt(folder,owner,snapshot,fx.TODAY,[],quantity='15',trades=[],
++                position_retrieval='2026-12-06T13:40:00+08:00', position_data=data)
+         manifest = json.loads(Path(receipt['local_path']).read_text())
+         if scenario == 'snapshot_missing_orders':
+             manifest.pop('orders')
+@@ -83,7 +99,7 @@
+     report = select04(work, work_dir=folder/'run', fetch_drive=work.fetch,
+                       menu04={'native_source_config':config})['result']
+     row, = report['analysis_result']['positions']
+-    assert row['symbol']=='0050' and float(row['holding']['quantity'])==100
++    assert row['symbol']=='0050' and float(row['holding']['quantity'])==(15 if scenario.endswith('_new') else 100)
+     assert float(report['approved_account_planning']['available_cash']) == 40000
+     assert db.read_bytes()==before and report['trade_action']=='NO_TRADE'
+     if scenario.startswith('snapshot'):
+@@ -91,24 +107,34 @@
+         assert proof['complete_for_open_order_exposure'] == (scenario != 'snapshot_missing_orders')
+         assert proof['active_orders'] == ([] if scenario != 'snapshot_missing_orders' else None)
+         print('orders', proof['status'], 'active', proof['active_orders'])
++    if selection:
++        planned = row['current_analysis']['recommendation']
++        expected_amount = 1500 if scenario.endswith('_new') else 10000
++        assert float(planned['confirmed_position_amount']) == expected_amount, (row['issues'],planned)
++        expected_time = '13:00' if scenario.endswith('_new') else '12:00'
++        assert expected_time in row['holding']['observed_at']
++        if scenario.endswith('_new'):
++            assert '13:40' in row['holding']['received_at']
+     if snapshot_only:
+         print(household, scenario, '0050=100 approved=40000 snapshot PASS')
+         return
+     scope = report['other_account_coverage']
+-    if scenario in ('other','unknown','snapshot_other'):
++    if selection or scenario in ('other','unknown','snapshot_other'):
+         other, = scope
+         assert other['holding_source']['quantity']=='15'
+-        assert other['status']==('OTHER_ACCOUNT' if scenario in ('other','snapshot_other') else 'ANALYSIS_BLOCKED')
+-        assert [x['code'] for x in other['issues']]==([] if scenario in ('other','snapshot_other') else ['ACCOUNT_SCOPE_MAPPING_REQUIRED'])
++        assert other['status']==('OTHER_ACCOUNT' if selection or scenario in ('other','snapshot_other') else 'ANALYSIS_BLOCKED')
++        assert [x['code'] for x in other['issues']]==([] if selection or scenario in ('other','snapshot_other') else ['ACCOUNT_SCOPE_MAPPING_REQUIRED'])
+     else:
+         assert not scope, scope
+     title = '國內證券戶' if domestic else '海外證券帳戶'
+     for fmt in ('markdown','html'):
+         rendered=report['recommendation_report'][fmt]
+         assert title in rendered
++        if selection:
++            assert f"本帳 {row['holding']['quantity']} 股" in rendered and expected_time in rendered
+         if scope:
+             assert '15 股' in rendered
+-    print(household, scenario, title, '0050=100', 'other='+str(len(scope)), 'approved=40000', 'PASS')
++    print(household, scenario, title, str(row['holding']['quantity'])+' 股', 'other='+str(len(scope)), 'approved=40000', 'PASS')
+ 
+ 
+ if __name__=='__main__':
+@@ -123,9 +149,14 @@
+     shutil.copyfile(args.root.resolve() / 'menu04_release.py', root / 'menu04_release.py')
+     cache = root / 'data/market_history/global'
+     cache.mkdir(parents=True)
+-    (cache / 'manifest.json').write_text(json.dumps({'items': {}}))
++    dates = [(fx.EVALUATED.date() - fx.timedelta(days=i)).isoformat() for i in range(21,0,-1)]
++    fx.descriptor(cache,'0050.TW.csv','Date,Open,High,Low,Close,Volume\n' +
++                  ''.join(f'{day},100,101,99,100,100000\n' for day in dates))
++    fx.descriptor(cache,'manifest.json',{'items':{'0050.TW':dict(status='OK',rows=len(dates),
++                  latest_observation=dates[-1],last_verified_utc=fx.TODAY)}})
+     sys.path[:0]=[str(root),str(root/'系統工程/Family/W5'),str(root/'系統工程/Family/W8')]
+     scenarios = ('only','other','unknown','foreign','overseas','snapshot','snapshot_missing_orders','snapshot_wrapped','snapshot_other')
++    scenarios += tuple('snapshot_select_'+kind for kind in ('wrong','new','older','conflict','missing'))
+     for scenario in (('snapshot','snapshot_missing_orders') if args.snapshot_only else scenarios):
+         with TemporaryDirectory() as directory:
+             run(root,Path(directory),args.household,scenario,args.snapshot_only)
+--- a/tests/verify_menu04_omitted_focus_entry.py
++++ b/tests/verify_menu04_omitted_focus_entry.py
+@@ -39,9 +39,9 @@
+         ('stale-state-omitted', {'omit_position': True, 'positions_complete': True,
+                                 'position_as_of': fixture.YESTERDAY}, {}, None, None),
+         ('different-account-omitted', {'omit_position': True, 'positions_complete': True},
+-         {'account': 'OTHER-SYNTHETIC-ACCOUNT'}, None, None),
++         {'account': 'OTHER-SYNTHETIC-ACCOUNT'}, 5, 500),
+         ('wrong-currency-omitted', {'omit_position': True, 'positions_complete': True},
+-         {'currency': 'TWD'}, None, None),
++         {'currency': 'TWD'}, 5, 500),
+         ('duplicate-contract', {}, {'duplicate_contract': True}, None, None),
+     ]
+     for label, data, overlay, expected_qty, expected_gap in cases:
+@@ -95,7 +95,7 @@
+             if data.get('orders'):
+                 order = next(x for x in recommendation['order_source']['active_orders'] if x['asset_id']=='VT')
+                 assert Decimal(order['remaining_qty']) == 3
+-            if data.get('omit_position'):
++            if data.get('omit_position') and expected_qty in (0, None):
+                 reason = ('本輪同帳完整持倉已核為零股' if expected_qty == 0 else '本輪持倉待核')
+                 assert all(reason in report['recommendation_report'][fmt] for fmt in ('markdown', 'html'))
+             cash = Decimal(report['cash_trial']['decimal_values']['available'])
+--- a/tests/verify_menu04_order_receipt_entry.py
++++ b/tests/verify_menu04_order_receipt_entry.py
+@@ -300,7 +300,7 @@
+             ('same-day-position-before-fill', TODAY, [partial_sale],
+              {**before, 'order_data': order_state}, 800 if baseline_fill else None),
+             ('same-day-position-after-fill', TODAY, [partial_sale],
+-             {**matched, 'quantity': '3'}, 1000),
++             {**matched, 'quantity': '3', 'position_data': {**order_state, 'position_as_of': TODAY}}, 1000),
+         ]
+         if not baseline_fill:
+             cases += [
+@@ -351,10 +351,13 @@
+             assert Decimal(other['order_adjusted_reference_gap']['positive_gap_amount']) == 500
+         row = rows['VT']
+         recommendation = row['current_analysis']['recommendation']
+-        quantity = Decimal(scope.get('quantity', '5'))
++        quantity = Decimal('5' if case == 'matched-state-with-other-account-position' else scope.get('quantity', '5'))
+         assert row['symbol'] == 'VT' and Decimal(row['holding']['quantity']) == quantity
+         if scope.get('position_retrieval') and not baseline_fill and not baseline_mode:
+-            assert row['holding']['observed_at'] == scope['position_retrieval']
++            position_data = scope.get('position_data', {})
++            expected_at = (position_data.get('position_as_of') or OLDER
++                           if position_data.get('account', owner['account']) == owner['account'] else OLDER)
++            assert row['holding']['observed_at'] == expected_at
+         assert Decimal(recommendation['confirmed_position_amount']) == quantity * 100
+         assert Decimal(report['cash_trial']['decimal_values']['available']) == 800
+         assert report['canonical_result'] is None and report['trade_authorization'] == 'NONE'
+--- a/系統工程/Family/W5/broker_snapshot_source.py
++++ b/系統工程/Family/W5/broker_snapshot_source.py
+@@ -401,15 +401,34 @@
+     position_original = pinned(position_source)
+     position_data = response(position_source, 'get_account_positions', original=position_original)
+     positions = position_data.get('positions')
+-    positions_at = position_source.get('retrieved_at')
++    positions_at = position_source.get('retrieved_at', position_original.get('retrieved_at'))
+     if positions_at is not None:
+         if (positions_at != position_original.get('retrieved_at')
+                 or not time(authorization['recorded_at']) <= time(positions_at) <= captured):
+             raise PermissionError('BROKER_POSITION_OBSERVATION_TIME_MISMATCH')
+     if not isinstance(positions,list):raise ValueError('BROKER_COMPLETE_POSITIONS_REQUIRED')
++    account_id = authorization.get('broker_account_id', owner['account'])
++    argument_scope = (position_source.get('arguments') or {})
++    scope_ok = (all(argument_scope.get(k, account_id) == account_id for k in
++                    ('account', 'account_id', 'accountId', 'acct'))
++                and manifest.get('run_id', request['run_id']) == request['run_id']
++                and _receipt_matches(position_source, position_original, position_data,
++                                     request, authorization, 'get_account_positions'))
++    try:
++        position_time = _position_cutoff(position_original, position_data, captured)
++    except (ValueError, TypeError, KeyError, AttributeError):
++        position_time = None
++    rejected = set()
++    notes = []
++    if not scope_ok:
++        notes.append('持倉快照帳戶或來源不符，本帳沿用已核實持倉。')
+     rows=[];ids=set();symbols=set()
+     for raw in positions:
+         symbol=raw['contract_description'].split()[0];cid=raw['contract_id']
++        if not scope_ok or not _receipt_matches(position_source, position_original, raw,
++                                                 request, authorization, 'get_account_positions'):
++            rejected.add(symbol)
++            continue
+         qty=number(raw['position'])
+         if (raw.get('asset_class')!='STK' or raw.get('currency')!=owner['currency']
+             or not isinstance(cid,int) or isinstance(cid,bool) or cid<=0
+@@ -422,7 +441,7 @@
+             'average_price':number(raw['average_price']),'raw_broker_position':deepcopy(raw)})
+     coverage = None
+     account_id = authorization.get('broker_account_id', owner['account'])
+-    if (position_data.get('positions_complete') is True
++    if (scope_ok and not rejected and position_data.get('positions_complete') is True
+             and position_data.get('account') == account_id
+             and position_data.get('currency') == owner['currency']
+             and not (position_data.get('next_page_token') or position_data.get('nextPageToken'))
+@@ -537,7 +556,9 @@
+     return {'schema_version':'Family.W5.ReadonlyBrokerView.v1','client_id':request['client_id'],
+         'run_id':request['run_id'],'owner':deepcopy(owner),'source_db_sha256':manifest['source_db_sha256'],
+         'source_descriptor_digest':digest(source),'captured_at':manifest['captured_at'],
+-        'positions':rows,'cash':cash,'order_source':order_source,
++        'positions':rows, 'position_scope_ok':scope_ok, 'rejected_symbols':sorted(rejected),
++        'position_as_of':position_time.isoformat() if position_time else None,
++        'position_notes':notes, 'cash':cash,'order_source':order_source,
+         'owner_authorization':authorization,'database_written':False,'trade_action':'NO_TRADE',
+         **({'positions_retrieved_at': positions_at} if positions_at is not None else {}),
+         **({'complete_position_coverage': coverage} if coverage else {}),
+@@ -549,12 +570,29 @@
+     by={p['source_instrument']['ticker']:p for p in original}
+     if len(by)!=len(original):raise ValueError('BROKER_REGISTRY_SYMBOL_AMBIGUOUS')
+     output=[]
+-    received_at = view.get('positions_retrieved_at', view['captured_at'])
++    observed_at = view.get('position_as_of')
++    received_at = view.get('positions_retrieved_at')
++    if not view['position_scope_ok']:
++        return deepcopy(original)
++    output.extend(deepcopy(by[s]) for s in view['rejected_symbols'] if s in by
++                  and not any(r['symbol'] == s for r in view['positions']))
+     for row in view['positions']:
+         if row['symbol'] not in by:raise ValueError('BROKER_NEW_ASSET_MAPPING_REQUIRED:'+row['symbol'])
+         old=by[row['symbol']];p=deepcopy(old);instrument=p['source_instrument']
+         if instrument.get('quote_currency') not in (None,row['currency']):
+             raise ValueError('BROKER_REGISTRY_CURRENCY_CONFLICT')
++        if (old['source_position'].get('account_key') not in (None, view['owner']['account'])
++                or str(instrument.get('broker_contract_id', row['contract_id'])) != str(row['contract_id'])):
++            view['position_notes'].append(row['symbol'] + ' 帳戶或商品對照待核，沿用原已核資料。')
++            output.append(deepcopy(old))
++            continue
++        old_at = old['source_position'].get('as_of_utc')
++        if (not observed_at or not old_at or time(observed_at) < time(old_at)
++                or (time(observed_at) == time(old_at) and old['quantity'] is not None
++                    and Decimal(old['quantity']) != Decimal(row['quantity']))):
++            view['position_notes'].append(row['symbol'] + ' 持倉快照較舊、時間待核或同時點股數矛盾，沿用原已核資料。')
++            output.append(deepcopy(old))
++            continue
+         p['original_db_position']=deepcopy(old)
+         instrument.update(quote_currency=row['currency'],broker_contract_id=row['contract_id'],
+             identity_overlay_scope='OWNER_BOUND_BROKER_CONTRACT_AND_CURRENCY__EXCHANGE_UNCHANGED')
+@@ -563,7 +601,7 @@
+         p.update(quantity=row['quantity'],quantity_state='KNOWN',source_position={
+             'client_id':view['client_id'],'account_key':view['owner']['account'],
+             'instrument_key':p['instrument_key'],'quantity_decimal':row['quantity'],
+-            'as_of_utc':received_at,'received_at_utc':received_at,
++            'as_of_utc':observed_at,'received_at_utc':received_at,
+             'source_kind':'BROKER_READONLY_SNAPSHOT','source_row':source_row,
+             'source_db_sha256':view['source_db_sha256'],
+             'broker_source_descriptor_digest':view['source_descriptor_digest']})
+@@ -621,7 +659,7 @@
+ def project_holdings(holdings,positions,view):
+     if view is None:return deepcopy(holdings)
+     out=deepcopy(holdings)
+-    positions = [p for p in positions if not p.get('analysis_only_absence')]
++    positions = [p for p in positions if 'original_db_position' in p and not p.get('analysis_only_absence')]
+     old={digest(original_position_row(p['original_db_position'])) for p in positions}
+     out['analysis_security_positions']=[r for r in out['analysis_security_positions'] if digest(r['source_row']) not in old]
+     for p in positions:
+--- a/系統工程/Family/W5/dependency_lock.json
++++ b/系統工程/Family/W5/dependency_lock.json
+@@ -617,7 +617,7 @@
+   },
+   {
+     "path": "系統工程/Family/W8/holdings_analysis.py",
+-    "sha256": "9634291f06918644d2363ae2694b21f3521f2c34f904f814cb58039c35b4cca6",
++    "sha256": "14d7d1d3d6bf9b0a5c25b06107a21a63bd6f3982cfc9291c856576e840f44466",
+     "sha": "564dde6aedabb3f0781534240dbae62f4248c0bd"
+   },
+   {
+--- a/系統工程/Family/W8/holdings_analysis.py
++++ b/系統工程/Family/W8/holdings_analysis.py
+@@ -362,11 +362,13 @@
+             row['broker_order_source']=deepcopy(orders)
+         if position.get('analysis_only_absence'):
+             row['source_refs'][0] = deepcopy(source['source_row'])
+-        elif broker_view is not None:
++        elif broker_view is not None and 'original_db_position' in position:
+             row['source_refs'][0]['source_reference']=deepcopy(original_position_row(position['original_db_position']))
+             row['source_refs'].append({'source_kind':'BROKER_READONLY_SNAPSHOT',
+                 'source_descriptor_digest':broker_view['source_descriptor_digest'],
+-                'source_reference':deepcopy(source['source_row']),'observed_at':broker_view['captured_at']})
++                'source_reference':deepcopy(source['source_row']),'observed_at':source['as_of_utc']})
++        elif broker_view is not None:
++            row['source_refs'][0]['source_reference']=deepcopy(original_position_row(position))
+         if source.get('as_of_utc') is None:
+             problems.append(issue('holding.observed_at','Original sealed holding has no observation timestamp',
+                 'Quantity is retained as accepted; current-as-of completeness is not asserted',source='DB:'+holdings['source_db_sha256']))
+--- a/系統工程/Family/W8/recommendation_report.py
++++ b/系統工程/Family/W8/recommendation_report.py
+@@ -192,11 +192,19 @@
+     broker=report.get('broker_readonly_source')
+     if broker is not None:
+         source=broker['order_source']
+-        intro.insert(1,'本戶持倉與現金採券商唯讀快照 '+broker['captured_at']+'；原資料庫與核准配置保留。')
++        intro.insert(1,'券商唯讀資料收件批次 '+broker['captured_at']+'；原資料庫與核准配置保留。')
+         if source.get('complete_for_open_order_exposure'):
+             intro[-1]='券商現行掛單共'+str(len(source['active_orders']))+'筆，依剩餘股數計入可計算的原生參考缺口；換單狀態保留核對註記。'
+         elif source.get('status') == 'BROKER_WORKING_EXPOSURE_PARTIAL':
+             intro[-1]='已保留逐筆核對的券商掛單。掛單資料未齊的標的，扣除掛單後的投入參考列待定。'
++        intro.extend(broker.get('position_notes', []))
++        for position in report['analysis_result']['positions']:
++            holding = position['holding']
++            if holding['quantity'] is not None and holding.get('observed_at'):
++                line = f"{position['symbol']} 本帳 {holding['quantity']} 股，持股時間 {holding['observed_at']}"
++                if holding.get('received_at'):
++                    line += '，取得時間 ' + holding['received_at']
++                intro.append(line)
+         intro.append('券商現金總額 '+money(broker['cash']['total'],request['owner']['currency'])+
+             '。融資購買力與帳戶available funds未轉作現金。')
+     for item in report.get('other_account_coverage', []):

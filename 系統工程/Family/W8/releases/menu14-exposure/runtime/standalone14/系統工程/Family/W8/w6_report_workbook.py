@@ -107,9 +107,14 @@ def _rows(data, market, source):
             ["規劃參考合計", planning["total_twd"], "TWD", "已估證券與可換算申報現金"],
             ["主要待核項目", "、".join(data["missing_inputs"]), "", "本輪分析回件"],
         ])
-        if planning.get("cash_only"):
+        if planning["total_twd"] is None:
+            rows[SHEETS[3]].append(["已知小計", planning.get("known_subtotal_twd"), "TWD",
+                                    "、".join(planning.get("cash_issues", [])) or "尚有待核部位"])
+        for currency, amount, reason, cash_source in planning.get("pending_cash", []):
+            rows[SHEETS[3]].extend([["原幣現金", amount, currency, cash_source], ["現金待換算", None, "TWD", reason]])
+        if planning["budget_rows"]:
             rows[SHEETS[3]].extend(
-                [f"規劃參考｜{symbol}", amount, "TWD", "已確認全現金及核准目標"]
+                [f"規劃參考｜{symbol}", amount, "TWD", "完整估值及核准目標"]
                 for symbol, _, amount in planning["budget_rows"])
     if details.get("holding_marks"):
         rows[SHEETS[17]][0].extend(["股數日期", "收盤日期", "收盤價", "報價幣別"])
@@ -131,6 +136,13 @@ def _rows(data, market, source):
                         price_at.strftime("%Y/%m/%d %H:%M:%S（台灣）") if price_at else "",
                         quote["price"] if quote else "", quote["price_currency"] if quote else ""])
         rows[SHEETS[17]].append(row + [account_labels.get(r["account_key"], "帳戶類型待核")])
+    if details.get('pending_fx'):
+        pending_fx = {(r['account_key'], r['instrument_key']): r for r in details['pending_fx']}
+        rows[SHEETS[17]][0].extend(['原幣市值', '原幣', '收盤價來源與時點', '台幣估值說明'])
+        for position, item in zip(source['actual_position_records'], rows[SHEETS[17]][1:]):
+            mark = pending_fx.get((position['account_key'], position['instrument_key']))
+            item.extend([mark['native_value'], mark['currency'], mark['source']+' '+mark['observed_at'], mark['reason']]
+                        if mark else ['', '', '', ''])
     for row in source.get("pending_position_records", []):
         values = [row["account_key"], row.get("ticker") or row["instrument_key"],
                   "本輪持倉待核", "", "", "本輪截止前無有效持股紀錄"]

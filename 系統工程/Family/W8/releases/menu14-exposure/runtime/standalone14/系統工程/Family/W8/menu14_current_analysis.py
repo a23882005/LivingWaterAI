@@ -150,7 +150,7 @@ def _valuations(source, tables, quotes, instruments, rates, evaluated):
         sys.path.insert(0, str(W5))
     from valuation import value_position
 
-    valuations, profit, missing = [], [], []
+    valuations, profit, missing, awaiting_fx = [], [], [], []
     records = {(r['account_key'], r['instrument_key'], r['as_of_utc']): r
                for r in tables.get('portfolio_position', [])}
     for position in source['actual_position_records']:
@@ -174,7 +174,12 @@ def _valuations(source, tables, quotes, instruments, rates, evaluated):
             continue
         fx = _fx(quote, rates, evaluated)
         if currency != 'TWD' and fx is None:
-            missing.append(f'轉換新臺幣匯率（{ticker}）')
+            reason = f'待換算：缺{currency}兌台幣匯率'
+            awaiting_fx.append(dict(account_key=account, instrument_key=key, ticker=ticker,
+                                    price=str(quote['price']), currency=currency, observed_at=observed,
+                                    native_value=_s(_number(position['quantity']) * _number(quote['price'])),
+                                    source=quote['source_reference'], reason=reason))
+            missing.append(f'{ticker} {reason}')
             continue
         quantity = dict(state='KNOWN', value=position['quantity'], instrument_key=key,
                         as_of=position['as_of_utc'], source_reference=reference)
@@ -209,7 +214,7 @@ def _valuations(source, tables, quotes, instruments, rates, evaluated):
                                quote_reference=quote['source_reference']))
         elif share_count > 0:
             missing.append(f'確認成本與未實現損益（{ticker}）')
-    return valuations, profit, missing
+    return valuations, profit, missing, awaiting_fx
 
 
 def _macro_sections(observations, evaluated):
@@ -476,7 +481,7 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     rates = observations.get('fx_to_twd', {})
     if not isinstance(rates, dict):
         raise ValueError('MENU14_FX_MAP_REQUIRED')
-    valuations, profit, missing = _valuations(source, tables, quotes, instruments, rates, evaluated)
+    valuations, profit, missing, awaiting_fx = _valuations(source, tables, quotes, instruments, rates, evaluated)
     classes, methods = _w6_reference_data(
         w6_resources, observations, known_instruments, quotes, target['allocations'], identity)
     report_inputs = _load('menu14_report_inputs')
@@ -544,7 +549,7 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
                         for row in (*positions, *pending_positions)]
     education = report_inputs.valuation_classroom()
     report_details = {'market': sp500_task, 'market_issue': market_issue, 'planning': planning,
-                      'holdings_rows': holdings_rows, 'account_labels': by_account,
+                      'pending_fx': awaiting_fx, 'holdings_rows': holdings_rows, 'account_labels': by_account,
                       'holdings_account_labels': booking_accounts, 'valuation_methods': methods, 'education': education}
     report_details.update(reported_unpriced=reported_unpriced, presentation=presentation,
                           execution=execution,
@@ -556,6 +561,8 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
         planning['unpriced_symbols'] = sorted(set(planning['unpriced_symbols'])
                                               | {row['label'] for row in reported_unpriced})
         missing.extend(f"{row['label']}的券商及逐檔部位" for row in reported_unpriced)
+    if planning['unpriced_symbols'] or planning['cash_issues']:
+        planning.update(total_twd=None, budget_rows=[])
     quantities = {(r['account_key'], r['instrument_key']): r['quantity'] for r in positions}
     current_values = None
     total = None

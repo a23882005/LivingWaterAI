@@ -386,6 +386,8 @@ def _planning_blocks(sections, details):
         summary = (f'已估證券 TWD {_format_money(plan["priced_total_twd"])} ＋ '
                    f'已換算申報現金 TWD {_format_money(plan["cash_twd"])} ＝ TWD {_format_money(plan["total_twd"])}。'
                    f'涵蓋 {plan["priced_position_count"]} 筆已估部位及表列申報現金。')
+        if plan["cash_twd"] is None:
+            summary = f'依本輪已估證券計算規劃參考金額 TWD {_format_money(plan["total_twd"])}。'
         if plan.get("cash_only"):
             summary = f'本輪已確認零持倉，表列現金構成規劃參考基數 TWD {_format_money(plan["total_twd"])}。'
     if plan.get("unpriced_symbols"):
@@ -469,6 +471,10 @@ def _menu14_blocks(data, details):
     details_priced = [[label, symbol, quantity, _format_money(value)]
                       for label, (symbol, quantity, value) in zip(account_labels, holdings)
                       if value not in (None, '')]
+    if details.get("pending_fx"):
+        blocks[3]["parts"].extend(_table_groups(["標的", "原幣收盤價", "原幣市值", "台幣估值"],
+            [[row["ticker"], row["currency"] + " " + row["price"],
+              row["currency"] + " " + row["native_value"], row["reason"]] for row in details["pending_fx"]], 8))
     reported = details.get("reported_unpriced", [])
     marks = details.get("holding_marks", [])
     dates = lambda key: "、".join(dict.fromkeys(
@@ -535,6 +541,10 @@ def _menu14_blocks(data, details):
                 ("priced_total_twd", "已估證券小計"), ("cash_twd", "申報現金折合"),
                 ("total_twd", "規劃參考合計"))
         ]
+        if plan["total_twd"] is None and plan.get("known_subtotal_twd") is not None:
+            blocks[1]["parts"].append(_card("已知小計", "TWD " + _format_money(plan["known_subtotal_twd"])))
+        for currency, amount, reason, source in plan.get("pending_cash", []):
+            blocks[1]["parts"].append(_card(reason, currency + " " + _format_money(amount)))
         blocks[1]["parts"].append(_card("資料日期與核准目標",
             f'行情截止 {data["market_as_of"]}，核准目標版 {data["target_version"]}。'))
         issues = [*sorted(unpriced), *data.get("uncomputed_inputs", [])]

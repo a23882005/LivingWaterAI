@@ -1,0 +1,400 @@
+--- a/系統工程/Family/W5/dependency_lock.json
++++ b/系統工程/Family/W5/dependency_lock.json
+@@ -492,8 +492,8 @@
+   },
+   {
+     "path": "系統工程/Family/W8/member_v82_analysis.py",
+-    "sha256": "1d468dba2abac1fb2b8d95a655195302a7ff4ebb0ece40bf1b6530d299a32dc4",
+-    "sha": "a954359289c2d81c652944628cd224112ef0c843"
++    "sha256": "9a442f6b5d3dca8bdd468f5a259c3dc312b0d872a3c19649280dc1b9613fffdc",
++    "sha": "974857400724cb3037418ccf48a1d8be178b02ea"
+   },
+   {
+     "path": "系統工程/Family/W8/member_market_source.py",
+@@ -617,8 +617,8 @@
+   },
+   {
+     "path": "系統工程/Family/W8/holdings_analysis.py",
+-    "sha256": "14d7d1d3d6bf9b0a5c25b06107a21a63bd6f3982cfc9291c856576e840f44466",
+-    "sha": "564dde6aedabb3f0781534240dbae62f4248c0bd"
++    "sha256": "88beef573386f65663b9290852413ff47f60cf157e30d346551f6ff112a48905",
++    "sha": "f28e6b2fdc2d379991be0bb7cc16f639c53a0df2"
+   },
+   {
+     "path": "系統工程/Family/W8/v82_core_source.py",
+@@ -661,8 +661,8 @@
+   },
+   {
+     "path": "系統工程/Family/W8/current_market_contract.py",
+-    "sha": "d9242b09bbf619bce9d83332186bacaf29b904b1",
+-    "sha256": "4cdd4814a099553bdd6977254bdd8fe3bc4e3d863561f18930d78abde6eb12bd",
++    "sha": "cc94d3764d3c2e54b87da4a2e88db7c37c85c0dd",
++    "sha256": "45f8d269b442165e0da379c67d94c5e61ab39916ee7f6b403bf9181585045a84",
+     "reason": "Current Owner facts adapter; private evidence remains outside repository"
+   },
+   {
+--- a/系統工程/Family/W5/family_boundary.py
++++ b/系統工程/Family/W5/family_boundary.py
+@@ -177,6 +177,27 @@
+     return result
+ 
+ 
++def pending_fill(tables, account, instrument, observed_at, cutoff):
++    """A fill is visible only after both its execution and its recording."""
++    pending = []
++    for fill in tables.get('recorded_fills', ()):
++        if fill['account_key'] != account:
++            continue
++        if fill['instrument_key'] is not None:
++            if fill['instrument_key'] != instrument.get('instrument_key'):
++                continue
++        elif (fill['ticker'] != instrument.get('ticker') or
++              fill['currency_code'] != instrument.get('quote_currency')):
++            continue
++        executed = timestamp(fill['event_occurred_at_utc'], 'fill.occurred')
++        if executed > cutoff or timestamp(fill['received_at_utc'], 'fill.received') > cutoff:
++            continue
++        if observed_at and executed <= timestamp(observed_at, 'position.observed'):
++            continue
++        pending.append((executed,fill['event_id'],fill))
++    return max(pending, key=lambda row: row[:2])[2] if pending else None
++
++
+ @dataclass(frozen=True)
+ class PreparedInput:
+     input_digest: str
+@@ -245,6 +266,14 @@
+     if ctx.get('member_focus_holding'):
+         from member_focus_position import apply_focus_holding
+         positions = apply_focus_holding(req, positions, ctx['member_focus_holding'], broker_source)
++    for position in positions:
++        source = position['source_position']
++        fill = pending_fill(payload['tables'], req['owner']['account'], position['source_instrument'],
++                            source.get('as_of_utc'), at)
++        if fill:
++            position['unreflected_fill'] = fill
++            position['last_confirmed_quantity'] = position['quantity']
++            position.update(quantity=None, quantity_state='UNKNOWN')
+     macro=req.get('macro_snapshot',{})
+     if macro.get('capture_receipt') is not None:
+         require(digest(macro['capture_receipt'])==ctx.get('macro_capture_digest'),
+--- a/系統工程/Family/W5/family_input.py
++++ b/系統工程/Family/W5/family_input.py
+@@ -70,6 +70,24 @@
+                 SELECT cash_snapshot_id,account_key,currency_code,available_state,available_minor
+                 FROM cash_available_view WHERE client_id=? ORDER BY cash_snapshot_id
+                 """, (expected_client_id,))]
++        # Older accounts may have no execution journal. Only recorded fills from
++        # the same account owner participate in the read-only holdings view.
++        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
++        if {'portfolio_event', 'portfolio_event_change'} <= tables:
++            fills = conn.execute("""SELECT e.event_id,e.account_key,e.instrument_key,e.event_kind,
++                       e.event_occurred_at_utc,e.received_at_utc,t.after_value AS ticker,
++                       p.currency_code
++                FROM portfolio_event e
++                JOIN portfolio_event_change t ON (t.client_id,t.event_id)=(e.client_id,e.event_id)
++                    AND t.field_name='ticker' AND t.after_state='KNOWN'
++                JOIN portfolio_event_change p ON (p.client_id,p.event_id)=(e.client_id,e.event_id)
++                    AND p.field_name='filled_price' AND p.after_state='KNOWN'
++                WHERE e.client_id=? AND e.event_kind IN ('SELL','BUY')
++                    AND e.source_kind='OWNER_VERIFIED' AND e.source_namespace='FAMILY'
++                ORDER BY e.event_occurred_at_utc,e.event_id""", (expected_client_id,))
++            records = [dict(row) for row in fills]
++            if records:
++                payload['recorded_fills'] = records
+         conn.rollback()
+     if hashlib.sha256(path.read_bytes()).hexdigest() != before:
+         raise InputError('SNAPSHOT_CHANGED_DURING_READ')
+--- a/系統工程/Family/W8/current_analysis_delivery.py
++++ b/系統工程/Family/W8/current_analysis_delivery.py
+@@ -109,6 +109,12 @@
+         'trade_authorization':'NONE','trade_action':'NO_TRADE'}
+     text=[f"{row['symbol']}｜{row['scenario_class']['name']}；正式來源持股 {row['holding']['quantity']}。",
+         f"持倉原始日期：{row['holding']['observed_at'] or '原件未載明'}；行情日期：{market.get('observed_date','無可用來源')}。"]
++    if row['holding'].get('unreflected_fill'):
++        action = '賣出' if row['holding']['unreflected_fill']['event_kind'] == 'SELL' else '買入'
++        text[0] = f"{row['symbol']}｜已記錄{action}，目前持倉待核。"
++        prior = row['holding'].get('last_confirmed_quantity')
++        if prior is not None:
++            text[0] += f"上次已核持倉 {prior} 股。"
+     if market.get('numeric'):
+         n=market['numeric'];text += [f"來源收盤 {market['observed_close']}；MA20 {n.get('ma20')}，RSI14 {n.get('rsi14')}，ATR14 {n.get('atr14')}。"]
+     if current:
+@@ -251,7 +257,7 @@
+     if amount is not None and not same_currency:missing.append('target_to_position_currency_FX')
+     # The formal reconciled result is authoritative when actually computed.
+     formal_gap=(row.get('formal_conclusion') or {}).get('deployment_gap',{})
+-    reconciled=formal_gap.get('value') if formal_gap.get('status')=='COMPUTED' else None
++    reconciled=formal_gap.get('value') if formal_gap.get('status')=='COMPUTED' and not row['holding'].get('unreflected_fill') else None
+     from formal_mode_analysis import order_source, reference_orders_covered
+     if (row.get('owner_order_confirmation') or row.get('owner_buy_confirmation')) and request is None:
+         raise PermissionError('OWNER_ORDER_REQUEST_REQUIRED')
+--- a/系統工程/Family/W8/current_market_contract.py
++++ b/系統工程/Family/W8/current_market_contract.py
+@@ -545,6 +545,9 @@
+             if matches:
+                 pos = matches[0]
+                 qty = Decimal(str(pos['position']))
++                position_time = pos.get('position_as_of') or response.get('position_as_of')
++                if position_time and time(position_time) <= captured:
++                    scoped['position_as_of'] = position_time
+                 if (pos['contract_description'].split()[0] != symbol or pos['currency'] != currency
+                         or pos['asset_class'] != 'STK' or not qty.is_finite() or qty < 0):
+                     raise PermissionError('CURRENT_BROKER_LISTING_MISMATCH')
+--- a/系統工程/Family/W8/holdings_analysis.py
++++ b/系統工程/Family/W8/holdings_analysis.py
+@@ -351,6 +351,9 @@
+                 {'source_kind':'FORMAL_CLASSIFICATION','sha256':producer.class_source['sha256'],
+                     'source_reference':producer.class_source['source_reference'],'scenario_blob':CATALOG_BLOB}],
+             'call_trace':[]}
++        if position.get('unreflected_fill'):
++            row['holding'].update(unreflected_fill=position['unreflected_fill'],
++                                  last_confirmed_quantity=position['last_confirmed_quantity'])
+         from current_market_contract import new_buy_scope
+         buy_scope = new_buy_scope(None, symbol, request=request)
+         if buy_scope is not None:
+--- a/系統工程/Family/W8/member_v82_analysis.py
++++ b/系統工程/Family/W8/member_v82_analysis.py
+@@ -118,13 +118,21 @@
+         elif row['observed_at'] == previous['observed_at'] and row != previous:
+             raise ValueError('MEMBER_LATEST_POSITION_AMBIGUOUS')
+     by_symbol = {}
++    from family_boundary import pending_fill
+     for fact in projection['analysis_security_positions'] + list(ledger.values()):
+-        if fact['quantity'] is not None and Decimal(fact['quantity']) == 0:
+-            continue
+         if not fact.get('symbol'):
+             raise ValueError('MEMBER_HOLDING_INSTRUMENT_UNRESOLVED')
++        fact = deepcopy(fact)
++        fill = pending_fill(snapshot['tables'], fact.get('account_key'), fact.get('instrument') or
++                            {'instrument_key':fact.get('instrument_key'),'ticker':fact['symbol'],
++                             'quote_currency':fact.get('currency')}, fact.get('observed_at'), time(evaluation_at))
++        if fill:
++            fact.update(last_confirmed_quantity=fact['quantity'], quantity=None,
++                        quantity_state='UNKNOWN', unreflected_fill=fill)
++        elif fact['quantity'] is not None and Decimal(fact['quantity']) == 0:
++            continue
+         entry = by_symbol.setdefault(fact['symbol'], {'symbol': fact['symbol'], 'holdings': [], 'targets': []})
+-        entry['holdings'].append(deepcopy(fact))
++        entry['holdings'].append(fact)
+     for line in target['payload']['draft']['target_lines']:
+         pending=(target.get('complete_allocation') is False
+             and line.get('selection_state')=='CONFIRMED_INSTRUMENT_WEIGHT_PENDING'
+@@ -343,6 +351,18 @@
+     holding=holding_view(holding,symbol,current_owner)
+     from current_market_contract import compare_broker_quantity
+     holding = compare_broker_quantity(config.get('current_cash_corroboration'), holding, symbol, request)
++    pending = [f for f in facts if f.get('unreflected_fill')]
++    if pending:
++        fact = max(pending, key=lambda f: time(f['unreflected_fill']['event_occurred_at_utc']))
++        broker = holding.get('current_broker_position') or {}
++        # A retrieval timestamp alone does not prove that the fill is reflected.
++        observed = broker.get('position_as_of')
++        if not (len(facts)==1 and observed and broker.get('owner',{}).get('account')==fact['account_key']
++                and time(observed)>=time(fact['unreflected_fill']['event_occurred_at_utc'])):
++            holding.pop('current_broker_position', None)
++            holding.update(quantity=None, quantity_state='UNKNOWN', unreflected_fill=fact['unreflected_fill'],
++                           last_confirmed_quantity=fact['last_confirmed_quantity'],
++                           quantity_discrepancy={'reason':'RECORDED_FILL_POSITION_PENDING'})
+     return holding
+ 
+ 
+--- a/系統工程/Family/W8/recommendation_report.py
++++ b/系統工程/Family/W8/recommendation_report.py
+@@ -207,6 +207,11 @@
+                 intro.append(line)
+         intro.append('券商現金總額 '+money(broker['cash']['total'],request['owner']['currency'])+
+             '。融資購買力與帳戶available funds未轉作現金。')
++    for position in report['analysis_result']['positions']:
++        holding = position['holding']
++        if holding.get('unreflected_fill'):
++            side = '賣出' if holding['unreflected_fill']['event_kind'] == 'SELL' else '買入'
++            intro.append(f"{position['symbol']} 已記錄{side}，目前持倉待核；本輪持倉市值與配置缺口待核。")
+     for item in report.get('other_account_coverage', []):
+         holding = item['holding_source']
+         label = '其他帳戶' if item['status'] == 'OTHER_ACCOUNT' else '帳戶歸屬待核'
+--- /dev/null
++++ b/tests/verify_menu04_recorded_fill.py
+@@ -0,0 +1,182 @@
++"""Exercise raw, wrapped, cross-account and unresolved ledger rows via select04."""
++from pathlib import Path
++from tempfile import TemporaryDirectory
++from hashlib import sha256
++import argparse
++import json
++import sqlite3
++import sys
++import shutil
++import zipfile
++
++import verify_menu04_order_receipt_entry as fx
++
++
++def run(root, folder, household, scenario, menu11):
++    from approved_target_input import build_approved_target_view
++    from family_input import TABLES, read_snapshot
++    from menu04_release import select04
++
++    client = 'fam_' + sha256(household.encode()).hexdigest()[:32]
++    selection = True
++    domestic = scenario != 'overseas'
++    currency = 'TWD' if domestic else 'USD'
++    broker = 'LOCAL' if domestic else 'IBKR'
++    owner = dict(client_id=client, account='K', broker=broker, currency=currency, funding_domain='INVESTMENT')
++    db = fx.make_database(folder, client, fx.ALIASES[household], owner, TABLES)
++    with sqlite3.connect(db) as conn:
++        conn.execute('ALTER TABLE portfolio_account ADD COLUMN account_kind TEXT')
++        conn.execute('UPDATE portfolio_account SET account_kind=?, account_currency=?',
++                     ('DOMESTIC_SECURITIES' if domestic else 'OVERSEAS_SECURITIES', currency))
++        conn.execute('UPDATE portfolio_instrument SET ticker="0050",instrument_key="TW0050",quote_currency=?',(currency,))
++        conn.execute('UPDATE portfolio_position SET instrument_key="TW0050",quantity_decimal="100"')
++        if scenario != 'snapshot_wrapped':
++            conn.execute('ALTER TABLE portfolio_position DROP COLUMN source_row')
++        conn.execute('UPDATE account_broker_link SET broker_key=?',(broker,))
++        conn.execute('UPDATE funding_account_domain_link SET currency_code=?',(currency,))
++        conn.execute('UPDATE currency_registry SET currency_code=?',(currency,))
++        conn.execute('ALTER TABLE cash_balance_snapshot ADD COLUMN reserved_minor INTEGER')
++        conn.execute('UPDATE cash_balance_snapshot SET reported_cash_minor=6000000,reserved_minor=2000000,currency_code=?',(currency,))
++        conn.execute('DROP VIEW cash_available_view')
++        conn.execute("CREATE VIEW cash_available_view AS SELECT *, 'VERIFIED' AS available_state, reported_cash_minor-reserved_minor AS available_minor FROM cash_balance_snapshot")
++        if selection or scenario in ('other','unknown','foreign','snapshot_other'):
++            key = None if scenario == 'unknown' else 'OTHER-K'
++            conn.execute('INSERT INTO portfolio_position SELECT client_id,?,instrument_key,as_of_utc,"15" FROM portfolio_position',(key,))
++            if key:
++                other_client = client if selection or scenario in ('other','snapshot_other') else 'separate-owner'
++                conn.execute('INSERT INTO account_ownership SELECT client_id,?,?,"VERIFIED",as_of_utc FROM account_ownership',(key, other_client))
++        if selection:
++            conn.execute('ALTER TABLE portfolio_instrument ADD COLUMN exchange_code TEXT')
++            conn.execute("UPDATE portfolio_instrument SET exchange_code='XTAI'")
++            conn.execute("UPDATE portfolio_position SET as_of_utc='2026-12-06T12:00:00+08:00'")
++        if scenario != 'no_fill':
++            from unittest.mock import patch
++            import importlib.util
++            mutation_path=menu11/'official_mutations.py'
++            spec=importlib.util.spec_from_file_location('sale_writer',mutation_path)
++            mutation=importlib.util.module_from_spec(spec);spec.loader.exec_module(mutation)
++            schema=(menu11/'portfolio-schema.sql').read_text()
++            for line in schema.split(';'):
++                if line.strip().startswith(('CREATE TABLE portfolio_event(', 'CREATE TABLE portfolio_event_change(')):
++                    conn.execute(line)
++            account='OTHER-K' if scenario=='other_fill' else 'K'
++            if account!='K':
++                conn.execute("INSERT INTO portfolio_account SELECT client_id,'OTHER-K',account_currency,account_state,as_of_utc,account_kind FROM portfolio_account WHERE account_key='K'")
++            sale=dict(event_kind='FILLED_TRADE',side='SELL',event_id='test-sale',source_reference='test-voucher-row-1',
++                ticker='0050',quantity='50',price='100',currency='TWD',account_key=account,
++                event_occurred_at_utc='2026-12-06T04:30:00Z')
++            if scenario!='ticker_only':sale['instrument_key']='TW0050'
++            received='2026-12-06T12:05:00Z' if scenario=='future_received' else '2026-12-06T05:45:00Z'
++            with patch.object(mutation,'now',return_value=received):
++                result=mutation.record_event(conn,client,sale)
++                assert result['status']=='STORED' and not result['position_updated']
++                assert mutation.record_event(conn,client,sale)['already_recorded']
++            if scenario=='ledger_after':
++                conn.execute("UPDATE portfolio_position SET quantity_decimal='50', as_of_utc='2026-12-06T13:00:00+08:00' WHERE account_key='K'")
++    before = db.read_bytes()
++    snapshot = read_snapshot(db, expected_client_id=client)
++    config = fx.native_configuration(root, folder, snapshot, owner, None)
++    config['analyze_all'] = True
++    config['focus_symbol'] = '0050'
++    approved = fx.descriptor(folder, 'target4.md', f'| 標的 | 比例 | 目標金額 {currency} 台幣 |\n| --- | --- | --- |\n| 0050 | 100% | 40000 |\n')
++    target = build_approved_target_view(client_id=client, source_path=approved['local_path'],
++        source_reference='TEST-TARGET-4',source_available_at=fx.APPROVED, target_version=4,allocation_version='4',
++        rows=[dict(source_line='| 0050 | 100% | 40000 |',weight='1')],
++        mappings=[dict(instrument_id='TW0050',ticker='0050',asset_type='BROAD_ETF')])
++    seed, ctx = config['request_seed'], config['context_seed']
++    seed['confirmed_target'] = target['target']
++    ctx['approved_document_target_source'] = target['trusted_approved_target_source']
++    ctx['target_hash'] = target['target']['target_hash']
++    for part in (seed, ctx):
++        part['expected_versions']['target'] = '4'
++    cash = json.loads(Path(config['approved_account_planning_source']['local_path']).read_text())
++    cash['available_cash'] = '40000'
++    config['approved_account_planning_source'] = fx.descriptor(folder,'approved4.json',cash)
++    if scenario in ('snapshot_new','snapshot_old'):
++        receipt = fx.broker_receipt(folder,owner,snapshot,fx.TODAY,[],quantity='100',trades=[])
++        if selection:
++            observation = '2026-12-06T13:00:00+08:00'
++            if scenario.endswith('old'):
++                observation = '2026-12-06T11:00:00+08:00'
++            elif scenario.endswith('conflict'):
++                observation = '2026-12-06T12:00:00+08:00'
++            data = dict(account='OTHER-K' if scenario.endswith('wrong') else 'K')
++            if not scenario.endswith('missing'):
++                data['position_as_of'] = observation
++            receipt = fx.broker_receipt(folder,owner,snapshot,fx.TODAY,[],quantity='50',trades=[],
++                position_retrieval='2026-12-06T13:40:00+08:00', position_data=data)
++        manifest = json.loads(Path(receipt['local_path']).read_text())
++        if scenario == 'snapshot_missing_orders':
++            manifest.pop('orders')
++        for kind in ('positions','balances'):
++            desc = manifest[kind]
++            path = Path(desc['local_path'])
++            data = json.loads(path.read_text())
++            values = data['value']['structuredContent'][kind]
++            values[0]['currency'] = currency
++            if kind == 'positions':
++                values[0]['contract_description'] = '0050'
++            else:
++                values[0].update(cash_balance='40000',settled_cash='40000')
++            desc.update(fx.descriptor(folder,path.name,data))
++        config['broker_snapshot_source'] = fx.descriptor(folder,'broker.json',manifest)
++    work = fx.SyntheticWork(household, client, db)
++    from unittest.mock import patch
++    from contextlib import nullcontext
++    stage = {**fx.FIXED_JUDGMENT,'currency':'TWD','target_amount_reference':'40000'}
++    with patch('current_analysis_delivery.current_judgment',return_value=stage) if selection else nullcontext():
++        report = select04(work, work_dir=folder/'run', fetch_drive=work.fetch,
++                      menu04={'native_source_config':config})['result']
++    row, = report['analysis_result']['positions']
++    expected = None if scenario in ('pending','ticker_only','snapshot_old') else 50 if scenario in ('ledger_after','snapshot_new') else 100
++    rec=row['current_analysis']['recommendation']
++    qty=row['holding']['quantity']
++    assert (None if qty is None else float(qty))==expected,(scenario,qty,expected)
++    value=rec['confirmed_position_amount']
++    assert (None if value is None else float(value))==(None if expected is None else expected*100)
++    if expected is None:
++        assert row['holding']['quantity_state']=='UNKNOWN'
++        assert rec['confirmed_holdings_component'] is None and rec['order_adjusted_reference_gap'] is None and rec['buy_gap_amount'] is None
++        for fmt in ('markdown','html'):
++            assert '目前持倉待核' in report['recommendation_report'][fmt]
++    assert float(report['approved_account_planning']['available_cash'])==40000 and db.read_bytes()==before
++    from member_v82_analysis import universe, assessed_holding
++    request=seed | {'evaluation_at':fx.EVALUATED.isoformat(),'client_snapshot':{'payload':snapshot}}
++    assets=universe(snapshot,target['target'],request['evaluation_at'],root)['assets']
++    asset=next(a for a in assets if a['symbol']=='0050')
++    kfacts=[f for f in asset['holdings'] if f.get('account_key')=='K']
++    member=assessed_holding(dict(asset,holdings=kfacts), '0050', None, {}, request)
++    member_expected=None if scenario in ('pending','ticker_only','snapshot_new','snapshot_old') else expected
++    # The separate member-source probe supplies ledger evidence only.
++    assert (None if member['quantity'] is None else float(member['quantity']))==member_expected
++    print(household,scenario,'qty=',qty,'value=',value,'buy_gap=',rec['buy_gap_amount'],
++          'member_ledger_probe=',member['quantity'],'cash=40000','PASS')
++
++
++if __name__=='__main__':
++    parser=argparse.ArgumentParser()
++    parser.add_argument('root', type=Path)
++    parser.add_argument('household', choices=fx.ALIASES)
++    parser.add_argument('menu11_zip', type=Path)
++    args=parser.parse_args()
++    temporary = TemporaryDirectory()
++    root = Path(temporary.name) / 'runtime'
++    shutil.copytree(args.root.resolve() / '系統工程', root / '系統工程')
++    shutil.copyfile(args.root.resolve() / 'menu04_release.py', root / 'menu04_release.py')
++    cache = root / 'data/market_history/global'
++    cache.mkdir(parents=True)
++    dates = [(fx.EVALUATED.date() - fx.timedelta(days=i)).isoformat() for i in range(21,0,-1)]
++    fx.descriptor(cache,'0050.TW.csv','Date,Open,High,Low,Close,Volume\n' +
++                  ''.join(f'{day},100,101,99,100,100000\n' for day in dates))
++    fx.descriptor(cache,'manifest.json',{'items':{'0050.TW':dict(status='OK',rows=len(dates),
++                  latest_observation=dates[-1],last_verified_utc=fx.TODAY)}})
++    sys.path[:0]=[str(root),str(root/'系統工程/Family/W5'),str(root/'系統工程/Family/W8')]
++    menu11=Path(temporary.name)/'menu11'
++    menu11.mkdir()
++    with zipfile.ZipFile(args.menu11_zip) as archive:
++        for name in ('official_mutations.py','portfolio-schema.sql'):
++            member, = [n for n in archive.namelist() if n.endswith('/'+name)]
++            (menu11/name).write_bytes(archive.read(member))
++    shutil.copyfile(root/'系統工程/Family/W8/post_trade_state.py',menu11/'post_trade_state.py')
++    for scenario in ('no_fill','pending','ticker_only','ledger_after','snapshot_new','snapshot_old','other_fill','future_received'):
++        with TemporaryDirectory() as directory:run(root,Path(directory),args.household,scenario,menu11)

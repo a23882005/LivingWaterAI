@@ -1,6 +1,6 @@
 """Compare the approved household target with a read-only, household-bound review."""
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from io import BytesIO
 from functools import lru_cache
@@ -90,13 +90,17 @@ def actual_snapshot(binding, client, cutoff, target, quantities, values, total):
     snapshot = api.latest(*args)
     if snapshot and snapshot['用途'] != '舊快照僅供參考' and values is not None and total is not None:
         if snapshot['rows'][0][5] == 'TWD':
-            snapshot = api.latest(*args, values=values, total=total)
+            try:
+                snapshot = api.latest(*args, values=values, total=total)
+            except ValueError:
+                # The original, dated review remains useful when current valuation is incomplete.
+                pass
     return snapshot
 
 
-def compare(binding, client, cutoff, target, quantities, values=None, total=None):
+def compare(binding, client, cutoff, target, quantities, values=None, total=None, *, household_scope=True):
     binding = binding or {}
-    errors = (ValueError, KeyError, OSError, BadZipFile, PermissionError)
+    errors = (ValueError, KeyError, OSError, BadZipFile, PermissionError, InvalidOperation, TypeError, IndexError)
     try:
         left, target_note = target_items(target, binding, cutoff[:10])
     except errors:
@@ -105,10 +109,26 @@ def compare(binding, client, cutoff, target, quantities, values=None, total=None
         snap = actual_snapshot(binding, client, cutoff, target, quantities, values, total)
     except errors:
         snap = None
+    if snap:
+        clock = dependency('household_exposure').stamp
+        try:
+            future = any(clock(str(r[col])) > clock(cutoff) for r in snap['rows']
+                         for col in (7, 27, 31, 33) if r[col])
+        except ValueError:
+            future = True
+        if future:
+            snap = None
+    if snap and not household_scope:
+        snap = {**snap, '用途': '舊快照僅供參考'}
     rows = snap['rows'] if snap else []
     groups = defaultdict(list)
+    seen = set()
     for row in rows:
         if row[15]:
+            record = tuple(row)
+            if record in seen:
+                continue
+            seen.add(record)
             groups[row[15]].append(row)
     summary, details = [], []
     mode = snap['用途'] if snap else '本戶適用健檢未取得'
@@ -132,7 +152,8 @@ def compare(binding, client, cutoff, target, quantities, values=None, total=None
                  and r[24] in ('已涵蓋','已知至少','跨日已知','整戶比例待核','估值待核')]
         ratios = {r[21] for r in ready if r[21] is not None}
         if reweighted:
-            ratio = snap['當輪比例'].get(key) if ready else None
+            ratio = (sum((Decimal(str(values[r[8], r[9]])) * Decimal(str(r[18]))
+                          for r in ready), Decimal(0)) / Decimal(str(total)) if ready else None)
         else:
             ratio = Decimal(str(ratios.pop())) if len(ratios) == 1 else None
         complete = bool(ready) and all(r[24] == '已涵蓋' and not r[25] for r in group)
@@ -149,17 +170,26 @@ def compare(binding, client, cutoff, target, quantities, values=None, total=None
             delta = ('高 ' if diff > 0 else '低 ') + number(abs(diff))+' 個百分點' if diff else '相同'
         sources = sorted({r[10] for r in ready if r[18] and r[10]})
         summary.append([title, atext, btext, delta, ('多檔重疊' if len(sources)>1 else '單一標的' if sources else '')+' '+ '、'.join(sources)])
+        by_source = defaultdict(Decimal)
         for r in group:
             contribution = r[20]
             if reweighted and r in ready:
                 contribution = Decimal(str(values[r[8],r[9]])) * Decimal(str(r[18])) / Decimal(str(total))
+            if r in ready and contribution is not None and not historical:
+                by_source[str(r[10])] += Decimal(str(contribution))*100
             value = number(Decimal(str(contribution))*100)+'%' if contribution is not None else (
                 number(r[35])+' '+str(r[5]) if r[35] is not None else str(r[24] or '待核'))
             details.append([title, '實際／'+str(r[17] or r[10]), value, str(r[22] or ''), '；'.join(str(x) for x in [r[23],r[24],r[25]] if x)])
+        if by_source:
+            label = '多檔重疊' if len(sources) > 1 else '單一標的'
+            summary[-1][4] = label + '：' + '、'.join(f'{src} {number(val)}%' for src, val in sorted(
+                by_source.items(), key=lambda pair: (-pair[1], pair[0])))
+    present = {row[0].split('／')[0] for row in summary}
+    missing_kinds = '、'.join(k for k in ('公司','產業','國家','地區') if k not in present)
     summary.sort(key=lambda row: (
         row[0].split('／')[0], not bool(row[3]), '多檔重疊' not in row[4],
         -Decimal(row[2].removesuffix('%')) if row[3] else Decimal(0), row[0]))
-    note = '；'.join(filter(None,[mode, '健檢 '+str(rows[0][2]) if rows else '', '估值 '+str(cutoff if reweighted else rows[0][7]) if rows else '', target_note]))
+    note = '；'.join(filter(None,[mode, '健檢 '+str(rows[0][2]) if rows else '', '估值 '+str(cutoff if reweighted else rows[0][7]) if rows else '', target_note, '未涵蓋：'+missing_kinds if missing_kinds else '', '債券與跨資產因子：原資料未提供可比口徑']))
     return {'title':TITLE,'note':note,'columns':COLUMNS,'rows':summary,'detail_columns':DETAIL,'details':details}
 
 

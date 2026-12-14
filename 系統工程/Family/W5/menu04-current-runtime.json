@@ -1,13 +1,13 @@
 {
-  "release": "93433e9-menu04.25",
+  "release": "93433e9-menu04.26",
   "pack": {
-    "url": "https://drive.google.com/file/d/1arsSc3HpEHlXRpYVCR4nKvo9iJSl_0xK/view?usp=drivesdk",
-    "sha256": "976df0428772ad331fc60c92a08e7cf72a1b2c1003e05a8e5188a94cdb710412",
-    "commit": "2592c19976cb5342ec1065cbae88fca619a5bf69",
+    "url": "https://drive.google.com/file/d/1lBEuOJvf6PkqFBYJmamfeM7upw9MCrxF/view",
+    "sha256": "46322ab64db3c949a98e60f8b0a5a57fcc15532bab3c317ec878a47152e05295",
+    "commit": "b893aa1b04d92ebe5775737a7786542c450b8d82",
     "entry": "menu04_release.py:select04",
     "layout": "standalone",
-    "manifest_sha256": "798ffe9fff68d3d0f656967f560d98f7a12086e5538078dabe11bbb2f442fe2f",
-    "files": 367
+    "manifest_sha256": "ed63a853542826bf4bba64e7f269cdf78760ff88d860e9c94596261e8b87be59",
+    "files": 368
   },
   "cash_overlay": {
     "version": "v1.2.5",
@@ -45,14 +45,14 @@
     "bond_etf": "V75"
   },
   "rollback": {
-    "release": "93433e9-menu04.24",
+    "release": "93433e9-menu04.25",
     "pack": {
-      "url": "https://drive.google.com/file/d/1fTmW72QSd-kZj8l7WqXGPKFx3-j7yXK3/view",
-      "sha256": "8259a4fa6c2318ecf1d40d93e331c2c3c6108e6698158886b26d044baa0b2fbb",
-      "commit": "be127949eb3fb848b3c3a19ff2424eea90205bee",
+      "url": "https://drive.google.com/file/d/1arsSc3HpEHlXRpYVCR4nKvo9iJSl_0xK/view?usp=drivesdk",
+      "sha256": "976df0428772ad331fc60c92a08e7cf72a1b2c1003e05a8e5188a94cdb710412",
+      "commit": "2592c19976cb5342ec1065cbae88fca619a5bf69",
       "entry": "menu04_release.py:select04",
       "layout": "standalone",
-      "manifest_sha256": "62c4407767d93901f4ff7e86021baa6ff0624c41fb285e86bd6bddbcf65e78aa",
+      "manifest_sha256": "798ffe9fff68d3d0f656967f560d98f7a12086e5538078dabe11bbb2f442fe2f",
       "files": 367
     },
     "cash_overlay": {
@@ -67,5 +67,5 @@
       }
     }
   },
-  "verification_scope": "Four isolated households via select04: wrong account, newer and older positions, missing time and simultaneous conflicts, valuation, text and HTML; existing account and order coverage."
+  "verification_scope": "Recorded fills visible by cutoff, account/instrument matching, missing versus post-fill holdings, replay, late receipt, price and reference gaps; .25 account and time controls."
 }

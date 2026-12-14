@@ -98,7 +98,7 @@ def actual_snapshot(binding, client, cutoff, target, quantities, values, total):
     return snapshot
 
 
-def compare(binding, client, cutoff, target, quantities, values=None, total=None, *, household_scope=True):
+def compare(binding, client, cutoff, target, quantities, values=None, total=None, *, household_scope=True, current_positions=None):
     binding = binding or {}
     errors = (ValueError, KeyError, OSError, BadZipFile, PermissionError, InvalidOperation, TypeError, IndexError)
     try:
@@ -118,6 +118,25 @@ def compare(binding, client, cutoff, target, quantities, values=None, total=None
             future = True
         if future:
             snap = None
+    if (snap and snap['用途'] == '舊快照僅供參考' and household_scope and current_positions
+            and total is not None and values is not None and target.get('version_no') is not None):
+        raw = binding.get('benchmark')
+        meta = binding.get('benchmark_metadata') or {}
+        if (raw and meta.get('id') == '1vbaPznrzrDwZ17AeLXSLJErMrXwxPl1-'
+                and meta.get('sha256_checksum') == sha256(raw).hexdigest()
+                and all(p.get('asset_type') for p in current_positions)
+                and {(p['account_key'], p['instrument_key']) for p in current_positions} == quantities.keys()
+                and sum((Decimal(str(v)) for v in values.values()), Decimal(0)) == Decimal(str(total))):
+            api = dependency('household_exposure')
+            try:
+                valuation = dict(status='VERIFIED', total=str(total), currency='TWD',
+                                 as_of_utc=cutoff, known_subtotal=str(total))
+                fresh = api.calculate(client, '14 唯讀重算', api.stamp(cutoff),
+                                      {'version': target['version_no']},
+                                      dict(valuation=valuation, positions=current_positions, cash=[]), {}, raw)
+                snap = {'用途': '當輪完整資料重算', 'rows': fresh, '12 健檢日期': snap['12 健檢日期']}
+            except errors:
+                pass
     if snap and not household_scope:
         snap = {**snap, '用途': '舊快照僅供參考'}
     rows = snap['rows'] if snap else []
@@ -189,7 +208,7 @@ def compare(binding, client, cutoff, target, quantities, values=None, total=None
     summary.sort(key=lambda row: (
         row[0].split('／')[0], not bool(row[3]), '多檔重疊' not in row[4],
         -Decimal(row[2].removesuffix('%')) if row[3] else Decimal(0), row[0]))
-    note = '；'.join(filter(None,[mode, '健檢 '+str(rows[0][2]) if rows else '', '估值 '+str(cutoff if reweighted else rows[0][7]) if rows else '', target_note, '未涵蓋：'+missing_kinds if missing_kinds else '', '債券與跨資產因子：原資料未提供可比口徑']))
+    note = '；'.join(filter(None,[mode, '健檢 '+str(snap.get('12 健檢日期',rows[0][2])) if rows else '', '估值 '+str(cutoff if reweighted else rows[0][7]) if rows else '', target_note, '未涵蓋：'+missing_kinds if missing_kinds else '', '債券與跨資產因子：原資料未提供可比口徑']))
     return {'title':TITLE,'note':note,'columns':COLUMNS,'rows':summary,'detail_columns':DETAIL,'details':details}
 
 

@@ -650,6 +650,17 @@ def render_current_w6(data, w6_zip, *, executable=None, trusted_v70_appendix_pat
     exposure = data.get('exposure')
     if exposure:
         parts = [_card('資料日期與涵蓋', exposure['note'])]
+        highlights = []
+        for kind in ('公司','產業','國家','地區'):
+            category = [row for row in exposure['rows'] if row[0].startswith(kind + '／')]
+            for classification in ('多檔重疊', '單一標的'):
+                first = next((row for row in category if classification in row[4] and row[3]), None)
+                if first:
+                    highlights.append(first)
+        if highlights:
+            parts.append('<h3>主要重疊與集中項目</h3>')
+            parts.extend(_table_groups(exposure['columns'], highlights, 4))
+        parts.append('<h3>各類曝險完整對照</h3>')
         parts.extend(_table_groups(exposure['columns'], exposure['rows'], 5))
         parts.extend(_table_groups(exposure['detail_columns'], exposure['details'], 4))
         position = next(i for i, block in enumerate(blocks) if block['chapter'] == 7) + 1

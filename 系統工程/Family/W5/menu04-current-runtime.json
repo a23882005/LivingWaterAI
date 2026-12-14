@@ -1,12 +1,12 @@
 {
-  "release": "93433e9-menu04.26",
+  "release": "93433e9-menu04.27",
   "pack": {
-    "url": "https://drive.google.com/file/d/1lBEuOJvf6PkqFBYJmamfeM7upw9MCrxF/view",
-    "sha256": "46322ab64db3c949a98e60f8b0a5a57fcc15532bab3c317ec878a47152e05295",
-    "commit": "b893aa1b04d92ebe5775737a7786542c450b8d82",
+    "url": "https://drive.google.com/file/d/15VJYUOz6Etlb7GGWT2SbSA5g1e7h3wac/view",
+    "sha256": "b303fb439bd600cfbea03fc88069e3c60e416a075b94b848fec0a876dfd57a99",
+    "commit": "b8d765e4b4a221450b078f5dfa3b46d31bb0eafb",
     "entry": "menu04_release.py:select04",
     "layout": "standalone",
-    "manifest_sha256": "ed63a853542826bf4bba64e7f269cdf78760ff88d860e9c94596261e8b87be59",
+    "manifest_sha256": "31fbe575642c09aa79cf16d643c85490a74e650097bd9ce27ae18b430ee508fe",
     "files": 368
   },
   "cash_overlay": {
@@ -45,15 +45,15 @@
     "bond_etf": "V75"
   },
   "rollback": {
-    "release": "93433e9-menu04.25",
+    "release": "93433e9-menu04.26",
     "pack": {
-      "url": "https://drive.google.com/file/d/1arsSc3HpEHlXRpYVCR4nKvo9iJSl_0xK/view?usp=drivesdk",
-      "sha256": "976df0428772ad331fc60c92a08e7cf72a1b2c1003e05a8e5188a94cdb710412",
-      "commit": "2592c19976cb5342ec1065cbae88fca619a5bf69",
+      "url": "https://drive.google.com/file/d/1lBEuOJvf6PkqFBYJmamfeM7upw9MCrxF/view",
+      "sha256": "46322ab64db3c949a98e60f8b0a5a57fcc15532bab3c317ec878a47152e05295",
+      "commit": "b893aa1b04d92ebe5775737a7786542c450b8d82",
       "entry": "menu04_release.py:select04",
       "layout": "standalone",
-      "manifest_sha256": "798ffe9fff68d3d0f656967f560d98f7a12086e5538078dabe11bbb2f442fe2f",
-      "files": 367
+      "manifest_sha256": "ed63a853542826bf4bba64e7f269cdf78760ff88d860e9c94596261e8b87be59",
+      "files": 368
     },
     "cash_overlay": {
       "version": "v1.2.5",
@@ -67,5 +67,5 @@
       }
     }
   },
-  "verification_scope": "Recorded fills visible by cutoff, account/instrument matching, missing versus post-fill holdings, replay, late receipt, price and reference gaps; .25 account and time controls."
+  "verification_scope": "Recorded fills visible by cutoff, account/instrument matching, missing versus post-fill holdings, replay, late receipt, price and reference gaps; .25 account and time controls. Markdown and HTML show confirmed market value and pending holdings for all four household fixtures."
 }

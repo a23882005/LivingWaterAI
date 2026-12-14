@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.4"
+RELEASE = "Family.Menu05.GapResearch.v1.1.5"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",
@@ -469,7 +469,7 @@ def _sector_request(gap):
 
 def _breadth_reason(product, gap):
     sector = _sector_request(gap)
-    if sector and _discovery_criteria(gap):
+    if sector and gap.get("direction") != "decrease" and _discovery_criteria(gap):
         profile = product["exposures"].get("sector")
         weights = profile["weights"] if profile else {}
         aliases = {"TECH", "TECHNOLOGY", "INFORMATION_TECHNOLOGY", "資訊科技", "科技"} if sector == "TECH" else {sector}
@@ -550,8 +550,8 @@ def _assessment(candidate, basis, products, gap, scenario, role):
     elif direction == requested and qualitative_gap:
         already_exposed = any(value > ZERO for value in base_levels if value is not None)
         purposeful_tilt = gap.get("purpose") == "tilt" or (role == "satellite" and dim == "sector" and already_exposed)
-        state = "INTENTIONAL_TILT" if purposeful_tilt else "WORTH_COMPARING"
-        added = ("已存在的曝險增加，須說明集中代價。" if purposeful_tilt else
+        state = "INTENTIONAL_TILT" if purposeful_tilt and requested == "INCREASE" else "WORTH_COMPARING"
+        added = ("已存在的曝險增加，須說明集中代價。" if purposeful_tilt and requested == "INCREASE" else
                  "已知曝險朝指定缺口方向改變；同類候選仍須比較各自成本和集中。")
     else:
         state = "INSUFFICIENT"
@@ -643,6 +643,10 @@ def _scope_fit(product, criteria, holdings, gap):
     fit = 0
     if (product["kind"] == "etf" and not _breadth_reason(product, gap)
             and not _nonstandard_objective(product["exposure_objective"])):
+        if gap.get("direction") == "decrease":
+            profile = _profile(product, gap.get("dimension"))
+            level = _known(profile, gap.get("key")) if profile else None
+            return (int(level is not None), ONE - level if level is not None else ZERO)
         if actual == target:
             fit = 3
         elif actual & target:
@@ -788,6 +792,7 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
                "baseline_tickers": research_tickers(
                    [row["ticker"] for row in baseline["positions"] if row.get("ticker")], policy
                )[0] if baseline else []}
+    directional = discover and ("direction" in gap or bool(gap.get("dimension") and gap.get("key")))
     if discover:
         request["baseline_tickers"] = []
         if criteria:
@@ -795,6 +800,12 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
             request["dimension"], request["exposure_key"] = "country", criteria["market"]
         elif not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", str(request["exposure_key"])):
             request["exposure_key"] = None
+    if directional:
+        request["direction"] = gap.get("direction", "increase")
+        if criteria and request["direction"] == "decrease":
+            request["breadth"] = "across_markets"
+            request["exposure_key"] = criteria["market"]
+            request.pop("market", None)  # The exposure to reduce is not a search universe.
     if fetcher is None:
         return dict(output, status="TOOL_FETCH_REQUIRED", operation="research_facts",
                     public_query=request, next_evidence="發行人、交易所或指數公司資料")
@@ -829,7 +840,7 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
                                     if p["ticker"] not in request["baseline_tickers"]]
     ranked = _discover(supplied_candidates, criteria, bases, gap) if discover else []
     if discover:
-        candidates = [(p["ticker"], p) for _, _, p in ranked[:8]]
+        candidates = [(p["ticker"], p) for _, _, p in (ranked if directional else ranked[:8])]
     else:
         candidates = [(symbol, _resolve(supplied_candidates, symbol)) for symbol in candidate_requests[:8]]
     seen = set()
@@ -910,7 +921,7 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
             if held is None:
                 item["holding_comparison_message"] = "無法確認是否為同一檔"
         output["candidate_instruments"].append(item)
-    if discover and not criteria and ranked:
+    if discover and not directional and not criteria and ranked:
         best = ranked[0][0]
         leaders = [p["ticker"] for rank, _, p in ranked[:8] if rank == best and rank[0]]
         output.update(research_first=leaders, verified_candidate_count=len(ranked),
@@ -956,4 +967,36 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
                       next_evidence="有官方來源、能對應指定缺口的候選")
     elif all(x["conclusion"] == "NO_ADDITION" for x in output["candidate_instruments"]):
         output.update(conclusion="NO_ADDITION", conclusion_text=CONCLUSIONS["NO_ADDITION"])
+    if directional:
+        requested = gap.get("direction", "increase").upper()
+        allowed = {"WORTH_COMPARING", "INTENTIONAL_TILT"}
+        origin = "current_holdings" if read_snapshot else baseline["origin"] if baseline else None
+        leaders, others = [], []
+        uncertain = False
+        for item in output["candidate_instruments"]:
+            assessment = next((a for a in item["comparisons"] if a["basis"] == origin), {})
+            calc = assessment.get("calculation")
+            if (calc and assessment["qualitative_exposure"] == requested
+                    and assessment["conclusion"] in allowed and not item["unknowns"]):
+                leaders.append((item, calc))
+            else:
+                others.append(item)
+                uncertain |= not calc or (assessment.get("qualitative_exposure") == requested and bool(item["unknowns"]))
+        output["verified_candidate_count"] = len(ranked)
+        output["candidate_instruments"] = ([i for i, _ in leaders] + others)[:8]
+        output["research_first"] = []
+        if leaders:
+            winner, calc = leaders[0]
+            output["research_first"] = [winner["ticker"]]
+            label = MARKETS.get(criteria.get("market"), gap.get("key") or "指定曝險")
+            subject = {"current_holdings": "依本戶本輪資料", "general_market": "依一般大盤對照"}.get(origin, "依本次假設")
+            move = "降到" if requested == "DECREASE" else "升到"
+            before, after = (format((Decimal(calc[k]) * 100).normalize(), "f") for k in ("before", "after"))
+            message = f"可先研究{winner['ticker']}；{subject}，{label}比重由 {before}% {move} {after}%。"
+        elif uncertain:
+            message = "目前只能比較商品本身的曝險，缺少同口徑的組合或資金資料，組合變化待核。"
+        else:
+            message = "這次找到的候選沒有一檔能達到你要的方向。"
+        output["research_summary"] = message
+        output["conclusion_text"] = message
     return dict(output, status="RESEARCH_EVIDENCE")

@@ -120,7 +120,7 @@ def execute(cls, payload, *, use_facts=True, discovered=None):
 
     def public(operation, query, maximum):
         assert operation == "research_facts"
-        assert not set(query) - {"tickers", "discover", "dimension", "exposure_key", "role", "baseline_tickers", "asset_class", "market", "breadth", "single_fund", "purpose"}
+        assert not set(query) - {"tickers", "discover", "dimension", "exposure_key", "role", "baseline_tickers", "asset_class", "market", "breadth", "single_fund", "purpose", "direction"}
         observations["public"].append(query)
         wanted = list(dict.fromkeys(query["tickers"] + query.get("baseline_tickers", [])))
         assert "VALL" not in wanted
@@ -346,7 +346,52 @@ def market_breadth(cls):
     return summaries
 
 
-cases = [market_breadth,same_index_different_risk,denominator,stated_holdings,genuine_gap,partial_overlap,listing_price,discovery]
+def exposure_direction(cls):
+    def product(symbol, level, axis, key):
+        p = etf(symbol, symbol)
+        p["market_scope"] = "emerging" if level == "1" else "developed_ex_us"
+        p["exposures"][axis] = profile({key: level, "OTHER": str(1 - Decimal(level))})
+        return p
+
+    passed = []
+    for axis, key, codes in (("country", "EM", ("SYNEM", "SYNDEV")),
+                             ("sector", "TECH", ("NEWUP", "NEWDOWN"))):
+        high, low = [product(code, level, axis, key) for code, level in zip(codes, ("1", "0"))]
+        peer = product("BASIS", ".4", axis, key)
+        def check(direction, rows, *, baseline=True, funding=True, personal=False):
+            gap = {"dimension": axis, "key": key, "direction": direction,
+                   "description": "新興市場" if axis == "country" else "產業曝險"}
+            payload = {"intent": "fill_gap", "gap": gap, "compare_holdings": personal}
+            if baseline:
+                payload["baseline"] = base("BASIS")
+                if personal:
+                    payload["baseline"]["origin"] = "general_market"
+            if funding:
+                payload["scenario"] = {"kind": "new_money", "weight": ".10"}
+            result, events = execute(cls, payload, discovered=rows)
+            query = events["public"][0]
+            assert query["baseline_tickers"] == [] and query["direction"] == direction
+            assert direction != "decrease" or "market" not in query
+            return result
+
+        rows = [high, low, peer]
+        for direction, expected, after in (("increase", high, "46"), ("decrease", low, "36")):
+            for order in (rows, rows[::-1]):
+                r = check(direction, order)
+                assert r["research_first"] == [expected["ticker"]], r["research_summary"]
+                calc = item(r, expected["ticker"])["comparisons"][0]["calculation"]
+                assert Decimal(calc["after"]) * 100 == Decimal(after)
+                assert expected["ticker"] in r["research_summary"] and after + "%" in r["research_summary"]
+            passed.append([axis, direction, expected["ticker"], after])
+        r = check("decrease", [peer, high])
+        assert not r["research_first"] and "沒有一檔" in r["research_summary"]
+        for options in ({"baseline":False}, {"funding":False}, {"personal":True}):
+            r = check("decrease", rows, **options)
+            assert not r["research_first"] and "只能比較商品" in r["research_summary"]
+    return passed
+
+
+cases = [exposure_direction,market_breadth,same_index_different_risk,denominator,stated_holdings,genuine_gap,partial_overlap,listing_price,discovery]
 report = {}
 for cls in members:
     result = []

@@ -345,6 +345,8 @@ def _write_and_reopen(rows, folder):
                                 "W6_XLSX_SHEETS_READBACK") if x in detail), None)
         if code is None and "ERR_MODULE_NOT_FOUND" in detail and "@oai/artifact-tool" in detail:
             return _write_and_reopen_python(rows, folder)
+        if code == "W6_XLSX_CELL_READBACK":
+            return _write_and_reopen_python(rows, folder)
         raise RuntimeError(code or "W6_WORKBOOK_WRITE_OR_REOPEN_FAILED")
 
 

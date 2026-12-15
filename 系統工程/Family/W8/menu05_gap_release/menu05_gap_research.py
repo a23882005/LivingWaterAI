@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.5"
+RELEASE = "Family.Menu05.GapResearch.v1.1.6"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",
@@ -763,6 +763,25 @@ def _get_facts(fetcher, request, today, venues, policy, limit=8):
     return products
 
 
+def _benchmark_gap(symbol, peer, candidate, dimension, code):
+    if not peer:
+        return f"{symbol} 缺少可確認掛牌的官方商品資料"
+    if not dimension or not code:
+        return None
+    label = {"country": "地區", "sector": "產業", "factor": "因子", "issuer": "公司"}[dimension]
+    metric = _profile(peer, dimension)
+    if not metric or metric["coverage"] != "complete":
+        return f"{symbol} 缺少完整的{label}曝險（{code}）"
+    other = _profile(candidate, dimension)
+    if not other or other["coverage"] != "complete":
+        return f"{candidate['ticker']} 缺少完整的{label}曝險（{code}）"
+    if other["scheme"] != metric["scheme"]:
+        return f"{symbol} 與 {candidate['ticker']} 的{label}分類口徑不同"
+    if not _dated_profile(metric, other, candidate, dimension):
+        return f"{symbol} 與 {candidate['ticker']} 的{label}資料日期不同"
+    return None
+
+
 def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
     tickers, gap, scenario, baseline = _request(payload)
     intent = payload["intent"]
@@ -789,12 +808,9 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
     request = {"tickers": tickers, "discover": not tickers,
                "dimension": gap.get("dimension"), "exposure_key": gap.get("key"),
                "role": gap.get("role"),
-               "baseline_tickers": research_tickers(
-                   [row["ticker"] for row in baseline["positions"] if row.get("ticker")], policy
-               )[0] if baseline else []}
+               "baseline_tickers": []}
     directional = discover and ("direction" in gap or bool(gap.get("dimension") and gap.get("key")))
     if discover:
-        request["baseline_tickers"] = []
         if criteria:
             request.update(criteria)
             request["dimension"], request["exposure_key"] = "country", criteria["market"]
@@ -827,15 +843,23 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
     # Look up each authorized listing individually without sending quantities,
     # weights, household identity, or a portfolio description to search.
     lookups = set()
-    for basis in ([] if discover else bases):
+    public_symbols = {row["ticker"] for row in baseline["positions"] if row.get("ticker")} if baseline else set()
+    if discover:
+        supplied_candidates = [p for p in supplied_candidates if public_symbols.isdisjoint(p["aliases"])]
+    lookup_bases = bases if not discover else [b for b in bases if b is baseline]
+    for basis in lookup_bases:
         for row in basis["positions"]:
             symbol = row.get("ticker")
-            if (symbol and symbol.split(".", 1)[0] not in retired_symbols
-                    and symbol not in lookups and not _resolve(
-                products, symbol, venue=row.get("venue"), currency=row.get("currency")
-            )):
-                lookups.add(symbol)
-                products.extend(_get_facts(fetcher, {"tickers": [symbol]}, today, venues, policy, limit=4))
+            if not symbol or symbol in lookups or symbol.split(".", 1)[0] in retired_symbols:
+                continue
+            peer = _resolve(products, symbol, venue=row.get("venue"), currency=row.get("currency"))
+            if peer and (not discover or not supplied_candidates or any(
+                    not _benchmark_gap(symbol, peer, p, gap.get("dimension"), gap.get("key"))
+                    for p in supplied_candidates)):
+                continue
+            lookups.add(symbol)
+            facts = _get_facts(fetcher, {"tickers": [symbol]}, today, venues, policy, limit=4)
+            products.extend(p for p in facts if symbol in p["aliases"])
     candidate_requests = tickers or [p["ticker"] for p in supplied_candidates
                                     if p["ticker"] not in request["baseline_tickers"]]
     ranked = _discover(supplied_candidates, criteria, bases, gap) if discover else []
@@ -858,6 +882,14 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
         role = _role(candidate, gap.get("role"), bases, products)
         assessments = [_assessment(candidate, b, products, gap, scenario, role)
                        for b in bases if b["positions"]]
+        if discover and baseline and baseline["positions"]:
+            public_assessment = next(a for a in assessments if a["basis"] == baseline["origin"])
+            if not public_assessment["calculation"]:
+                needs = [_benchmark_gap(symbol, _resolve(products, symbol), candidate,
+                                        gap.get("dimension"), gap.get("key")) for symbol in sorted(public_symbols)]
+                details = "、".join(need for need in needs if need)
+                if details:
+                    public_assessment.update(benchmark_gap=details, next_evidence=details)
         missing = []
         if not candidate["method_source"] or (not candidate["index_id"] and not candidate["strategy"]):
             missing.append("官方追蹤指數、研究策略或公開業務資料")
@@ -973,8 +1005,11 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
         origin = "current_holdings" if read_snapshot else baseline["origin"] if baseline else None
         leaders, others = [], []
         uncertain = False
+        benchmark_gaps = []
         for item in output["candidate_instruments"]:
             assessment = next((a for a in item["comparisons"] if a["basis"] == origin), {})
+            if assessment.get("benchmark_gap"):
+                benchmark_gaps.append(assessment["benchmark_gap"])
             calc = assessment.get("calculation")
             if (calc and assessment["qualitative_exposure"] == requested
                     and assessment["conclusion"] in allowed and not item["unknowns"]):
@@ -992,7 +1027,11 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
             subject = {"current_holdings": "依本戶本輪資料", "general_market": "依一般大盤對照"}.get(origin, "依本次假設")
             move = "降到" if requested == "DECREASE" else "升到"
             before, after = (format((Decimal(calc[k]) * 100).normalize(), "f") for k in ("before", "after"))
-            message = f"可先研究{winner['ticker']}；{subject}，{label}比重由 {before}% {move} {after}%。"
+            change = format(abs(Decimal(calc["percentage_point_change"])).normalize(), "f")
+            delta = "減少" if requested == "DECREASE" else "增加"
+            message = f"可先研究{winner['ticker']}；{subject}，{label}比重由 {before}% {move} {after}%，{delta} {change} 個百分點。"
+        elif benchmark_gaps:
+            message = "目前只能比較商品本身的曝險。" + "。".join(dict.fromkeys(benchmark_gaps)) + "，組合變化待核。"
         elif uncertain:
             message = "目前只能比較商品本身的曝險，缺少同口徑的組合或資金資料，組合變化待核。"
         else:

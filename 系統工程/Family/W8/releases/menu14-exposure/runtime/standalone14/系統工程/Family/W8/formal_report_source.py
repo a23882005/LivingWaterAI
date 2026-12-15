@@ -164,8 +164,13 @@ def _latest_current_positions(tables, cutoff=None, *, position_classes=None, pos
             rank = (row["as_of_utc"],)
         if identity not in latest or rank > latest[identity][0]:
             latest[identity] = rank, row
+    missing = [candidates[key] for key in sorted(candidates.keys() - latest.keys())]
     result = []
     for (account, key), (_, row) in sorted(latest.items()):
+        if cutoff is not None and "quantity_decimal" in row and row["quantity_decimal"] is None:
+            missing.append({"account_key": account, "instrument_key": key,
+                            "ticker": instruments[key].get("ticker"), "reason": "本輪股數未填"})
+            continue
         amount = _qty(row.get("quantity_decimal"))
         if amount is None:
             raise ValueError("W6_POSITION_QUANTITY_INVALID")
@@ -183,7 +188,6 @@ def _latest_current_positions(tables, cutoff=None, *, position_classes=None, pos
                             ("cost_state", "cost_currency", "cost_basis_total_decimal",
                              "cost_per_unit_decimal", "cost_source_reference")}
         result.append(item)
-    missing = [candidates[key] for key in sorted(candidates.keys() - latest.keys())]
     confirmed_zero = bool(cutoff and latest and not missing and all(
         _qty(row.get("quantity_decimal")) is not None
         and Decimal(row["quantity_decimal"]) == 0

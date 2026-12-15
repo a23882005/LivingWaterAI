@@ -144,6 +144,58 @@ class DateLookupTests(unittest.TestCase):
                     self.assertEqual(result["trade_authorization"], "NONE")
                     self.assertEqual(len(result["files"]), count)
 
+    def check_household(self, account):
+        for flag in ({"parent_ids": ["moved"]}, {"trashed": True}, {"shared": True}):
+            fixture = build_fixture(account)
+            fixture["folder"] = [fixture["folder"][0], fixture["folder"][9]]
+            fixture["details"]["manifest_0"].update(flag)
+            replay = ReadbackReplay(LOOKUP_MODULE, account, fixture)
+            catalog = replay.run(date=None)
+            self.assertEqual(len(catalog["choices"]), 1)
+            self.assertEqual(catalog["rejected_manifests"], [{
+                "manifest_file_id": "manifest_0", "reason": "REPORT_LOOKUP_PRIVATE_PARENT_MISMATCH"
+            }])
+            self.assertNotIn("manifest_0", replay.args["manifest_readbacks"])
+            result = replay.run(selection=1, catalog_sha256=catalog["catalog_sha256"])
+            self.assertEqual(result["run_id"], "run_9")
+            self.assertEqual(result["status"], "REPORT_LOOKUP_REMOTE_VERIFIED")
+            self.assertEqual(len(result["files"]), 6)
+            self.assertEqual(set(replay.args["attachment_readbacks"]), {f["id"] for f in result["files"]})
+
+        fixture = build_fixture(account)
+        replay = ReadbackReplay(LOOKUP_MODULE, account, fixture)
+        catalog = replay.run(date=None)
+        fixture["details"]["manifest_9"]["trashed"] = True
+        with self.assertRaisesRegex(PermissionError, "REPORT_LOOKUP_CATALOG_CHANGED"):
+            replay.run(selection=1, catalog_sha256=catalog["catalog_sha256"])
+        for row in fixture["folder"]:
+            fixture["details"][row["id"]]["trashed"] = True
+        empty = ReadbackReplay(LOOKUP_MODULE, account, fixture)
+        self.assertEqual(empty.run(date=None)["status"], "NO_COMPLETED_REPORTS")
+        self.assertFalse(empty.args["manifest_readbacks"])
+        for damaged in ("shared", "bytes"):
+            fixture = build_fixture(account)
+            replay = ReadbackReplay(LOOKUP_MODULE, account, fixture)
+            catalog = replay.run(date=None)
+            if damaged == "shared":
+                fixture["details"]["artifact_9_0"]["shared"] = True
+                error = PermissionError
+            else:
+                fixture["artifacts"]["artifact_9_0"] = b"changed"
+                error = RuntimeError
+            with self.assertRaises(error):
+                replay.run(selection=1, catalog_sha256=catalog["catalog_sha256"])
+        legacy = ReadbackReplay(LOOKUP_MODULE, account, build_fixture(account))
+        catalog = legacy.run()
+        result = legacy.run(selection=1, catalog_sha256=catalog["catalog_sha256"])
+        self.assertEqual(result["run_id"], "run_6")
+        self.assertEqual(len(result["files"]), 4)
+
+    def test_skip_only_invalid_manifest(self):
+        for account in LOOKUP_MODULE.delivery.ALIASES:
+            with self.subTest(account=account):
+                self.check_household(account)
+
     def test_undated_catalog_retains_all_history(self):
         replay = ReadbackReplay(LOOKUP_MODULE, "AR", build_fixture("AR"))
         self.assertEqual(len(replay.run(date=None)["choices"]), 10)
@@ -164,8 +216,11 @@ class DateLookupTests(unittest.TestCase):
     def test_target_day_shared_folder_entry_rejected(self):
         fixture = build_fixture("AR")
         fixture["details"]["manifest_6"]["shared"] = True
-        with self.assertRaisesRegex(PermissionError, "REPORT_LOOKUP_PRIVATE_PARENT_MISMATCH"):
-            ReadbackReplay(LOOKUP_MODULE, "AR", fixture).run()
+        replay = ReadbackReplay(LOOKUP_MODULE, "AR", fixture)
+        result = replay.run()
+        self.assertEqual(len(result["choices"]), 2)
+        self.assertNotIn("manifest_6", replay.args["manifest_readbacks"])
+        self.assertEqual(result["rejected_manifests"][0]["manifest_file_id"], "manifest_6")
 
     def test_target_day_wrong_household_and_wrong_canonical_date_rejected(self):
         fixture = build_fixture("MOU")

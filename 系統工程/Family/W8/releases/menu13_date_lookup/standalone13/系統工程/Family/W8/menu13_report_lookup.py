@@ -118,14 +118,21 @@ def report_lookup_stage(*, account, client_id, folder_id, date=None,
     missing_metadata = [ident for ident in candidates if ident not in metadata]
     if missing_metadata:
         return pending("READ_MANIFEST_METADATA", missing_metadata)
+    eligible = []
+    rejected = []
     for ident, name in candidates.items():
-        delivery.require_lookup_metadata(ident, name, folder_id, metadata)
-    missing_manifests = [ident for ident in candidates if ident not in manifests]
+        try:
+            delivery.require_lookup_metadata(ident, name, folder_id, metadata)
+        except PermissionError as error:
+            rejected.append({"manifest_file_id": ident, "reason": str(error)})
+        else:
+            eligible.append(ident)
+    missing_manifests = [ident for ident in eligible if ident not in manifests]
     if missing_manifests:
         return pending("READ_COMPLETION_MANIFESTS", missing_manifests)
 
-    reports, rejected = [], []
-    for ident in candidates:
+    reports = []
+    for ident in eligible:
         try:
             if not isinstance(manifests[ident], bytes):
                 raise ValueError("REPORT_MANIFEST_BYTES_REQUIRED")

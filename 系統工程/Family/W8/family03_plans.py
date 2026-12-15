@@ -674,25 +674,52 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
         action = payload.get("action")
         # Only target preview needs the usual current-position projection.
         # Questionnaire holdings apply their own cutoff to the original history.
-        snapshot = (entry.current_snapshot(apply_current_position_projection=action in ("account_preview", "edit_account_preview"))
-                    if preview_snapshot is None else preview_snapshot)
+        viewing = action in ("view_official_target", "查看目前正式配置", "整戶預覽")
+        try:
+            snapshot = (entry.current_snapshot(apply_current_position_projection=action in ("account_preview", "edit_account_preview"))
+                        if preview_snapshot is None else preview_snapshot)
+        except FileNotFoundError:
+            if viewing:
+                return {"status": "FAMILY03_OFFICIAL_VIEW", "唯讀": True, "狀態": "本戶原帳本暫缺，待核",
+                        "返回": {"action": "home"}}
+            raise
         selected_progress = progress if preview_progress is None else Path(preview_progress)
+        view = {"action": "view_official_target"}
+        if viewing:
+            target = _local_module("family03_target")
+            return target.view_official_target(snapshot, target_key,
+                holdings_time(evaluated_at or holdings_evaluated_at or work_opened),
+                document_source, document_expected=member == "Joseph",
+                metadata_reader=lambda: calc.target_workbook(bench)[0] if bench.is_file() else {})
+        home = not payload or action == "home"
+        choosing = payload.get("key") == "home"
+        if not selected_progress.is_file() and home:
+            return {"status": "FAMILY03_HOME", "唯讀": True, "查看目前正式配置": view,
+                    "三案進度": "進度簿待核", "查詢入口": {"action": "history"}}
         if not selected_progress.is_file():
             return {"status":"FAMILY03_SOURCE_REQUIRED","檔名":progress.name,"本人":member}
         if action == "progress_receipt":
             return progress_receipt(progress, member, payload, calc.reader_module())
         revision, history = read_progress(selected_progress, member, calc.reader_module())
-        for f,file_id in ((pool,POOL_ID),(bench,calc.BOOK_ID)):
-            if not f.is_file():
-                return {"status":"FAMILY03_SOURCE_REQUIRED","檔名":f.name,"file_id":file_id}
-        catalog=pool_rows(pool)
-        versions=old_versions(history)
         st=initial(history)
+        if home or choosing:
+            # Present the selector without persisting a navigation event. Preserve the active question.
+            if st["step"] != "home":
+                st.setdefault("resume", {})[str(st["slot"])] = {
+                    k: st[k] for k in ("step","role","band","theme","symbol","weight_range","from","to") if k in st}
+                st["step"] = "home"
+        needs_catalog = st["step"] != "home" or action not in (None, "home", "start_plans")
+        if needs_catalog:
+            for f,file_id in ((pool,POOL_ID),(bench,calc.BOOK_ID)):
+                if not f.is_file():
+                    return {"status":"FAMILY03_SOURCE_REQUIRED","檔名":f.name,"file_id":file_id}
+        catalog=pool_rows(pool) if needs_catalog else {}
+        versions=old_versions(history)
         source_revision = snapshot["source_sha256"]
-        if history and json.loads(history[-1]["作答後有效答案"]).get("schema")!=2 and action not in ("history","start_plans","restore","lookup","account_preview","edit_account_preview"):
+        if not (home or choosing) and history and json.loads(history[-1]["作答後有效答案"]).get("schema")!=2 and action not in ("history","start_plans","restore","lookup","account_preview","edit_account_preview"):
             # Preserve resumability of older partial interviews.
             if "review" not in json.loads(history[-1]["作答後有效答案"]):
-                q=legacy(payload, snapshot=snapshot)
+                q=legacy({} if action == "resume_legacy" else payload, snapshot=snapshot)
                 q["新版入口"]={"action":"start_plans"}
                 q["查詢入口"]={"action":"history"}
                 return q
@@ -801,7 +828,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             key,choice="restore",version["版本"]
             prompt={"問題":"把選定歷史複製到"+SLOTS[i],"選項":[choice],"影片":{}}
         else:
-            if set(payload)-{"key","reply","revision","question_id","action"} or action not in (None,"start_plans"):
+            if set(payload)-{"key","reply","revision","question_id","action"} or action not in (None,"home","start_plans"):
                 raise ValueError("未知的家人 03 操作")
             round_cutoff = cutoff(st, history)
             p=st["plans"][st["slot"]]
@@ -819,15 +846,15 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                 source_revision = digest(holding_view)
             lesson="mix"
             if key=="home":
-                title,options="你想設計或查看哪一個方案？",list(SLOTS)
+                title,options="查看目前正式配置，或選一案開始或續做。",["查看目前正式配置", *SLOTS]
+                info.pop("方案")
+                info["查看目前正式配置"] = view
                 if all(st["saved"].get(str(i))==digest(a) for i,a in enumerate(st["plans"])):
                     options.append(COMPARE)
                 options.append(HISTORY)
-                info["三案進度"]={s:{"已配":sum(weights(a).values()),"已儲存":st["saved"].get(str(i))==digest(a)}
+                info["三案進度"]={s:{"狀態":"有草稿" if a != blank() or str(i) in st.get("resume", {}) else "未開始","已配":sum(weights(a).values()),"已儲存":st["saved"].get(str(i))==digest(a)}
                                    for i,(s,a) in enumerate(zip(SLOTS,st["plans"]))}
                 info["本人最後指定"]=st.get("final")
-                if st.get("final"):
-                    info["查看全帳戶目標"] = {"action":"account_preview"}
                 info["操作"]="每次選擇後自動儲存；查詢支援代碼、角色或日期。找到版本後，選擇複製到哪一案。"
             elif key in ("goal","returns","loss","fund","amount","replace"):
                 title,options,*_=oldprefs[key]
@@ -921,6 +948,8 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             prompt.update(revision=revision,question_id=stamp,查詢入口={"action":"history"})
             if key == "compare":
                 prompt["整戶七組｜三次歷史下跌"] = {"action": "household_stress"}
+            if key == "home" and history and json.loads(history[-1]["作答後有效答案"]).get("schema") != 2:
+                prompt["續做舊版暫存"] = {"action": "resume_legacy"}
             if "reply" not in payload:
                 if action == "start_plans":
                     prompt["作答入口"] = {"action": "start_plans"}
@@ -928,6 +957,8 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             choice=payload["reply"]
             if (payload.get("revision"),payload.get("question_id"),payload.get("key"))!=(revision,stamp,key) or choice not in options:
                 raise ValueError("FAMILY03_RELOAD_QUESTION")
+            if choice=="查看目前正式配置":
+                return run(view)
             if choice==HISTORY:
                 return run({"action":"history"})
             st["holdings_cutoff_utc"] = round_cutoff
@@ -1029,7 +1060,9 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
                     st["step"]="home"
                 else:
                     st["step"]="review"
-        return write(st,prompt,choice,key,history,revision,source_revision,progress,folder,member,calc)
+        response = write(st,prompt,choice,key,history,revision,source_revision,progress,folder,member,calc)
+        response["保存後續答入口"] = {"action": "start_plans"}
+        return response
 
     def household_stress(payload, state, history, snapshot, evaluated_at):
         nonlocal stress_original

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.8"
+RELEASE = "Family.Menu05.GapResearch.v1.1.9"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",
@@ -343,12 +343,18 @@ def _private_bases(snapshot, identity, target_reader, venues):
     target = {"origin": "formal_target", "label": "本戶正式目標", "scope": "household",
               "positions": [], "missing": ["已核准正式目標來源"]}
     if approved:
-        target.update(version=approved["version"], as_of=approved["confirmed_at_utc"], missing=[],
-                      positions=[{
-                          "ticker": _qualified_symbol({"ticker": row["ticker"], "exchange_code": row["exchange"]}),
-                          "venue": _venue(row["exchange"], venues), "currency": row["currency"],
-                          "weight": str(Decimal(row["weight_units"]) / 1_000_000),
-                      } for row in approved["lines"]])
+        positions = []
+        for row in approved["lines"]:
+            weight = str(Decimal(row["weight_units"]) / 1_000_000)
+            if _text(row.get("asset_type")).upper() in {"CASH", "現金"}:
+                positions.append({"kind": "cash", "weight": weight})
+            else:
+                positions.append({
+                    "ticker": _qualified_symbol({"ticker": row["ticker"], "exchange_code": row["exchange"]}),
+                    "venue": _venue(row["exchange"], venues), "currency": row["currency"], "weight": weight,
+                })
+        target.update(version=approved["version"], as_of=approved["confirmed_at_utc"],
+                      missing=[], positions=positions)
     return [
         {"origin": "current_holdings", "label": "本戶現有持倉", "scope": "unknown",
          "positions": current, "missing": ["同一估值口徑的完整權重"] if current else ["本戶有效持倉"]},

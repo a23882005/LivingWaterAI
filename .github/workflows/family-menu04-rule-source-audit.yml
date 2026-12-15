@@ -39,23 +39,62 @@ jobs:
           ref: 8ac9e19fb9510f9dd5847f009db675ad8f7d50b8
           path: verified-overlay-source
           persist-credentials: false
+      - name: Read the source commit from the official 04 index
+        id: release
+        working-directory: routing
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+          index = json.loads(Path("系統工程/Family/W5/menu04-current-runtime.json").read_text())
+          commit = index["pack"]["commit"]
+          assert re.fullmatch(r"[0-9a-f]{40}", commit), "Invalid 04 source commit"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"commit={commit}", file=output)
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.commit }}
+          path: release-source
+          fetch-depth: 2
+          sparse-checkout: 系統工程/Family/W5
+          persist-credentials: false
       - name: Verify official scoped stock mapping and bond rule compatibility
         shell: bash
         run: |
           python3 - <<'PY'
           import ast
           import json
+          import re
           import runpy
+          import subprocess
           from hashlib import sha256
           from pathlib import Path
 
-          manifest = json.loads(Path("routing/系統工程/Family/W5/menu04-current-runtime.json").read_text(encoding="utf-8"))
-          assert manifest["release"] == "93433e9-menu04.20"
-          assert manifest["pack"]["entry"] == "menu04_release.py:select04"
-          assert manifest["pack"]["commit"] == "1c56c3cad5aa50e234573455f492cc90e7a46c6f"
-          assert manifest["pack"]["layout"] == "standalone"
-          assert manifest["pack"]["files"] == 364
-          assert manifest["rollback"]["pack"]["commit"] == "1ab6e047784f2021ba47f8e26e1d85fa03dc77b8"
+          index_path = Path("系統工程/Family/W5/menu04-current-runtime.json")
+          manifest = json.loads((Path("routing") / index_path).read_text(encoding="utf-8"))
+          source = Path("release-source")
+          prior = json.loads((source / index_path).read_text(encoding="utf-8"))
+          pack = manifest["pack"]
+          assert pack["entry"] == "menu04_release.py:select04" and pack["layout"] == "standalone"
+          assert manifest["rollback"]["release"] == prior["release"]
+          assert manifest["rollback"]["pack"] == prior["pack"], "04 rollback differs from the preceding index"
+          assert manifest["release"] != prior["release"]
+          assert all(re.fullmatch(r"[0-9a-f]{64}", pack[k]) for k in ("sha256", "manifest_sha256"))
+          release_name = re.fullmatch(r"[0-9a-f]+-(menu04\.[0-9]+)", manifest["release"])
+          assert release_name, "Invalid 04 release identifier"
+          patch = index_path.parent / "menu04-releases" / (release_name[1] + ".patch")
+          touched = subprocess.check_output(
+              ["git", "diff", "--name-only", "-z", "HEAD^", "HEAD", "--", str(patch)], cwd=source
+          )
+          assert touched == bytes(patch) + b"\0", f"Indexed commit did not publish {patch}"
+          patch_lines = (source / patch).read_text(encoding="utf-8").splitlines()
+          added = patch_lines.count("--- /dev/null")
+          removed = patch_lines.count("+++ /dev/null")
+          assert pack["files"] == prior["pack"]["files"] + added - removed, "04 package file count mismatch"
+          print(f"Verified {manifest['release']}, {pack['files']} files, rollback {prior['release']}")
           release_dir = Path("routing/系統工程/Family/W8/releases/menu04/macro-runtime-18")
           build = runpy.run_path(str(release_dir / "build_release.py"))
           macro = manifest["macro_validation"]

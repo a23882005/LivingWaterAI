@@ -536,7 +536,8 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
     values = {(row['account_key'], row['instrument_key']): row['market_value_twd'] for row in valuations}
     holdings_rows = [[row.get('ticker') or row['instrument_key'], str(row['quantity']),
                       values.get((row['account_key'], row['instrument_key']), '')] for row in positions]
-    holdings_rows.extend([row.get('ticker') or row['instrument_key'], '本輪持倉待核', '']
+    holdings_rows.extend([row.get('ticker') or row['instrument_key'],
+                          ('本輪持倉待核（' + row['reason'] + '）') if row.get('reason') else '本輪持倉待核', '']
                          for row in pending_positions)
     pending_symbols = {w6._display_key(row) or row['instrument_key'] for row in pending_positions}
     if pending_positions:

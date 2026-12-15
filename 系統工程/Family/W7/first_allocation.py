@@ -17,6 +17,13 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+# Menu01.Listing.v1.0.0
+from importlib.util import spec_from_file_location as _listing_spec, module_from_spec as _listing_module
+_spec01 = _listing_spec("menu01_classification", Path(__file__).with_name("menu01_classification.py"))
+_catalog01 = _listing_module(_spec01)
+_spec01.loader.exec_module(_catalog01)
+
+
 
 OPERATION = 'first_allocation_snapshot'
 STATUS = 'FIRST_ALLOCATION_SAVED'
@@ -94,7 +101,7 @@ def normalize_request(data):
         exchange = _text(row.get('exchange', 'UNKNOWN'), 'EXCHANGE', 30).upper()
         if not re.fullmatch(r'[A-Z0-9.^_-]+', ticker) or not re.fullmatch(r'[A-Z]{3}', currency):
             raise ValueError('HOLDING_IDENTITY_INVALID')
-        key = (ticker, exchange, currency)
+        key = (ticker, _catalog01.venue(exchange), currency)
         if key in seen:
             raise ValueError('DUPLICATE_HOLDING')
         seen.add(key)
@@ -108,7 +115,9 @@ def normalize_request(data):
             if not quantity.is_finite() or quantity <= 0:
                 raise ValueError('QUANTITY_INVALID')
             qty = str(quantity)
+        fact = _catalog01.listing(ticker, exchange, currency)
         recorded_holdings.append({
+            'product_classification': {'form':fact['form'], 'asset_class':fact['asset_class'], 'row':fact.get('row')} if fact else None,
             'ticker':ticker, 'exchange':exchange, 'currency':currency,
             'display_name':_text(row.get('display_name'), 'DISPLAY_NAME', 160),
             'reported_market_value':str(value),
@@ -185,19 +194,18 @@ def make_writer(client_id, account_key):
             item('PROFILE','LONG_TERM','bond_weight',normalized['long_term_style']['bond_weight'])
         for row in normalized['holdings']:
             ticker, exchange, currency = row['ticker'], row['exchange'], row['currency']
-            found = db.execute('''select instrument_key from portfolio_instrument
-                where client_id=? and ticker=? and exchange_code=? and quote_currency=?''',
-                (client_id,ticker,exchange,currency)).fetchall()
+            found = _catalog01.existing_listings(db, client_id, ticker, exchange, currency)
             if len(found)>1:
                 raise ValueError('DUPLICATE_INSTRUMENT_IDENTITY')
             key = found[0][0] if found else 'USER01-' + sha256(canonical([client_id,ticker,exchange,currency]).encode()).hexdigest()[:25]
+            form, asset, basis = _catalog01.classification(db, client_id, key, ticker, exchange, currency)
             if not found:
                 db.execute('''insert into portfolio_instrument
                     (client_id,instrument_key,instrument_type,ticker,exchange_code,
                      instrument_label,quote_currency,identity_state,source_kind,
                      source_reference,as_of_utc,created_at_utc)
                     values(?,?,?,?,?,?,?,?,?,?,?,?)''',
-                    (client_id,key,'EQUITY',ticker,exchange,row['display_name'],
+                    (client_id,key,form,ticker,exchange,row['display_name'],
                      currency,'USER_REPORTED','USER_CONFIRMED',ref,when,when))
             # Quantity is unknown unless supplied by the owner. An estimated
             # market value must never be mistaken for cost basis or shares.
@@ -208,6 +216,8 @@ def make_writer(client_id, account_key):
                 (client_id,account_key,key,when,row['confirmed_quantity'],
                  'UNKNOWN','USER_CONFIRMED',ref,when))
             item('HOLDING',key,'ticker',ticker)
+            item('HOLDING',key,'asset_class',asset)
+            item('HOLDING',key,'classification_source',basis)
             item('HOLDING',key,'reported_market_value',row['reported_market_value'],
                  unit='CURRENCY',currency=currency,
                  source='USER_ESTIMATE' if row['value_is_estimate'] else 'USER_CONFIRMED')

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.7"
+RELEASE = "Family.Menu05.GapResearch.v1.1.8"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",
@@ -704,6 +704,15 @@ def _discovery_criteria(gap):
             "purpose": gap.get("purpose", "expand")}
 
 
+def _exposure_label(gap, criteria):
+    code = gap.get("key")
+    if gap.get("dimension") == "sector":
+        return {"TECH": "科技", "TECHNOLOGY": "科技", "INFORMATION_TECHNOLOGY": "資訊科技"}.get(code, code or "產業")
+    if gap.get("dimension") == "country" or not code:
+        return MARKETS.get((code or "").lower(), "新興市場" if code == "EM" else code or MARKETS.get(criteria.get("market"), "地區"))
+    return code
+
+
 def _scope_fit(product, criteria, holdings, gap):
     scope = product["market_scope"]
     wanted = criteria["market"]
@@ -739,6 +748,10 @@ def _discover(products, criteria, bases, gap):
         product = _reconcile(rows, rows[0])
         if len({(r["market_scope"], r["universe"], r["isin"], r["kind"], r["index_id"]) for r in rows}) > 1:
             product = dict(product, market_scope="", universe=None)
+        if criteria and gap.get("key") and (gap.get("market") or gap.get("dimension") != "country"):
+            actual = PARTS.get(product["market_scope"])
+            if product["kind"] != "etf" or not actual or not actual <= PARTS[criteria["market"]]:
+                continue
         if criteria:
             rank = _scope_fit(product, criteria, holdings, gap)
         else:
@@ -882,14 +895,14 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
     if discover:
         if criteria:
             request.update(criteria)
-            request["dimension"], request["exposure_key"] = "country", criteria["market"]
-        elif not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", str(request["exposure_key"])):
+            if not (gap.get("dimension") and gap.get("key")):
+                request["dimension"], request["exposure_key"] = "country", criteria["market"]
+        if request["exposure_key"] not in MARKETS and not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", str(request["exposure_key"])):
             request["exposure_key"] = None
     if directional:
         request["direction"] = gap.get("direction", "increase")
-        if criteria and request["direction"] == "decrease":
+        if criteria and request["direction"] == "decrease" and not gap.get("market") and gap.get("dimension") in (None, "country"):
             request["breadth"] = "across_markets"
-            request["exposure_key"] = criteria["market"]
             request.pop("market", None)  # The exposure to reduce is not a search universe.
     if fetcher is None:
         return dict(output, status="TOOL_FETCH_REQUIRED", operation="research_facts",
@@ -951,6 +964,9 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
         role = _role(candidate, gap.get("role"), bases, products)
         assessments = [_assessment(candidate, b, products, gap, scenario, role)
                        for b in bases if b["positions"]]
+        for assessment in assessments:
+            if assessment.get("calculation"):
+                assessment["calculation"]["exposure_label"] = _exposure_label(gap, criteria)
         if discover and baseline and baseline["positions"]:
             public_assessment = next(a for a in assessments if a["basis"] == baseline["origin"])
             if public_assessment["source_conflicts"]:
@@ -1094,7 +1110,7 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
         if leaders:
             winner, calc = leaders[0]
             output["research_first"] = [winner["ticker"]]
-            label = MARKETS.get(criteria.get("market"), gap.get("key") or "指定曝險")
+            label = _exposure_label(gap, criteria)
             subject = {"current_holdings": "依本戶本輪資料", "general_market": "依一般大盤對照"}.get(origin, "依本次假設")
             move = "降到" if requested == "DECREASE" else "升到"
             before, after = (format((Decimal(calc[k]) * 100).normalize(), "f") for k in ("before", "after"))

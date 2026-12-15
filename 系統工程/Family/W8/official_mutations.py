@@ -12,6 +12,13 @@ import re
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
+# Menu01.Listing.v1.0.0
+from importlib.util import spec_from_file_location as _listing_spec, module_from_spec as _listing_module
+_spec01 = _listing_spec("menu01_classification", Path(__file__).with_name("menu01_classification.py"))
+_catalog01 = _listing_module(_spec01)
+_spec01.loader.exec_module(_catalog01)
+
+
 _POST_TRADE = Path(__file__).with_name("post_trade_state.py")
 _SPEC = spec_from_file_location("family_w8_post_trade_state", _POST_TRADE)
 if _SPEC is None or _SPEC.loader is None:
@@ -523,11 +530,23 @@ def first_allocation(db, client, record):
             (client,account,require_text(record.get("account_label","本人投資帳戶"),"ACCOUNT_LABEL",120),
              currency,ref,as_of,now()))
     run_id="FIRST01-"+sha256((client+":"+require_text(record.get("request_id"),"REQUEST_ID",120)).encode()).hexdigest()[:32]
+    fingerprint = sha256(json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    previous = db.execute("""SELECT value_text FROM portfolio_snapshot_item
+        WHERE client_id=? AND run_id=? AND domain_code='PROFILE' AND entity_key='MENTOR'
+          AND field_key='first_allocation_request'""", (client, run_id)).fetchone()
+    if previous:
+        if previous[0] != fingerprint:
+            raise ValueError("INITIAL_SNAPSHOT_REQUEST_COLLISION")
+        return {"status":"STORED","operation":"first_allocation","account_key":account,
+                "run_id":run_id,"position_rows_added":sum(h.get("confirmed_quantity") is not None for h in holdings),
+                "cash_currencies":len(cash),"unconfirmed_quantities_retained_in_history":sum(h.get("confirmed_quantity") is None for h in holdings),
+                "trade_authorization":"NONE","duplicate":True}
     db.execute("""INSERT INTO portfolio_snapshot_run
       (client_id,run_id,as_of_utc,version_no,run_state,data_state,source_kind,source_reference,created_at_utc)
       VALUES(?,?,?,1,'DRAFT','PARTIAL','OWNER_VERIFIED',?,?)""",
        (client,run_id,as_of,ref,now()))
     items=[("PROFILE","MENTOR","interview_answers_json",json.dumps(answers,ensure_ascii=False,sort_keys=True),"TEXT",None)]
+    items.append(("PROFILE","MENTOR","first_allocation_request",fingerprint,"TEXT",None))
     seen=set()
     saved=0
     for h in holdings:
@@ -538,21 +557,22 @@ def first_allocation(db, client, record):
         label=require_text(h.get("display_name"),"DISPLAY_NAME",160)
         if not re.fullmatch("[A-Z0-9.^_-]+",ticker) or not re.fullmatch("[A-Z]{3}",hcur):
             raise ValueError("INVALID_HOLDING_IDENTITY")
-        key=(ticker,exchange,hcur)
+        key=(ticker,_catalog01.venue(exchange),hcur)
         if key in seen:raise ValueError("DUPLICATE_HOLDING")
         seen.add(key)
-        existing_keys=db.execute("""SELECT instrument_key FROM portfolio_instrument
-             WHERE client_id=? AND ticker=? AND exchange_code=? AND quote_currency=?""",
-             (client,ticker,exchange,hcur)).fetchall()
+        existing_keys=_catalog01.existing_listings(db, client, ticker, exchange, hcur)
         if len(existing_keys)>1: raise ValueError("AMBIGUOUS_INSTRUMENT")
         instrument=existing_keys[0][0] if existing_keys else "USER01-"+sha256(
             (client+":"+ticker+":"+exchange+":"+hcur).encode()).hexdigest()[:24]
+        form, asset, basis = _catalog01.classification(db, client, instrument, ticker, exchange, hcur)
         if not existing_keys:
             db.execute("""INSERT INTO portfolio_instrument
                (client_id,instrument_key,instrument_type,ticker,exchange_code,instrument_label,
                 quote_currency,identity_state,source_kind,source_reference,as_of_utc,created_at_utc)
-               VALUES(?,?,'STOCK',?,?,?,?,'KNOWN','OWNER_VERIFIED',?,?,?)""",
-              (client,instrument,ticker,exchange,label,hcur,ref,as_of,now()))
+               VALUES(?,?,?,?,?,?,?,'KNOWN','OWNER_VERIFIED',?,?,?)""",
+              (client,instrument,form,ticker,exchange,label,hcur,ref,as_of,now()))
+        items.append(("HOLDING",instrument,"asset_class",asset,"TEXT",None))
+        items.append(("HOLDING",instrument,"classification_source",basis,"TEXT",None))
         quantity=h.get("confirmed_quantity")
         if quantity is not None:
             qty=positive(quantity,"QUANTITY")

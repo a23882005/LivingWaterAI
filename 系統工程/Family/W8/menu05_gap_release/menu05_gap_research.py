@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.6"
+RELEASE = "Family.Menu05.GapResearch.v1.1.7"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",
@@ -138,6 +138,7 @@ def _composition(raw, today, *, issuer):
     if total > ONE or (raw["coverage"] == "complete" and total != ONE):
         return None
     return {"source": source, "coverage": raw["coverage"],
+            "denominator": _text(raw.get("denominator")) or "portfolio",
             "scheme": raw["scheme"], "weights": values}
 
 
@@ -267,10 +268,49 @@ def _performance_comparison(candidate, peer):
     return {"state": "COMPARABLE_HISTORICAL", "candidate": left, "benchmark": right}
 
 
+def _reconcile(rows, preferred):
+    """Reconcile comparable observations per exposure key before either entry scores it."""
+    if len(rows) < 2:
+        return preferred
+    product = dict(preferred, exposures=dict(preferred["exposures"]))
+    for axis in ("issuer", "sector", "country", "factor"):
+        profiles = [profile for row in rows if (profile := _profile(row, axis))]
+        if not profiles:
+            continue
+        selected = _profile(preferred, axis) or profiles[0]
+        comparable = [m for m in profiles if _like(m, selected)]
+        complete = any(m["coverage"] == "complete" for m in comparable)
+        comparable.sort(key=lambda m: (m["coverage"] != "complete", json.dumps(m["source"], sort_keys=True)))
+        merged = dict(comparable[0], weights={}, conflicts={})
+        for key in sorted(set().union(*(m["weights"] for m in comparable))):
+            observations = []
+            for metric in comparable:
+                value = _known(metric, key)
+                if value is not None:
+                    evidence = {"source": metric["source"], "weight": format(value.normalize(), "f")}
+                    if evidence not in observations:
+                        observations.append(evidence)
+            observations.sort(key=lambda e: (json.dumps(e["source"], sort_keys=True), e["weight"]))
+            values = {Decimal(e["weight"]) for e in observations}
+            if len(values) == 1:
+                merged["weights"][key] = values.pop()
+            elif values:
+                merged["conflicts"][key] = {"observations": observations,
+                    "difference_pp": format(((max(values) - min(values)) * 100).normalize(), "f")}
+        merged["coverage"] = "complete" if complete else "partial"
+        if axis == "issuer":
+            product["constituents"] = merged
+        else:
+            product["exposures"][axis] = merged
+    return product
+
+
 def _resolve(products, ticker, *, venue=None, currency=None):
-    found = {p["listing"]: p for p in products if ticker in p["aliases"]
-             and (not venue or venue == p["venue"]) and (not currency or currency == p["currency"])}
-    return next(iter(found.values())) if len(found) == 1 else None
+    rows = [p for p in products if ticker in p["aliases"]
+            and (not venue or venue == p["venue"]) and (not currency or currency == p["currency"])]
+    if len({p["listing"] for p in rows}) == 1:
+        return _reconcile(rows, rows[-1])
+    return None
 
 
 def _qualified_symbol(row):
@@ -324,7 +364,8 @@ def _profile(product, dimension):
 
 def _like(a, b):
     return (a and b and a["scheme"] == b["scheme"]
-            and a["source"]["as_of"] == b["source"]["as_of"])
+            and a["source"]["as_of"] == b["source"]["as_of"]
+            and a.get("denominator", "portfolio") == b.get("denominator", "portfolio"))
 
 
 def _overlap(a, b):
@@ -337,7 +378,8 @@ def _overlap(a, b):
         return {"state": "INCOMPARABLE", "need": "同日期、同公司識別口徑的成分資料"}
     shared = left["weights"].keys() & right["weights"].keys()
     value = sum((min(left["weights"][company], right["weights"][company]) for company in shared), ZERO)
-    exact = left["coverage"] == right["coverage"] == "complete"
+    exact = (left["coverage"] == right["coverage"] == "complete"
+             and not left.get("conflicts") and not right.get("conflicts"))
     return {"state": "EXACT" if exact else "LOWER_BOUND",
             "fraction": str(value), "known_company_count": len(shared),
             "left_source": left["source"], "right_source": right["source"],
@@ -345,6 +387,8 @@ def _overlap(a, b):
 
 
 def _known(metric, code):
+    if code in metric.get("conflicts", {}):
+        return None
     if code in metric["weights"]:
         return metric["weights"][code]
     return ZERO if metric["coverage"] == "complete" else None
@@ -376,6 +420,8 @@ def _baseline_exposure(basis, peers, dimension, code):
                                 and m["coverage"] == "complete" for m, (_, p) in zip(metrics, peers))):
         return None
     levels = [_known(metric, code) for metric in metrics]
+    if None in levels:
+        return None
     level = sum((weight * exposure for weight, exposure in zip(weights, levels)), ZERO)
     return {"fraction": str(level), "scope": basis["scope"], "scope_label": BASES[basis["scope"]],
             "as_of": reference["source"]["as_of"], "scheme": reference["scheme"]}, weights, levels, reference
@@ -391,6 +437,8 @@ def _scenario(basis, peers, candidate, dimension, code, scenario, baseline):
     if not _dated_profile(reference, cp, candidate, dimension) or cp["coverage"] != "complete":
         return None, "同日期、同分類及完整的候選曝險"
     level = _known(cp, code)
+    if level is None:
+        return None, "候選曝險待核"
     before = Decimal(before_info["fraction"])
     size = scenario["weight"]
     if scenario["kind"] == "new_money":
@@ -531,7 +579,28 @@ def _assessment(candidate, basis, products, gap, scenario, role):
     qualitative_gap = bool(gap.get("description") and dim and code)
     added = "需要指定比較維度與基準" if not qualitative_gap else "待核候選及基準的同口徑曝險"
     next_step = needed or ("候選及比較基準同日期、同分類的實際曝險" if incomplete else None)
-    if "SAME_LISTING" in comparisons:
+    conflicts = []
+    for asset in [candidate, *(p for _, p in peers)]:
+        metric = _profile(asset, dim)
+        detail = (metric or {}).get("conflicts", {}).get(code)
+        if detail:
+            conflict = dict(detail, ticker=asset["ticker"], venue=asset["venue"], currency=asset["currency"],
+                            dimension=dim, key=code, scheme=metric["scheme"], denominator=metric["denominator"])
+            if conflict not in conflicts:
+                conflicts.append(conflict)
+    if conflicts:
+        state = "INSUFFICIENT"
+        reports = []
+        for conflict in conflicts:
+            observations = [
+                f"{e['source']['name']}（{e['source']['as_of']}，{e['source']['url']}）"
+                f"{format((Decimal(e['weight']) * 100).normalize(), 'f')}%"
+                for e in conflict["observations"]]
+            reports.append(f"{conflict['ticker']} {code} 權重待核：" + "、".join(observations)
+                           + f"，相差 {conflict['difference_pp']} 個百分點")
+        added = "；".join(reports)
+        next_step = added
+    elif "SAME_LISTING" in comparisons:
         state, added, next_step = "NO_ADDITION", "同一掛牌，既有曝險；也可單純研究這檔。", None
     elif "SAME_FUND_DIFFERENT_LISTING" in comparisons:
         state, added, next_step = "NO_ADDITION", "基金級別相同，新增掛牌不增加底層分散；行情各用原掛牌與交易幣別。", None
@@ -560,7 +629,7 @@ def _assessment(candidate, basis, products, gap, scenario, role):
         elif not next_step:
             next_step = "說明權重或資金來源，確定曝險變化方向"
     return {"basis": basis["origin"], "basis_label": basis["label"], "scope": basis["scope"],
-            "overlap": pairs, "adds": added, "replacement_candidate": "SAME_INDEX" in comparisons, "conclusion": state,
+            "source_conflicts": conflicts, "overlap": pairs, "adds": added, "replacement_candidate": "SAME_INDEX" in comparisons, "conclusion": state,
             "conclusion_text": CONCLUSIONS[state], "next_evidence": next_step,
             "qualitative_exposure": direction, "calculation": quantitative,
             "baseline_exposure": baseline[0] if baseline else None}
@@ -667,7 +736,7 @@ def _discover(products, criteria, bases, gap):
         groups.setdefault(product["listing"], []).append(product)
     ranked = []
     for listing, rows in groups.items():
-        product = rows[0]
+        product = _reconcile(rows, rows[0])
         if len({(r["market_scope"], r["universe"], r["isin"], r["kind"], r["index_id"]) for r in rows}) > 1:
             product = dict(product, market_scope="", universe=None)
         if criteria:
@@ -884,7 +953,9 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
                        for b in bases if b["positions"]]
         if discover and baseline and baseline["positions"]:
             public_assessment = next(a for a in assessments if a["basis"] == baseline["origin"])
-            if not public_assessment["calculation"]:
+            if public_assessment["source_conflicts"]:
+                public_assessment["benchmark_gap"] = public_assessment["adds"]
+            elif not public_assessment["calculation"]:
                 needs = [_benchmark_gap(symbol, _resolve(products, symbol), candidate,
                                         gap.get("dimension"), gap.get("key")) for symbol in sorted(public_symbols)]
                 details = "、".join(need for need in needs if need)
@@ -926,7 +997,7 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
             "strategy": candidate["strategy"],
             "market_scope": candidate["market_scope"],
             "exposures": {axis: {"source": profile["source"], "coverage": profile["coverage"],
-                                 "scheme": profile["scheme"],
+                                 "scheme": profile["scheme"], "source_conflicts": profile.get("conflicts", {}),
                                  "weights": {k: str(v) for k, v in profile["weights"].items()}}
                           for axis, profile in candidate["exposures"].items()},
             "role": ROLES.get(role), "role_is_contextual": True,

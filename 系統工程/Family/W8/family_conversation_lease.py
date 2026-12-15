@@ -8,7 +8,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 
-RELEASE = "R5.5.4"
+RELEASE = "R5.5.5"
 RECEIPT_HEADER = "登入成功｜本次登入編號："
 V70_URL = "https://www.happihelp.com/v70-engineering/index.html"
 LOGIN_REPOSITORY = "a23882005/livingwaterai-family-login-public"
@@ -31,7 +31,12 @@ def _key_pattern(household, *, allow_legacy=False):
 
 def receipt_key(household, original_receipt):
     """Read the identifier field of an already authenticated original receipt."""
-    lines = original_receipt.splitlines() if isinstance(original_receipt, str) else []
+    if not isinstance(original_receipt, str):
+        return None
+    # Ordinary assistant answers are common. Avoid splitting whole reports.
+    if not original_receipt.lstrip().removeprefix("**").startswith("登入成功"):
+        return None
+    lines = original_receipt.splitlines()
     if not lines or lines[0].startswith(("    ", "\t")):
         return None
     heading = lines[0].strip().removeprefix("**")
@@ -40,7 +45,11 @@ def receipt_key(household, original_receipt):
         return None
     value = heading[label.end():].lstrip(" *`\t")
     if not value and len(lines) > 1:
-        value = lines[1].lstrip(" *`\t")
+        index = 1
+        # Some older renderers inserted one empty line after the title.
+        if not lines[index].strip() and len(lines) > 2:
+            index += 1
+        value = lines[index].lstrip(" *`\t")
     # A closing Markdown marker, punctuation, or citation can follow the
     # number. A longer word or number must never match by prefix.
     token = re.match(r"\w+", value)
@@ -177,6 +186,21 @@ def complete_login(change, readback):
     if not re.fullmatch(_key_pattern(change.household), record.key):
         raise ValueError("新登入編號須以本戶姓名開頭")
     return f"{RECEIPT_HEADER}\n{record.key}"
+
+
+def finish_switch(change, readback, *, selection, show_receipt, resume):
+    """Publish the verified receipt before starting the saved menu selection.
+
+    readback is the result of the conditional write's subsequent fresh read.
+    The caller retains selection on failure. No menu is loaded for login only.
+    """
+    if selection is not None and (type(selection) is not int or not 1 <= selection <= 15):
+        raise ValueError("原選號超出 01–15")
+    receipt = complete_login(change, readback)
+    show_receipt(receipt)
+    if selection is not None:
+        return resume(selection, receipt, readback)
+    return None
 
 
 def check_menu_login(household, latest_receipt, github_login, *, logout=False, now=None):

@@ -145,7 +145,7 @@ def _rows(data, market, source):
                         if mark else ['', '', '', ''])
     for row in source.get("pending_position_records", []):
         values = [row["account_key"], row.get("ticker") or row["instrument_key"],
-                  "本輪持倉待核", "", "", "本輪截止前無有效持股紀錄"]
+                  "本輪持倉待核", "", "", row.get("reason", "本輪截止前無有效持股紀錄")]
         missing_columns = len(rows[SHEETS[17]][0]) - len(values) - 1
         rows[SHEETS[17]].append(values + [""] * missing_columns +
                                 [account_labels.get(row["account_key"], "帳戶類型待核")])

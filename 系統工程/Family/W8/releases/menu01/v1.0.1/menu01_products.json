@@ -1,0 +1,402 @@
+{
+  "benchmark": "1vbaPznrzrDwZ17AeLXSLJErMrXwxPl1-",
+  "sha256": "b2459c875e35e2226add3d40d01104fab7840495400578f98fe335d62220332a",
+  "rows": [
+    {
+      "ticker": "0050",
+      "exchange": "TWSE",
+      "currency": "TWD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 2,
+      "reference": "https://yuantaetfs.com/product/detail/0050/Basic_information"
+    },
+    {
+      "ticker": "VT",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 3,
+      "reference": "https://advisors.vanguard.com/investments/products/vt/vanguard-total-world-stock-etf"
+    },
+    {
+      "ticker": "VOO",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 4,
+      "reference": "https://advisors.vanguard.com/investments/products/voo/vanguard-sp-500-etf"
+    },
+    {
+      "ticker": "QQQ",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 5,
+      "reference": "https://www.invesco.com/qqq-etf/en/home.html"
+    },
+    {
+      "ticker": "VWRA",
+      "exchange": "LSE",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 6,
+      "reference": "https://www.vanguard.co.uk/professional/product/etf/equity/9679/ftse-all-world-ucits-etf-usd-accumulating"
+    },
+    {
+      "ticker": "VALL",
+      "exchange": "LSE",
+      "currency": "GBP",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 7,
+      "reference": "https://www.vanguard.co.uk/professional/product/etf/equity/E161/ftse-global-all-cap-ucits-etf-usd-acc.html"
+    },
+    {
+      "ticker": "VALL",
+      "exchange": "SIX",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 7,
+      "reference": "https://www.vanguard.co.uk/professional/product/etf/equity/E161/ftse-global-all-cap-ucits-etf-usd-acc.html"
+    },
+    {
+      "ticker": "VALL",
+      "exchange": "EURONEXT",
+      "currency": "EUR",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 7,
+      "reference": "https://www.vanguard.co.uk/professional/product/etf/equity/E161/ftse-global-all-cap-ucits-etf-usd-acc.html"
+    },
+    {
+      "ticker": "VALL",
+      "exchange": "BORSA ITALIANA",
+      "currency": "EUR",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 7,
+      "reference": "https://www.vanguard.co.uk/professional/product/etf/equity/E161/ftse-global-all-cap-ucits-etf-usd-acc.html"
+    },
+    {
+      "ticker": "PPH",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 8,
+      "reference": "https://www.vaneck.com/us/en/investments/pharmaceutical-etf-pph/"
+    },
+    {
+      "ticker": "NATO",
+      "exchange": "LSE",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 9,
+      "reference": "https://hanetf.com/fund/nato-future-of-defence-etf/"
+    },
+    {
+      "ticker": "SGOV",
+      "exchange": "NYSE",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "BOND",
+      "row": 10,
+      "reference": "https://www.ishares.com/us/products/314116/ishares-0-3-month-Treasury"
+    },
+    {
+      "ticker": "SPSB",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "BOND",
+      "row": 11,
+      "reference": "https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-portfolio-short-term-corporate-bond-etf-spsb"
+    },
+    {
+      "ticker": "BNDW",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "BOND",
+      "row": 12,
+      "reference": "https://advisors.vanguard.com/investments/products/bndw/vanguard-total-world-bond-etf"
+    },
+    {
+      "ticker": "VDC",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 13,
+      "reference": "https://advisors.vanguard.com/investments/products/vdc/vanguard-consumer-staples-etf?source=content_type%3Areact%7Cfirst_level_url%3Aarticle%7Csection%3Amain_content%7Cbutton%3Abody_link"
+    },
+    {
+      "ticker": "VALU",
+      "exchange": "LSE",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 14,
+      "reference": "https://www.vanguard.co.uk/content/dam/intl/europe/documents/en/ED_global-equities-unpacked-eu-uk-en-pro.pdf"
+    },
+    {
+      "ticker": "VTI",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 15,
+      "reference": "https://advisors.vanguard.com/investments/products/vti/vanguard-total-stock-market-etf"
+    },
+    {
+      "ticker": "VXUS",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 16,
+      "reference": "https://advisors.vanguard.com/investments/products/vxus/vanguard-total-international-stock-etf?compositionTabBox=1"
+    },
+    {
+      "ticker": "00956",
+      "exchange": "TWSE",
+      "currency": "TWD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 17,
+      "reference": "https://www.twse.com.tw/zh/ETFortune/etfInfo/00956"
+    },
+    {
+      "ticker": "SOXX",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 18,
+      "reference": "https://www.ishares.com/us/products/239705/ishares-semiconductor-etf-soxx"
+    },
+    {
+      "ticker": "SMH",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 19,
+      "reference": "https://www.vaneck.com/us/en/investments/semiconductor-etf-smh-fact-sheet.pdf"
+    },
+    {
+      "ticker": "DYNF",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 20,
+      "reference": "https://www.ishares.com/us/literature/fact-sheet/dynf-ishares-u-s-equity-factor-rotation-active-etf-fund-fact-sheet-en-us.pdf"
+    },
+    {
+      "ticker": "CPAI",
+      "exchange": "NYSE",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 21,
+      "reference": "https://counterpointfunds.com/quantitative-equity-etf/"
+    },
+    {
+      "ticker": "XLV",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 22,
+      "reference": "https://www.ssga.com/library-content/products/factsheets/etfs/us/factsheet-us-en-xlv.pdf"
+    },
+    {
+      "ticker": "XLI",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 23,
+      "reference": "https://www.ssga.com/library-content/products/factsheets/etfs/us/factsheet-us-en-xli.pdf"
+    },
+    {
+      "ticker": "ZTS",
+      "exchange": "NYSE",
+      "currency": "USD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 24,
+      "reference": "https://investor.zoetis.com/news/news-details/2026/Zoetis-Announces-Third-Quarter-2026-Results-Highlights-Progress-Advancing-Innovation-Across-Diversified-Portfolio-and-Narrows-Full-Year-2026-Revenue-Guidance-Raises-Full-Year-2026-Adjusted-EPS-Guidance/default.aspx"
+    },
+    {
+      "ticker": "PAWZ",
+      "exchange": "CBOE BZX",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 25,
+      "reference": "https://www.proshares.com/our-etfs/strategic/pawz"
+    },
+    {
+      "ticker": "XLF",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 26,
+      "reference": "https://www.ssga.com/library-content/products/factsheets/etfs/us/factsheet-us-en-xlf.pdf"
+    },
+    {
+      "ticker": "2454",
+      "exchange": "TWSE",
+      "currency": "TWD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 27,
+      "reference": "https://www.mediatek.com/zh-tw/investor-relations/shareholder-services"
+    },
+    {
+      "ticker": "ADBE",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 28,
+      "reference": "https://www.adobe.com/cc-shared/assets/investor-relations/pdfs/11606202/bu45teegrf.pdf"
+    },
+    {
+      "ticker": "AVGO",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 29,
+      "reference": "https://investors.broadcom.com/static-files/96641754-401f-4090-a4ab-210728c83a28?trk=article-ssr-frontend-pulse_little-text-block"
+    },
+    {
+      "ticker": "GOOG",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 30,
+      "reference": "https://abc.xyz/assets/e1/57/8a65483e43feaa709f6cc5cc0737/annualreport2024-web.pdf"
+    },
+    {
+      "ticker": "IBKR",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 31,
+      "reference": "https://investors.interactivebrokers.com/ir/main.php"
+    },
+    {
+      "ticker": "MDT",
+      "exchange": "NYSE",
+      "currency": "USD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 32,
+      "reference": "https://investorrelations.medtronic.com/"
+    },
+    {
+      "ticker": "MSFT",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 33,
+      "reference": "https://www.microsoft.com/investor/reports/ar26/"
+    },
+    {
+      "ticker": "NVDA",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 34,
+      "reference": "https://investor.nvidia.com/financial-info/annual-reports-and-proxies/default.aspx"
+    },
+    {
+      "ticker": "DRAM",
+      "exchange": "CBOE BZX",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 35,
+      "reference": "https://www.roundhillinvestments.com/etf/dram/"
+    },
+    {
+      "ticker": "BRK.B",
+      "exchange": "NYSE",
+      "currency": "USD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 36,
+      "reference": "https://berkshirehathaway.com/2025ar/2025ar.pdf"
+    },
+    {
+      "ticker": "2330",
+      "exchange": "TWSE",
+      "currency": "TWD",
+      "form": "STOCK",
+      "asset_class": "EQUITY",
+      "row": 37,
+      "reference": "https://investor.tsmc.com/schinese/faq"
+    },
+    {
+      "ticker": "00679B",
+      "exchange": "TPEX",
+      "currency": "TWD",
+      "form": "ETF",
+      "asset_class": "BOND",
+      "row": 38,
+      "reference": "https://www.moneydj.com/ETF/X/Basic/Basic0004.xdjhtm?etfid=00679B.TW"
+    },
+    {
+      "ticker": "00719B",
+      "exchange": "TPEX",
+      "currency": "TWD",
+      "form": "ETF",
+      "asset_class": "BOND",
+      "row": 39,
+      "reference": "https://www.yuantaetfs.com/product/detail/00719B/Basic_information"
+    },
+    {
+      "ticker": "00859B",
+      "exchange": "TPEX",
+      "currency": "TWD",
+      "form": "ETF",
+      "asset_class": "BOND",
+      "row": 40,
+      "reference": "https://www.capitalfund.com.tw/ECStorge/fund/news/20260914D.pdf"
+    },
+    {
+      "ticker": "00860B",
+      "exchange": "TPEX",
+      "currency": "TWD",
+      "form": "ETF",
+      "asset_class": "BOND",
+      "row": 41,
+      "reference": "https://www.capitalfund.com.tw/ECStorge/fund/news/20261102I.pdf"
+    },
+    {
+      "ticker": "AVGV",
+      "exchange": "NYSE ARCA",
+      "currency": "USD",
+      "form": "ETF",
+      "asset_class": "EQUITY",
+      "row": 42,
+      "reference": "https://res.cloudinary.com/americancentury/image/upload/docs/avantis-all-equity-markets-value-avgv-etf-fact-sheet.pdf"
+    }
+  ]
+}

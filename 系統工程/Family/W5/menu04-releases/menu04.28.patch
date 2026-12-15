@@ -1,0 +1,106 @@
+--- a/系統工程/Family/W8/recommendation_report.py
++++ b/系統工程/Family/W8/recommendation_report.py
+@@ -4,7 +4,7 @@
+ from decimal import Decimal
+ from html import escape
+ from family_input import digest
+-from formal_mode_analysis import order_result_status
++from formal_mode_analysis import native as load_native_runtime, order_result_status
+ 
+ GAPS={'approved_project_target_amount':'Loop2逐檔長期目標尚未產製／綁定',
+     'native_mode_and_stage_target_rate':'原生模式／部署階段未定',
+@@ -199,7 +199,12 @@
+         source=broker['order_source']
+         intro.insert(1,'券商唯讀資料收件批次 '+broker['captured_at']+'；原資料庫與核准配置保留。')
+         if source.get('complete_for_open_order_exposure'):
+-            intro[-1]='券商現行掛單共'+str(len(source['active_orders']))+'筆，依剩餘股數計入可計算的原生參考缺口；換單狀態保留核對註記。'
++            deployment, _, _ = load_native_runtime(Path(__file__).resolve().parents[3])
++            working_count = sum(
++                order['state'] in deployment.ACTIVE_ORDER_STATES and Decimal(order['remaining_qty']) > 0
++                for order in source['active_orders']
++            )
++            intro[-1]=f'券商現行掛單共{working_count}筆，依剩餘股數計入可計算的原生參考缺口；換單狀態保留核對註記。'
+         elif source.get('status') == 'BROKER_WORKING_EXPOSURE_PARTIAL':
+             intro[-1]='已保留逐筆核對的券商掛單。掛單資料未齊的標的，扣除掛單後的投入參考列待定。'
+         intro.extend(broker.get('position_notes', []))
+--- a/tests/verify_menu04_order_receipt_entry.py
++++ b/tests/verify_menu04_order_receipt_entry.py
+@@ -224,6 +224,8 @@
+     mode.add_argument('--baseline-fill', action='store_true',
+                       help='Reproduce the same-day partial-fill bug with the official .7 runtime.')
+     parser.add_argument('--account', choices=ALIASES, default='AR')
++    parser.add_argument('--report-smoke', action='store_true',
++                        help='Run only the cancelled remainder report through select04.')
+     args = parser.parse_args()
+     with TemporaryDirectory() as directory:
+         folder = Path(directory)
+@@ -252,10 +254,11 @@
+             for symbol in ('VT', 'SPY')}})
+         sys.path[:0] = [str(root), str(root / '系統工程/Family/W5'),
+                         str(root / '系統工程/Family/W8')]
+-        run_cases(root, folder, args.account, args.baseline_orders, baseline_fill=args.baseline_fill)
+-
+-
+-def run_cases(root, folder, account, baseline_mode, *, baseline_fill=False):
++        run_cases(root, folder, args.account, args.baseline_orders, baseline_fill=args.baseline_fill,
++                  report_smoke=args.report_smoke)
++
++
++def run_cases(root, folder, account, baseline_mode, *, baseline_fill=False, report_smoke=False):
+     from family_input import TABLES, read_snapshot
+     from menu04_release import RELEASE_VERSION, select04
+ 
+@@ -325,6 +328,24 @@
+                 ('unreconciled-vt-does-not-silence-spy', TODAY, [partial_sale],
+                  {**before, 'order_data': order_state, 'another_symbol': True}, None),
+             ]
++    if not baseline_mode and not baseline_fill:
++        cases += [
++            ('partial-cancelled', TODAY, [{**partial_sale, 'order_status': 'CANCELLED'}], post_trade, 700),
++            ('fully-filled', TODAY, [{**sale, 'order_status': 'FILLED', 'total_shares_qty': 2,
++                                     'cum_shares_qty': 2, 'remaining_shares_qty': 0}], post_trade, 700),
++            ('working-and-cancelled', TODAY, [sale, {**sale, 'order_id': 2,
++                                                      'order_status': 'CANCELLED'}], {}, 1000),
++            ('cancel-pending', TODAY, [{**sale, 'order_status': 'PENDING_CANCEL'}], {}, None),
++            ('replacement-pending', TODAY, [{**sale, 'order_status': 'REPLACED'}], {}, 1000),
++        ]
++    expected_counts = {
++        'today-empty': 0, 'today-rechecked-working-sale': 1, 'cancelled': 0,
++        'partial-cancelled': 0, 'fully-filled': 0, 'working-and-cancelled': 1,
++        'same-day-trade-confirmed-in-position': 1, 'replacement-pending': 1,
++    }
++    if report_smoke:
++        cases = [c for c in cases if c[0] == 'partial-cancelled']
++        assert len(cases) == 1
+     for case, time, orders, scope, expected in cases:
+         path = folder / case
+         path.mkdir()
+@@ -343,6 +364,19 @@
+         assert result['result']['trade_action'] == 'NO_TRADE'
+         assert work.reads == [work.files.ledger_id] and source_db.read_bytes() == source_bytes
+         report = result['result']
++        if not baseline_mode and not baseline_fill and (case in expected_counts or case in (
++                'cancel-pending', 'partial-fill-without-proof')):
++            source = report['broker_readonly_source']['order_source']
++            for fmt in ('markdown', 'html'):
++                output = report['recommendation_report'][fmt]
++                if case in expected_counts:
++                    count = expected_counts[case]
++                    assert f'券商現行掛單共{count}筆' in output, (case, fmt, count)
++                    assert len(source['active_orders']) == len(orders), case
++                    if case == 'replacement-pending':
++                        assert '換單狀態保留核對註記' in output
++                else:
++                    assert '券商現行掛單共' not in output and '掛單資料未齊' in output, (case, fmt)
+         rows = {p['symbol']: p for p in report['analysis_result']['positions']}
+         assert set(rows) == ({'VT', 'SPY'} if another_symbol else {'VT'})
+         if another_symbol:
+@@ -374,6 +408,8 @@
+         else:
+             assert adjusted is not None, (case, recommendation['missing_fields'], row['issues'][:1])
+             assert Decimal(adjusted['positive_gap_amount']) == expected, (case, adjusted)
++        if case in expected_counts and not baseline_mode and not baseline_fill:
++            print(f"{account} {case}: markdown/html {expected_counts[case]} working, {len(orders)} source records")
+         print(f"{account} {RELEASE_VERSION} {case}: "
+               f"holding {quantity}, cash USD 800, order-adjusted reference {expected if expected is not None else 'PENDING'}"
+               + (', SPY reference USD 500' if another_symbol else ''))

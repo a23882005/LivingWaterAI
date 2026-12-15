@@ -531,6 +531,8 @@ def first_allocation(db, client, record):
              currency,ref,as_of,now()))
     run_id="FIRST01-"+sha256((client+":"+require_text(record.get("request_id"),"REQUEST_ID",120)).encode()).hexdigest()[:32]
     fingerprint = sha256(json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    # Menu01.Aliases.v1.0.1
+    grouped = list(_catalog01.receipt_holdings(holdings))
     previous = db.execute("""SELECT value_text FROM portfolio_snapshot_item
         WHERE client_id=? AND run_id=? AND domain_code='PROFILE' AND entity_key='MENTOR'
           AND field_key='first_allocation_request'""", (client, run_id)).fetchone()
@@ -538,8 +540,8 @@ def first_allocation(db, client, record):
         if previous[0] != fingerprint:
             raise ValueError("INITIAL_SNAPSHOT_REQUEST_COLLISION")
         return {"status":"STORED","operation":"first_allocation","account_key":account,
-                "run_id":run_id,"position_rows_added":sum(h.get("confirmed_quantity") is not None for h in holdings),
-                "cash_currencies":len(cash),"unconfirmed_quantities_retained_in_history":sum(h.get("confirmed_quantity") is None for h in holdings),
+                "run_id":run_id,"position_rows_added":sum(h.get("confirmed_quantity") is not None for h, _ in grouped),
+                "cash_currencies":len(cash),"unconfirmed_quantities_retained_in_history":sum(h.get("confirmed_quantity") is None for h, _ in grouped),
                 "trade_authorization":"NONE","duplicate":True}
     db.execute("""INSERT INTO portfolio_snapshot_run
       (client_id,run_id,as_of_utc,version_no,run_state,data_state,source_kind,source_reference,created_at_utc)
@@ -547,9 +549,8 @@ def first_allocation(db, client, record):
        (client,run_id,as_of,ref,now()))
     items=[("PROFILE","MENTOR","interview_answers_json",json.dumps(answers,ensure_ascii=False,sort_keys=True),"TEXT",None)]
     items.append(("PROFILE","MENTOR","first_allocation_request",fingerprint,"TEXT",None))
-    seen=set()
     saved=0
-    for h in holdings:
+    for h, symbols in grouped:
         if not isinstance(h,dict):raise ValueError("INVALID_HOLDING")
         ticker=require_text(h.get("ticker"),"TICKER",40).upper()
         hcur=require_text(h.get("currency"),"CURRENCY",3).upper()
@@ -557,9 +558,7 @@ def first_allocation(db, client, record):
         label=require_text(h.get("display_name"),"DISPLAY_NAME",160)
         if not re.fullmatch("[A-Z0-9.^_-]+",ticker) or not re.fullmatch("[A-Z]{3}",hcur):
             raise ValueError("INVALID_HOLDING_IDENTITY")
-        key=(ticker,_catalog01.venue(exchange),hcur)
-        if key in seen:raise ValueError("DUPLICATE_HOLDING")
-        seen.add(key)
+        ticker,exchange,hcur = _catalog01.identity(ticker,exchange,hcur)
         existing_keys=_catalog01.existing_listings(db, client, ticker, exchange, hcur)
         if len(existing_keys)>1: raise ValueError("AMBIGUOUS_INSTRUMENT")
         instrument=existing_keys[0][0] if existing_keys else "USER01-"+sha256(
@@ -573,6 +572,7 @@ def first_allocation(db, client, record):
               (client,instrument,form,ticker,exchange,label,hcur,ref,as_of,now()))
         items.append(("HOLDING",instrument,"asset_class",asset,"TEXT",None))
         items.append(("HOLDING",instrument,"classification_source",basis,"TEXT",None))
+        items.append(("HOLDING",instrument,"reported_tickers",json.dumps(symbols),"TEXT",None))
         quantity=h.get("confirmed_quantity")
         if quantity is not None:
             qty=positive(quantity,"QUANTITY")

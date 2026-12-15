@@ -192,8 +192,9 @@ def make_writer(client_id, account_key):
         if normalized['long_term_style'] is not None:
             item('PROFILE','LONG_TERM','stock_weight',normalized['long_term_style']['stock_weight'])
             item('PROFILE','LONG_TERM','bond_weight',normalized['long_term_style']['bond_weight'])
-        for row in normalized['holdings']:
-            ticker, exchange, currency = row['ticker'], row['exchange'], row['currency']
+        # Menu01.Aliases.v1.0.1
+        for row, symbols in _catalog01.receipt_holdings(normalized['holdings']):
+            ticker, exchange, currency = _catalog01.identity(row['ticker'], row['exchange'], row['currency'])
             found = _catalog01.existing_listings(db, client_id, ticker, exchange, currency)
             if len(found)>1:
                 raise ValueError('DUPLICATE_INSTRUMENT_IDENTITY')
@@ -216,6 +217,7 @@ def make_writer(client_id, account_key):
                 (client_id,account_key,key,when,row['confirmed_quantity'],
                  'UNKNOWN','USER_CONFIRMED',ref,when))
             item('HOLDING',key,'ticker',ticker)
+            item('HOLDING',key,'reported_tickers',canonical(symbols))
             item('HOLDING',key,'asset_class',asset)
             item('HOLDING',key,'classification_source',basis)
             item('HOLDING',key,'reported_market_value',row['reported_market_value'],

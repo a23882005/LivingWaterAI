@@ -1,0 +1,21 @@
+{
+  "release": "Family.Menu01.Listing.v1.0.1",
+  "files": {
+    "README.md": "899f002492220ae50c608adfbb78aa53aff4e99f8fb2ac9c537410f0dcd994a0",
+    "alias_writer_patch.py": "1ef70656e0c1d737062760befbe68936428158b61edd51536b537d7a24bc9162",
+    "apply_menu01.py": "9173bace9612dd75798783bbc3c5c6be186fa97e3f89d96ae1a02c28dadfebc5",
+    "bind_listing_evidence.py": "ad1204d6c92743e71a136c9549999eda29782525c9324eca7b208055cc1740c7",
+    "build_menu01_products.py": "c4ce6d42bcffab7daf159cdf44140a8bc42c1b3f3ecb3f9347e2e44d848218c4",
+    "family_conversation_lease.py": "42a98ca20640fc41c8c4ffa418587fe06532b12894d24e56181c62e80991e196",
+    "family_menu02.py": "871bed0147a3f54641eec373ca0a1deb6cfd131a264dfa87e215ee011b1c7927",
+    "fixture-schema.sql": "da059543664a9838bd82aa3c1d131123f9659aa3f352c856cdadddb6cbb2774c",
+    "menu01_classification.py": "9b85f5a7b8edfd0bcc247b732451ce635ec07800e38e16a78b7848af9da46059",
+    "menu01_products.json": "a5db3f78102c44239984bc52a60e6a2969aec3641c979a2f398ecc36e964d516",
+    "replay-pins.json": "49f2c93488cf48a8dc0a328d1d82a82d5abd81efeb7e5ec29dd1e77b258381c4",
+    "replay.py": "aadd974cedf5f6d8952fa77fa5540e01d64fba2b59181cb698a43905c2161c8e",
+    "verify_aliases.py": "459fb4e77754435b94ca898cb8e2a40ba67f817549b182e734a209113394abf7",
+    "verify_menu01.py": "2d27182e5cff716ab78a202c8b6d08e2d3b84a59da37b573297ba7664c1c76e6",
+    "verify_w7.py": "63485691096e2845c781716bcd5a8c54aeeade2c28a9c5ab369456b39ab7c576",
+    "w7-fixture-columns.json": "071f990fef97eb3c92294c3588089cad218b993e5660d02bb955af38a77b105e"
+  }
+}

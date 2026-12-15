@@ -1,8 +1,8 @@
 {
-  "release": "Family.Menu01.Listing.v1.0.0",
-  "package": "https://drive.google.com/file/d/1Ml2sE1BlH-qTKZ2xsOPrjbj0KxGmdWcN/view?usp=drivesdk",
-  "sha256": "b8fa238ff9804fb6c203cc10204523aa7634f0cc75ebd9db8ca3382e3daad308",
-  "directory": "系統工程/Family/W8/releases/menu01/v1.0.0",
+  "release": "Family.Menu01.Listing.v1.0.1",
+  "package": "https://drive.google.com/file/d/1VjPJkdTw7iiOrqwdo87m2PYhjKJ1NEi4/view",
+  "sha256": "0aa907ae485dd4d1bdece114b57c1b03b44556ad94ff74c4bef9bf9c2095729f",
+  "directory": "系統工程/Family/W8/releases/menu01/v1.0.1",
   "base": "R5.5.1",
   "operation": "first_allocation"
 }

@@ -53,19 +53,22 @@
       }
     },
     "14": {
-      "release": "R5.5.4-Family14-v1.3.7",
+      "release": "R5.5.4-Family14-v1.3.8",
       "pack": {
+        "url": "https://drive.google.com/file/d/1ycKFi3Q5Rq_C0nxJ0wXzcS7zb9guVWVI/view",
+        "commit": "81fc84ece31e8920554578d4e5725bb9c7f6ebf4",
+        "sha256": "4a691a82349b7b983ba0931cced5fa2fa9975f9e9a955acd0f61c4a01e4ce3eb",
+        "manifest_sha256": "5b038d053db2abc112ab3f5991cb372393469161401c1d2633feb4d6ae6e0b12",
+        "files": 53,
+        "entry": "standalone14/系統工程/Family/W8/on_demand_project.py:build_project_menu"
+      },
+      "rollback": {
         "url": "https://drive.google.com/file/d/10D6TAmWjT93HUgPacVN1z-aNg1jkfpyH/view",
         "commit": "2e9a6ae49724b251b18d3ccf591c7184c9d4daae",
         "sha256": "765754b8d64df21ed6ead3fc340dd5d1616457d6017fe87f38dd112314557035",
         "manifest_sha256": "a9b9892bc24f7c6e5ac5cb8958bac4efe37657d832cc9ca8d0aaf08039f83338",
         "files": 53,
         "entry": "standalone14/系統工程/Family/W8/on_demand_project.py:build_project_menu"
-      },
-      "rollback": {
-        "url": "https://drive.google.com/file/d/1YocA4C8RYu__Y1IDSo-BEW9T5550qpBR/view",
-        "commit": "f5fd820bfbda1f36ccaf9e7cd2501a710a4118dc",
-        "sha256": "c4c3bbabb8f803a76cbee144786c335c8cc261698f98e1f0e52c7c391fd39851"
       }
     },
     "04": {

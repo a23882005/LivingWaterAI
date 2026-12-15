@@ -307,6 +307,73 @@ def target_instruments(snapshot):
             if row.get("client_id", client) == client}
 
 
+def view_official_target(snapshot, target_key, cutoff, document_source=None, *, document_expected=False, metadata_reader=None):
+    base = {"status": "FAMILY03_OFFICIAL_VIEW", "唯讀": True, "目標組": target_key,
+            "返回": {"action": "home"}}
+    categories = {"STOCK": "股票", "EQUITY": "股票", "股票ETF": "股票", "股票": "股票",
+                  "BOND": "債券", "債券ETF": "債券", "債券": "債券", "CASH": "現金",
+                  "cash": "現金", "現金": "現金"}
+    rows = []
+    try:
+        current = effective_target(snapshot, target_key, cutoff)
+        if current:
+            version = current["version_no"]
+            instruments = target_instruments(snapshot)
+            base.update(版號=version, 生效時間=current.get("effective_at_utc") or
+                        current.get("confirmed_at_utc") or current.get("created_at_utc"), 來源="本戶正式帳本")
+            metadata = None
+            for line in target_lines(snapshot, target_key, version):
+                key = line["instrument_key"]
+                item = instruments.get(key, {})
+                kind = item.get("asset_class") or item.get("instrument_type")
+                if kind in ("STOCK", "ETF", "UNKNOWN") and metadata_reader:
+                    if metadata is None:
+                        metadata = metadata_reader()
+                    kind = benchmark_kind(item, metadata) or kind
+                rows.append((key, item.get("ticker"), item.get("exchange_code"), item.get("quote_currency"),
+                             kind, line["weight_units"]))
+        elif document_source:
+            pack = document_source()
+            proof = pack["trusted_approved_target_source"]
+            if proof["client_id"] != snapshot["client_id"]:
+                raise ValueError("核准文件戶別待核")
+            when = proof["source_available_at"]
+            if target_date(when) > cutoff:
+                return {**base, "狀態": "尚未生效", "文件可用時間": when}
+            record = pack["target"]
+            draft = record["payload"]["draft"]
+            base.update(版號=record["target_version"], 配置版本=draft["original_allocation_version"],
+                        文件可用時間=when, 來源=proof["source_reference"])
+            for line in draft["target_lines"]:
+                value = Decimal(str(line["weight"]["value"])) * 1_000_000
+                if value != value.to_integral_value():
+                    raise ValueError("原比例精度待核")
+                rows.append((line["instrument_id"], line["ticker"], line.get("exchange_code"),
+                             line.get("currency"), line["asset_type"], int(value)))
+        else:
+            candidates = [r for r in snapshot["tables"]["final_target_version"]
+                          if r["target_key"] == target_key and r.get("client_id") == snapshot["client_id"]]
+            pending = any(r["lifecycle_state"] == "CONFIRMED" and r["completeness_state"] == "COMPLETE"
+                          and max(target_times(r)) > cutoff for r in candidates)
+            state = "原配置資料待核" if document_expected or (candidates and not pending) else (
+                "尚未生效" if pending else "首次設定")
+            return {**base, "狀態": state}
+        totals = {}
+        details = []
+        for key, ticker, market, currency, kind, units in rows:
+            if type(units) is not int or units < 0:
+                raise ValueError("原比例待核")
+            group = categories.get(kind, "分類待核")
+            totals[group] = totals.get(group, 0) + units
+            details.append({"角色": key, "標的": ticker or key, "掛牌": market, "幣別": currency,
+                            "分類": group, "每百萬單位": units, "比例": f"{Decimal(units)/10000:f}%"})
+        verified = sum(totals.values()) == 1_000_000 and "分類待核" not in totals
+        return {**base, "狀態": "已生效" if verified else "原配置明細待核",
+                "原配置": details, "分類每百萬單位": totals}
+    except (OSError, KeyError, ValueError, TypeError, ArithmeticError):
+        return {**base, "狀態": "原配置資料待核"}
+
+
 def exposure_identity(item, metadata, lookup_symbol):
     """Use B evidence only for the listed product held in the official target."""
     ticker = item.get("ticker")

@@ -454,7 +454,7 @@ def price_period(days):
 
 
 def comparison_prices(original, original_basis, update):
-    """Keep verified observations unless an update can extend them consistently."""
+    """Keep verified observations unless a compatible update adds observations."""
     prices, adopted_basis = original, original_basis
     method = "原歷史" if original else "缺行情"
     decision = {}
@@ -480,10 +480,10 @@ def comparison_prices(original, original_basis, update):
             overlap = previous.keys() & incoming.keys()
             if any(not isclose(previous[day], incoming[day], rel_tol=1e-9) for day in overlap):
                 reason = "重疊價格不一致"
-            elif max(incoming) <= max(previous):
-                reason = "更新未晚於原歷史"
             elif not overlap:
                 reason = "沒有重疊日期"
+            elif incoming.keys() <= previous.keys():
+                reason = "沒有新增交易日"
             elif previous.keys() <= incoming.keys():
                 prices, adopted_basis, method = candidate, basis, "完整更新"
             else:

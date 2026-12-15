@@ -130,6 +130,22 @@ def verify(member):
                                                 "利差收窄", "2026-12-01", "暫緩單一循環產業"))
         assert ("TWD 1200" in answer) == (mismatch is None)
         assert ("04-隔離版" in answer) == (mismatch is None)
+    # Recreate the Work between clicks just as the chat host can do.
+    original = run("05")
+    selected = tap(tap(original, 0), 6)
+    work = cls(5, latest_receipt=RECEIPT_HEADER + "\n" + key,
+               github_login=dict(encoding="utf-8", sha="fixture", content=f"Key {key}\nStatus 登入\n"),
+               files=SimpleNamespace(client_id="fam_" + "1"*32, ledger_id="isolated"))
+    resumed = run({"menu05_action":"resume"})
+    assert resumed == selected
+    remaining = tap(resumed, 6)
+    assert remaining["selected"] == ["跨地區分散"]
+    cleared = tap(remaining, 21)
+    assert not cleared["selected"] and len(cleared["items"]) == 20
+    assert run("Menu")["status"] == "MENU05_EXIT"
+    assert run({"menu05_action":"resume"})["status"] == "MENU05_EXPIRED"
+    assert tap(selected, 20)["status"] == "MENU05_EXPIRED"
+    print(member, "跨 Work 原輪讀回、精確取消、清空、退出、舊鍵失效通過")
     print(member, "6/6 專業研究文字與 04 回件配對")
     print(member, "20/20 選項分流；複選、取消、清除、空送出、重送、續答、退出與文字備援通過")
 

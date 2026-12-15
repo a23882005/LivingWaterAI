@@ -12,7 +12,7 @@ import json
 import subprocess
 import sys
 
-from family_conversation_lease import check_menu_login
+from family_conversation_lease import check_menu_login, receipt_key
 
 
 MENU_LABELS = (
@@ -197,6 +197,10 @@ class MOUWork:
             self.household, latest_receipt, github_login, logout=self.number == 15,
         )
 
+        if self.number == 5:
+            receipt = receipt_key(self.household, latest_receipt)
+            self.menu05_session_key = sha256((self.client_id + "|" + receipt).encode()).hexdigest()
+
     def require_login(self):
         return self.user_id
 
@@ -311,7 +315,8 @@ class MOUWork:
         if number == 8 or (number == 5 and (not compare_holdings or research_preflight)):
             public = load_file(runtime / "W8" / "on_demand_public.py", "mou_public")
             handlers = public.public_handlers(
-                self, self, trusted_public_fetcher=public_search, compare_holdings=False, menu05_sources=menu05_sources
+                self, self, trusted_public_fetcher=public_search, compare_holdings=False, menu05_sources=menu05_sources,
+                menu05_folder=Path(work_dir) / ".menu05" if number == 5 else None
             )
             handler = "market_news" if number == 8 else "research_candidates"
             return handlers[handler](payload)

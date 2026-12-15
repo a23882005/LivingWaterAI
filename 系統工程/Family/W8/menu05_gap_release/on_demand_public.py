@@ -311,9 +311,55 @@ def _opening(work, payload, execute, source_reader):
         return _opening_page(state)
 
 
+def _resume_opening(work, payload, execute, source_reader, folder):
+    """Keep only the current choices in this conversation's private work directory."""
+    import fcntl
+    import json
+    import os
+    from tempfile import NamedTemporaryFile
+
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = folder / (work.menu05_session_key + ".json")
+    with path.with_suffix(".lock").open("a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+
+        def save(state, consumed):
+            if state is None:
+                path.unlink(missing_ok=True)
+                return
+            fields = {key: state[key] for key in ("round", "revision", "selected")}
+            fields["consumed"] = consumed
+            with NamedTemporaryFile("w", dir=folder, delete=False) as tmp:
+                json.dump(fields, tmp)
+            os.replace(tmp.name, path)
+
+        if path.exists():
+            saved = json.loads(path.read_text())
+            previous = getattr(work, "_menu05_round", None) or {}
+            if any(previous.get(k) != saved[k] for k in ("round", "revision", "selected")) or (
+                saved["consumed"] != (previous.get("submitted") is not None)
+            ):
+                state = {k: saved[k] for k in ("round", "revision", "selected")}
+                state["submitted"] = ({"status":"MENU05_ALREADY_SUBMITTED","round":state["round"],
+                                       "selected":[OPTIONS[i][0] for i in state["selected"]]}
+                                      if saved["consumed"] else None)
+                work._menu05_round = state
+        else:
+            work._menu05_round = None
+        if payload.get("menu05_action") == "resume":
+            state = work._menu05_round
+            if state and state["submitted"] is None:
+                return _opening_page(state)
+            return {"status":"MENU05_ALREADY_SUBMITTED" if state else "MENU05_EXPIRED"}
+        result = _opening(work, payload, execute, source_reader)
+        state = work._menu05_round
+        save(state, state is not None and state["submitted"] is not None)
+        return result
+
+
 def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                     trusted_account_change=None,compare_holdings=False,
-                    research_target_reader=None, menu05_sources=None):
+                    research_target_reader=None, menu05_sources=None, menu05_folder=None):
     if not hasattr(official_entry,"current_snapshot") or not hasattr(auth,"require_login"):
         raise ValueError("FAMILY_VERIFIED_ENTRY_REQUIRED")
 
@@ -365,6 +411,8 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
 
     def research_candidates(payload):
         if payload == {} or isinstance(payload, dict) and "menu05_action" in payload:
+            if menu05_folder is not None:
+                return _resume_opening(official_entry, payload, research_candidates, menu05_sources, menu05_folder)
             return _opening(official_entry, payload, research_candidates, menu05_sources)
 
         if isinstance(payload, dict) and "intent" in payload:

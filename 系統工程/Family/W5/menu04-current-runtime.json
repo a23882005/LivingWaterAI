@@ -1,12 +1,12 @@
 {
-  "release": "93433e9-menu04.27",
+  "release": "93433e9-menu04.28",
   "pack": {
-    "url": "https://drive.google.com/file/d/15VJYUOz6Etlb7GGWT2SbSA5g1e7h3wac/view",
-    "sha256": "b303fb439bd600cfbea03fc88069e3c60e416a075b94b848fec0a876dfd57a99",
-    "commit": "b8d765e4b4a221450b078f5dfa3b46d31bb0eafb",
+    "url": "https://drive.google.com/file/d/19ax2SGN8KzRzE1Z4wfl0Jd_44xuaNtvD/view?usp=drivesdk",
+    "sha256": "817855732fd7a0192369abea4176a08a29cdb2a7b6a45898df533a928230dee3",
+    "commit": "b1ad45801d47404448fd437675cf98ce9d2d5c7f",
     "entry": "menu04_release.py:select04",
     "layout": "standalone",
-    "manifest_sha256": "31fbe575642c09aa79cf16d643c85490a74e650097bd9ce27ae18b430ee508fe",
+    "manifest_sha256": "1ebc73d474c823fe12a1eef214da19f7e0e320667d40580443919d0445764b39",
     "files": 368
   },
   "cash_overlay": {
@@ -45,14 +45,14 @@
     "bond_etf": "V75"
   },
   "rollback": {
-    "release": "93433e9-menu04.26",
+    "release": "93433e9-menu04.27",
     "pack": {
-      "url": "https://drive.google.com/file/d/1lBEuOJvf6PkqFBYJmamfeM7upw9MCrxF/view",
-      "sha256": "46322ab64db3c949a98e60f8b0a5a57fcc15532bab3c317ec878a47152e05295",
-      "commit": "b893aa1b04d92ebe5775737a7786542c450b8d82",
+      "url": "https://drive.google.com/file/d/15VJYUOz6Etlb7GGWT2SbSA5g1e7h3wac/view",
+      "sha256": "b303fb439bd600cfbea03fc88069e3c60e416a075b94b848fec0a876dfd57a99",
+      "commit": "b8d765e4b4a221450b078f5dfa3b46d31bb0eafb",
       "entry": "menu04_release.py:select04",
       "layout": "standalone",
-      "manifest_sha256": "ed63a853542826bf4bba64e7f269cdf78760ff88d860e9c94596261e8b87be59",
+      "manifest_sha256": "31fbe575642c09aa79cf16d643c85490a74e650097bd9ce27ae18b430ee508fe",
       "files": 368
     },
     "cash_overlay": {
@@ -67,5 +67,5 @@
       }
     }
   },
-  "verification_scope": "Recorded fills visible by cutoff, account/instrument matching, missing versus post-fill holdings, replay, late receipt, price and reference gaps; .25 account and time controls. Markdown and HTML show confirmed market value and pending holdings for all four household fixtures."
+  "verification_scope": "Existing .27 scope plus Markdown and HTML working-order counts, retained terminal records, partial fills, pending cancellation, replacement and incomplete receipts across four household fixtures."
 }

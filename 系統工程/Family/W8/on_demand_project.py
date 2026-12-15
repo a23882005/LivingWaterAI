@@ -350,6 +350,8 @@ def build_project_menu(*, family_login, project_name, login_account,
             return guide_target({"action":"account_preview"}, evaluated_at=family03_evaluated_at)
 
         def adjust_target(payload):
+            if payload.get("action") in ("view_official_target", "查看目前正式配置", "整戶預覽"):
+                return guide_target({"action": "view_official_target"}, evaluated_at=family03_evaluated_at)
             if payload.get("action") == "account_preview":
                 if family03_adoption_sources is None:
                     return guide_target(payload)

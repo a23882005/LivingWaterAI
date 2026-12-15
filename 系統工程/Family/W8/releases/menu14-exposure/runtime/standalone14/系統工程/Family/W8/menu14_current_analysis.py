@@ -545,6 +545,8 @@ def build_current_report_inputs(snapshot, observations, *, expected_client_id, a
                        for row in pending_positions)
     display = _load('family_account_display')
     by_account = display.position_labels(display.snapshot_account_labels(snapshot))
+    by_account.update({p["account_key"]: p["report_broker_label"] for p in positions
+                       if p.get("report_broker_label")})
     booking_accounts = [by_account.get(row['account_key'], display.UNKNOWN)
                         for row in (*positions, *pending_positions)]
     education = report_inputs.valuation_classroom()

@@ -689,8 +689,7 @@ def menu_handler(entry, member, folder, calc, guide, project_holdings, *,
             target = _local_module("family03_target")
             return target.view_official_target(snapshot, target_key,
                 holdings_time(evaluated_at or holdings_evaluated_at or work_opened),
-                document_source, document_expected=member == "Joseph",
-                metadata_reader=lambda: calc.target_workbook(bench)[0] if bench.is_file() else {})
+                document_source, document_expected=member == "Joseph")
         home = not payload or action == "home"
         choosing = payload.get("key") == "home"
         if not selected_progress.is_file() and home:

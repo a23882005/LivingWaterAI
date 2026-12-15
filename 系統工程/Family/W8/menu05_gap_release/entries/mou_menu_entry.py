@@ -280,7 +280,7 @@ class MOUWork:
     def run(self, *, work_dir, load_runtime, fetch_drive, payload=None,
             public_search=None, list_reports=None, legacy_report_store=None,
             read_login=None, update_login=None, menu04=None, report=None,
-            review=None, market03=None):
+            review=None, market03=None, menu05_sources=None):
         """Run the selected original operation using actual connector results."""
         payload = {} if payload is None else payload
         number = self.number
@@ -299,15 +299,19 @@ class MOUWork:
         runtime = Path(load_runtime(number))
         compare_holdings = False
         if number == 5:
+            if isinstance(payload, str):
+                payload = {"menu05_action": "text", "text": payload}
             payload = dict(payload)
             compare_holdings = payload.pop("compare_holdings", False)
             if not isinstance(compare_holdings, bool):
                 raise ValueError("INVALID_RESEARCH_COMPARE_OPTION")
+        if number == 5 and (not payload or "menu05_action" in payload):
+            compare_holdings = False
         research_preflight = number == 5 and "intent" in payload and public_search is None
         if number == 8 or (number == 5 and (not compare_holdings or research_preflight)):
             public = load_file(runtime / "W8" / "on_demand_public.py", "mou_public")
             handlers = public.public_handlers(
-                self, self, trusted_public_fetcher=public_search, compare_holdings=False
+                self, self, trusted_public_fetcher=public_search, compare_holdings=False, menu05_sources=menu05_sources
             )
             handler = "market_news" if number == 8 else "research_candidates"
             return handlers[handler](payload)

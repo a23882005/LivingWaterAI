@@ -1,0 +1,139 @@
+"""Exercise the four original 05 entries without any family data."""
+from decimal import Decimal
+import importlib
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from family_conversation_lease import RECEIPT_HEADER
+from verify_source_conflicts import fund
+
+
+def verify(member):
+    cls = getattr(importlib.import_module(member.lower() + "_menu_entry"), member + "Work")
+    key = member + "20001208110000"
+    work = cls(5, latest_receipt=RECEIPT_HEADER + "\n" + key,
+               github_login=dict(encoding="utf-8", sha="fixture", content=f"Key {key}\nStatus 登入\n"),
+               files=SimpleNamespace(client_id="fam_" + "1"*32, ledger_id="isolated"))
+    def reject(*args):
+        raise AssertionError("unexpected data access")
+    def run(value):
+        return work.run(work_dir=ROOT, load_runtime=lambda _: ROOT/"runtime/core/系統工程/Family",
+                        fetch_drive=reject, public_search=reject, payload=value)
+    def tap(page, index):
+        return run((page["items"] + page["actions"])[index]["message"])
+
+    for index in range(20):
+        page = run("05")
+        assert [len(group["items"]) for group in page["groups"]] == [5]*4
+        assert page["selected"] == []
+        selected = tap(page, index)
+        assert len(selected["selected"]) == 1 and selected["items"][index]["checked"]
+        result = tap(selected, 20)
+        if index == 19:
+            assert result["status"] == "NEEDS_INPUT" and "看市場" in result["text"]
+        else:
+            assert result["questions"][0]["topic"] == selected["selected"][0]
+        assert tap(selected, 20)["status"] == "MENU05_ALREADY_SUBMITTED"
+
+    page = run({})
+    empty = tap(page, 20)
+    assert "請先勾選" in empty["text"]
+    two = tap(tap(page, 0), 6)
+    assert len(two["selected"]) == 2
+    one = tap(two, 0)
+    assert one["selected"] == ["分散風險"]
+    cleared = tap(one, 21)
+    assert cleared["round"] == page["round"] and not cleared["selected"]
+    two = run("跨地區分散、分散風險")
+    assert len(two["selected"]) == 2
+    result = tap(two, 20)
+    assert len(result["questions"]) == 2
+    assert run("補充地區")["request"] == result
+    assert run("Menu")["status"] == "MENU05_EXIT"
+    assert tap(two, 20)["status"] == "MENU05_EXPIRED"
+    fresh = run("05")
+    assert fresh["round"] != page["round"] and not fresh["selected"]
+    assert tap(two, 0)["status"] == "MENU05_EXPIRED"
+    assert run("不知道")["status"] == "NEEDS_INPUT"
+    assert run("比較我指定的兩檔 ETF")["status"] == "MENU05_DIRECT_REQUEST"
+    # Synthetic portfolio: 80% A at 50% tech, 20% C at 0%; B at 20%.
+    for symbols in (("ALPHA", "BETA", "GAMMA"), ("FA", "FB", "FC")):
+        original, candidate, other = symbols
+        rows = {key: fund(key, share, key) for key, share in
+                ((original, ".5"), (candidate, ".2"), (other, "0"))}
+        queries = []
+        def fetch(operation, query, limit):
+            assert operation == "research_facts"
+            queries.append(query)
+            return [rows[key] for key in query["tickers"]]
+        page = run("05")
+        selected = tap(tap(page, 0), 6)
+        message = selected["actions"][0]["message"]
+        basis = {"origin": "general_market", "scope": "equity",
+                 "positions": [{"ticker": original, "weight": ".8"}, {"ticker": other, "weight": ".2"}]}
+        request = {"intent": "fill_gap", "tickers": [candidate], "baseline": basis,
+                   "gap": {"description": "降低科技集中", "dimension": "sector", "key": "TECH",
+                           "direction": "decrease"}}
+        cases = [{"kind": "new_money", "weight": ".1"},
+                 {"kind": "from_holding", "weight": ".1", "from_ticker": original}]
+        payload = {"menu05_action": "text", "text": message,
+                   "context": {"requests": [dict(request, scenario=case) for case in cases]}}
+        def submit():
+            return work.run(work_dir=ROOT, load_runtime=lambda _: ROOT/"runtime/core/系統工程/Family",
+                            fetch_drive=reject, public_search=fetch, payload=payload)
+        result = submit()
+        for row, after in zip(result["results"], (".38", ".37"), strict=True):
+            calc = row["candidate_instruments"][0]["comparisons"][0]["calculation"]
+            assert Decimal(calc["before"]) == Decimal(".4") and Decimal(calc["after"]) == Decimal(after)
+        assert queries and submit()["status"] == "MENU05_ALREADY_SUBMITTED"
+    # Test assembly of dated analyst findings and already-issued 04 receipts.
+    for mismatch in (None, "household", "round", "listing", "basis", "missing"):
+        page = run("05")
+        selected = run("可能低估、市場環境、進攻防禦、產業優先順序")
+        def verified(bound_work, round_id, topics):
+            assert bound_work is work and round_id == page["round"] and len(topics) == 4
+            binding = dict(household=member, round=round_id, listing="TEST@TEST", basis="新增資金")
+            if mismatch in binding:
+                binding[mismatch] = "other"
+            return {
+                "valuations": [
+                    {"instrument": "甲", "priority_reason": "先觀察，獲利預估下修",
+                     "as_of": "2026-12-01", "metric": "預估本益比", "observation": "12 倍",
+                     "basis": "同業", "comparison": "15 倍", "counterevidence": "獲利預估止跌才重看",
+                     "source": "https://example.invalid/issuer-a"},
+                    {"instrument": "乙", "priority_reason": "優先研究，獲利穩定且較同業折價",
+                     "as_of": "2026-12-01", "metric": "預估本益比", "observation": "11 倍",
+                     "basis": "同業", "comparison": "15 倍", "counterevidence": "獲利轉弱即重看",
+                     "source": "https://example.invalid/issuer-b"},
+                    {"instrument": "丙"}],
+                "market": {"as_of": "2026-12-01", "direction": "先研究分散型產品，暫緩單一循環產業",
+                           "basis": "合成 07 景氣指標回升", "contrary": "信用利差仍擴大",
+                           "reversal": "利差收窄且訂單持續改善時再提高循環產業研究順序",
+                           "source": "https://example.invalid/macro"},
+                "menu04": {} if mismatch == "missing" else {
+                    "binding": binding, "run_id": "fixture-run", "response": {"menu04_release_version":"04-隔離版",
+                        "result":{"owner":{"client_id": work.client_id}, "run_id":"fixture-run", "trade_action":"NO_TRADE",
+                        "approved_account_planning":{"evaluation_at":"2026-12-01"},
+                        "work9_result":{"items":[{"asset_id":"TEST@TEST","new_external_funding_buy_amount":
+                        {"status":"KNOWN","amount":"1200","currency":"TWD"}}]}}},
+                    
+                    "source": "isolated://04/fixture"}}
+        res = work.run(work_dir=ROOT, load_runtime=lambda _: ROOT/"runtime/core/系統工程/Family",
+                       fetch_drive=reject, public_search=reject, menu05_sources=verified,
+                       payload={"menu05_action": "text", "text": selected["actions"][0]["message"],
+                                "context": {"include_menu04": True, "listing": "TEST@TEST", "basis": "新增資金"}})
+        answer = res["answer"]
+        assert all(word in answer for word in ("甲：先觀察", "乙：優先研究", "丙 先觀察", "信用利差仍擴大",
+                                                "利差收窄", "2026-12-01", "暫緩單一循環產業"))
+        assert ("TWD 1200" in answer) == (mismatch is None)
+        assert ("04-隔離版" in answer) == (mismatch is None)
+    print(member, "6/6 專業研究文字與 04 回件配對")
+    print(member, "20/20 選項分流；複選、取消、清除、空送出、重送、續答、退出與文字備援通過")
+
+
+if __name__ == "__main__":
+    for household in ("Arthur", "Joseph", "MOU", "Lilian"):
+        verify(household)

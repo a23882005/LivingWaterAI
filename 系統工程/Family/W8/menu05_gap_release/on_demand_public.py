@@ -8,6 +8,8 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import importlib.util
 import re
+from secrets import token_hex
+from threading import RLock
 
 _STOCK=Path(__file__).with_name("official_news.py")
 _SYMBOL=re.compile(r"(?:[A-Z][A-Z0-9.^_-]{0,14}|[0-9]{4,6}[A-Z]?(?:\.TWO?)?)\Z")
@@ -74,9 +76,244 @@ def _fetch_or_handoff(fetcher,operation,query,max_items):
             "source":"TRUSTED_CHATGPT_ON_DEMAND_PUBLIC_SEARCH",
             "headlines":items,"trade_authorization":"NONE"}
 
+GROUPS = ('① 標的搜尋與配置缺口', '② 現有組合優化', '③ 市況、估值與產業機會', '④ 標的分析與產品比較')
+OPTIONS = (
+    ('跨地區分散', '找能分散到多個國家或地區的 ETF。', 'fill_gap', '跨地區 ETF：已說全球、非美或其他範圍就直接查。列實際覆蓋市場、指數、集中風險和成本，不拿掛牌地當投資地區。'),
+    ('地區大盤', '找某個國家或地區的大盤 ETF。', 'fill_gap', '特定地區大盤：只在地區未提供時問地區。先驗真是大盤，再列可比候選；同區域單一產業、窄主題另列，不當成命中。'),
+    ('產業主題', '找某個產業或投資主題的股票或 ETF。', 'fill_gap', '產業／主題：用本人指定題目查相關股票與 ETF。先說是直接曝險還是只有部分成分，再列集中風險。沒指定主題只問哪一個。'),
+    ('配置缺口', '找能補足我指定資產類別或地區的標的。', 'fill_gap', '補資產或地區缺口：若家人已說缺哪塊，以該缺口找候選，不需讀帳。若是要系統找出「我缺什麼」，先釐清是對照本人持倉、核准目標，還是公開基準。三種基準清楚標示，不能互相頂替。'),
+    ('同用途替代', '找跟我指定標的用途相近的替代選項。', 'fill_gap', '同用途替代：先保留原用途、範圍與限制；家人說同指數才要求同指數。比較實際曝險、費用、流動性與追蹤。只有不同用途產品時明說，不湊候選。'),
+    ('成長補強', '用我已有的標的當起點，找可能提高長期報酬潛力的補充方向。', 'fill_gap', '提高長期報酬潛力：用本人提供的組合或按原規則以本戶正式持倉比較，找能補長期成長來源的方向。同時列額外波動、集中、匯率等代價；不拿過往報酬當預期或保證。'),
+    ('分散風險', '看看我目前的持倉，找可能降低波動或集中風險的做法。', 'fill_gap', '降波動或集中：先分清要降低全組合的價值波動，還是降低個別公司、產業或地區權重。已有指定就不問。只有成分資料時可以算集中，不可以聲稱已算出整戶波動。'),
+    ('成長與降風險', '比較兩種補強方案：一種偏成長，一種偏降低風險。', 'fill_gap', '成長方案對照降風險方案：同一組合、同截止、同幣別、同投入方式、同分母。逐欄列用途、已知曝險變化、代價與還缺什麼；新增資金與從原部位挪用分開算。只允許已說清楚的金額或比例作研究假設，不自行填定。'),
+    ('重疊曝險', '看加入新標的會不會跟原本的配置重疊，或讓某個部位更集中。', 'fill_gap', '新標的重複曝險：同口徑拆直接持股、ETF 間接持有及重複來源。涵蓋不全時列已知部分與未知項；缺權重，不報精確前後差。'),
+    ('簡化持倉', '看看哪些持倉功能太相似，有沒有更簡單或成本較低的替代。', 'fill_gap', '簡化／找較低成本替代：先對照現有標的用途及曝險，再比費用、交易成本與追蹤。費用較低但用途不同，分開說，不直接叫家人賣掉。現況與正式目標各用自己的原資料。'),
+    ('可能低估', '找目前可能被低估、值得進一步研究的標的。', 'understand', '可能低估：家人已指定市場或類型就照做；若範圍太大，問一次範圍。每個候選列估值口徑、日期、比較對象、折價可能有何原因、什麼證據會推翻。個股依產業挑適合的獲利或現金流指標；股票 ETF 看成分整體估值及覆蓋，不能以 ETF 單位價格當便宜；債券 ETF 看同信用與存續期間的殖利率、利差，不能套股票本益比。缺少足以比較的資料就不貼「低估」標籤。'),
+    ('市場環境', '了解目前市場處在什麼環境，哪些因素在影響它。', 'understand', '現在的市場環境：以 07／V70 已核、標日期的總經結果作背景；如有適用且已核的公開證據，可補公司獲利及市場廣度。分開寫讀到的事實、據此作的判斷，以及相反線索。看不到新資料就說最後可核日期，不把舊快照說成現在，也不在 05 重算 V70。'),
+    ('進攻防禦', '比較目前哪些產品偏進攻、哪些偏防禦，各有哪些風險。', 'compare', '進攻或防禦：05 直接說本輪較適合優先研究或增加哪一類曝險、哪一類先放慢，以及理由、失效條件和主要風險。比較兩類產品相對於同一個配置目的；市場線索衝突時，給可執行的條件式優先順序，不只陳列兩邊。若家人要這輪投入比例、金額或分批且正式 04 輸出可按原規則取得，留在本輪 05 引用並顯示正式結果，附適用條件與來源日期。不另造算法或金額。若正式金額未出，仍在 05 給研究與投入方向，明說哪些金額資料缺失，不只丟連結。'),
+    ('產業優先順序', '了解目前哪些產業值得優先研究，哪些反而要小心。', 'understand', '哪些產業先研究：先核市場範圍。把需求與獲利方向、估值、總經敏感度及風險放在同一比較口徑；有證據才排研究順序，反面證據一併列出。資料不齊可以並列，但不硬做市場全排行、不把短期漲幅當成推薦。'),
+    ('指定產業', '挑一個我關心的產業，比較它的估值、成長動力與下行風險。', 'understand', '分析指定產業：已給產業就直接做，沒給才問。答「目前估值、成長驅動、下行風險、什麼條件下改看法」，同日或標清楚不同資料日期。不套其他產業的評價標準。'),
+    ('單檔研究', '了解我指定的一檔股票或 ETF 投資什麼、主要風險是什麼。', 'understand', '單檔：先認本人指定的正式商品，列投資範圍、角色、主要風險與來源日期；名稱已可識別不再問代號。'),
+    ('多檔比較', '比較我指定的兩檔以上股票或 ETF。', 'compare', '多檔：以本人指定標的按同期間、幣別、成分口徑比較。哪一項不能同口徑就分開顯示，不硬比。'),
+    ('股票ETF類型', '比較不同類型的股票 ETF，例如大盤、高股息或價值型。', 'compare', '股票 ETF 類型：比較實際指數規則、底層公司／產業／地區、成本與類型風險；不把配息率當總報酬。'),
+    ('債券ETF類型', '比較不同類型的債券 ETF，看看投資範圍與風險差在哪。', 'compare', '債券 ETF 類型：以已核信用、存續期間、幣別及避險口徑比較，列利率風險、信用風險，不以配息率判高低。'),
+    ('還沒方向', '我還沒想好方向，先問我一個問題。', 'understand', '還沒方向：只問「想先找新標的、改善手上組合，還是看市場？」選完留在 05，已說清楚的方向不重問、不讀本戶。'),
+)
+
+INTRO = "你想研究什麼？可以選一項或多項，選好按『開始研究』。不知道代號也可以，也可直接用自己的話說。"
+DIRECTION = "想先找新標的、改善手上組合，還是看市場？"
+DELIVERY = ("留在 05，先給有證據支持的研究方向，再列基準、日期、來源、風險、翻轉條件與下一步。"
+            "可回答的部分先回答，只問一個會改變結論的缺項。本人未明確要求使用本戶時只用公開資料或本人假設。"
+            "可合併的地區、曝險與風險條件全部保留。不同問題分開交付。")
+def _opening_page(state, note=None):
+    selected = state["selected"]
+    prefix = f"05｜{state['round']}｜{state['revision']}｜"
+    groups, items_all, text = [], [], ["🎇 05｜尋找新標的物", INTRO]
+    for g, heading in enumerate(GROUPS):
+        text.append(heading)
+        items = []
+        for i in range(5*g, 5*g+5):
+            name, label, _, _ = OPTIONS[i]
+            checked = i in selected
+            item = {"label": ("☑ " if checked else "☐ ")+label,
+                    "message": prefix+name, "checked": checked}
+            items.append(item)
+            text.append(item["label"])
+        groups.append({"title": heading, "items": items})
+        items_all.extend(items)
+    footer = [{"label": label, "message": prefix+label} for label in ("開始研究", "清除選擇")]
+    text.append(f"已選 {len(selected)} 項　開始研究　清除選擇")
+    if note:
+        text.append(note)
+    return {"status":"MENU05_OPENING","text":"\n".join(text),"title":text[0],"groups":groups,"items":items_all,"actions":footer,
+            "selected":[OPTIONS[i][0] for i in selected],"round":state["round"],"revision":state["revision"]}
+
+def _quote04(work, state, context, source):
+    """Use the locally bound, already-issued select04 response for the requested basis."""
+    if not isinstance(source, dict):
+        return None
+    binding = {"household": work.household, "round": state["round"],
+               "listing": context.get("listing"), "basis": context.get("basis")}
+    if not all(binding.values()) or source.get("binding") != binding:
+        return None
+    raw = source.get("response", {})
+    report = raw.get("result", {})
+    run_id = source.get("run_id")
+    owner = report.get("owner", {})
+    if (not run_id or report.get("run_id") != run_id or owner.get("client_id") != work.client_id
+            or report.get("trade_action") != "NO_TRADE" or not raw.get("menu04_release_version")):
+        return None
+    items = [i for i in report.get("work9_result", {}).get("items", [])
+             if i.get("asset_id") == binding["listing"]]
+    if len(items) != 1:
+        return None
+    item = items[0]
+    key = {"新增資金":"new_external_funding_buy_amount","既有資產":"recommended_buy_amount"}.get(binding["basis"])
+    if not key:
+        return None
+    amount = item.get(key) or {}
+    display = "本輪投入金額未定"
+    if isinstance(amount, dict) and amount.get("status") == "KNOWN" and amount.get("amount") is not None and amount.get("currency"):
+        display = f"{amount['currency']} {amount['amount']}"
+    date = report.get("approved_account_planning", {}).get("evaluation_at")
+    if not date or not source.get("source"):
+        return None
+    return {"version":raw["menu04_release_version"], "as_of":date, "display":display,
+            "conditions":f"{binding['listing']}，{binding['basis']}；不以可用現金或持股缺口代替投入額",
+            "source":source["source"]}
+
+
+def _research_answer(chosen, checked, quote, asks_amount):
+    """Present host-verified evidence. The host retains its original source and permissions."""
+    sections = []
+    if 10 in chosen:
+        records = checked.get("valuations", [])
+        for row in records:
+            instrument = row["instrument"]
+            source = row.get("source")
+            comparable = (row.get("basis") and row.get("as_of") and source
+                          and row.get("metric") and row.get("comparison") and row.get("observation"))
+            if not comparable or not row.get("priority_reason") or not row.get("counterevidence"):
+                sections.append(f"{instrument} 先觀察。缺少同口徑比較，先補估值與比較依據。")
+            else:
+                sections.append(f"{instrument}：{row['priority_reason']}。{row['as_of']} 的{row['metric']}："
+                                f"{row['observation']}；比較基準為{row['basis']}（{row['comparison']}）。"
+                                f"風險與改看法的條件：{row['counterevidence']}。來源：{source}")
+        if not records:
+            sections.append("先確定比較範圍，再核對同類產品估值與獲利變化；目前沒有可支持折價判斷的比較資料。")
+    if any(i in chosen for i in (11, 12, 13, 14)):
+        market = checked.get("market", {})
+        if all(market.get(key) for key in ("direction","as_of","basis","source","contrary","reversal")):
+            sections.append(f"{market['direction']}。依據 {market['as_of']} 的{market['basis']}。"
+                            f"反面線索：{market['contrary']}。改變順序的條件：{market['reversal']}。來源：{market['source']}")
+        else:
+            sections.append("先維持現有配置，補齊同日市況、估值與反面線索後再排研究順序。")
+    if asks_amount:
+        if quote:
+            sections.append(f"本輪正式 04 {quote['version']}（{quote['as_of']}）給出的結果為"
+                            f"{quote['display']}。適用條件：{quote['conditions']}。來源：{quote['source']}")
+        else:
+            sections.append("本輪缺可引用的同戶、同標的與同口徑 04 正式結果，目前只提供上述研究方向。")
+    return "\n\n".join(sections)
+
+
+def _submit(state, context, execute, source_reader, work):
+    chosen = state["selected"]
+    if not chosen or chosen == [19]:
+        if chosen:
+            return {"status":"NEEDS_INPUT","round":state["round"],"text":DIRECTION}
+        return _opening_page(state,"請先勾選一項，或直接說你想研究什麼")
+    questions = [{"topic":OPTIONS[i][0],"intent":OPTIONS[i][2],"instructions":OPTIONS[i][3]}
+                 for i in chosen if i != 19]
+    # The host provides the same normalized research payload it uses for direct input.
+    # Each request retains all its market, exposure, benchmark and funding conditions.
+    requests = context.get("requests", [])
+    if not isinstance(requests, list) or not all(
+        isinstance(request, dict)
+        and request.get("intent") in {"understand", "compare", "fill_gap"}
+        and "menu05_action" not in request
+        for request in requests
+    ):
+        raise ValueError("INVALID_MENU05_SUBMITTED_REQUEST")
+    results = []
+    for request in requests:
+        try:
+            results.append(execute(request))
+        except (ValueError, OSError, RuntimeError) as exc:
+            results.append({"status": "SOURCE_UNAVAILABLE", "reason": type(exc).__name__})
+    checked, quote = {}, None
+    asks_amount = context.get("include_menu04") is True
+    research_topics = [OPTIONS[i][0] for i in chosen if 10 <= i <= 14]
+    if source_reader and (research_topics or asks_amount):
+        # A local adapter on this Work reads already verified results; never accept a
+        # receipt or analyst opinion embedded in the family's submission as verified.
+        checked = source_reader(work, state["round"], tuple(research_topics)) or {}
+        if asks_amount:
+            quote = _quote04(work, state, context, checked.get("menu04"))
+    answer = _research_answer(chosen, checked, quote, asks_amount)
+    return {"status":"MENU05_RESEARCH_REQUEST","results":results,"answer":answer,"round":state["round"],"questions":questions,
+            "context":context,"instructions":DELIVERY,"trade_authorization":"NONE"}
+
+def _opening(work, payload, execute, source_reader):
+    # Work is already bound to one conversation. No household ledger state is used.
+    lock = work.__dict__.setdefault("_menu05_lock", RLock())
+    with lock:
+        action = payload.get("menu05_action","open")
+        raw = payload.get("text","")
+        if not isinstance(raw,str):
+            raise ValueError("INVALID_MENU05_TEXT")
+        raw = raw.strip()
+        state = getattr(work,"_menu05_round",None)
+        if action == "open" or (action=="text" and raw=="05"):
+            state = {"round":token_hex(8),"revision":0,"selected":[],"submitted":None}
+            work._menu05_round = state
+            return _opening_page(state)
+        if action=="exit" or (action=="text" and raw.lower()=="menu"):
+            work._menu05_round=None
+            return {"status":"MENU05_EXIT"}
+        if raw.startswith("05｜"):
+            parts=raw.split("｜",3)
+            if len(parts)!=4 or not parts[2].isdecimal():
+                raise ValueError("INVALID_MENU05_ACTION")
+            _, token, revision, raw=parts
+            if not state or token!=state["round"]:
+                return {"status":"MENU05_EXPIRED","text":"這輪已結束，請沿目前畫面操作。"}
+            if state["submitted"] is not None and raw=="開始研究":
+                return {"status":"MENU05_ALREADY_SUBMITTED","round":token}
+            if int(revision)!=state["revision"]:
+                return _opening_page(state,"請沿目前畫面操作。") if state["submitted"] is None else {"status":"MENU05_ALREADY_SUBMITTED","round":token}
+        elif action not in ("text","open"):
+            raise ValueError("INVALID_MENU05_ACTION")
+        if raw=="不知道" and not (state and set(state["selected"]) - {19}):
+            return {"status":"NEEDS_INPUT","text":DIRECTION}
+        if not state:
+            return {"status":"MENU05_EXPIRED","text":"請輸入 05 開始新一輪。"}
+        if state["submitted"] is not None:
+            if raw in ("開始研究","清除選擇") or payload.get("text","").startswith("05｜"):
+                return {"status":"MENU05_ALREADY_SUBMITTED","round":state["round"]}
+            context = payload.get("context") or {}
+            if context.get("include_menu04") is True:
+                key = (context.get("listing"), context.get("basis"))
+                cache = state.setdefault("followup04", {})
+                if key not in cache:
+                    checked = source_reader(work, state["round"], ()) if source_reader else {}
+                    quote = _quote04(work, state, context, (checked or {}).get("menu04"))
+                    cache[key] = _research_answer([], {}, quote, True)
+                return {"status":"MENU05_CONTINUE","request":state["submitted"],"answer":cache[key]}
+            return {"status":"MENU05_CONTINUE","request":state["submitted"],"answer":raw}
+        if raw=="開始研究":
+            result=_submit(state,payload.get("context",{}),execute,source_reader,work)
+            if state["selected"]:
+                state["submitted"]=result
+            return result
+        if raw=="清除選擇":
+            state["selected"].clear()
+        else:
+            matches = {key: i for i, (name, label, _, _) in enumerate(OPTIONS)
+                       for key in (name, label.rstrip("。"))}
+            # Match complete labels first because some contain Chinese commas.
+            pattern = "|".join(re.escape(key) for key in sorted(matches, key=len, reverse=True))
+            tokens = re.findall(pattern, raw)
+            remainder = re.sub(pattern, "", raw)
+            is_selection = re.fullmatch(r"[☑☐、，,；;。\s]*", remainder)
+            selected = list(dict.fromkeys(matches[token] for token in tokens)) if is_selection else []
+            if not selected:
+                if raw.isdecimal():
+                    return _opening_page(state,"請用選項名稱複選，或直接說明需求。")
+                return {"status":"MENU05_DIRECT_REQUEST","text":raw,"instructions":DELIVERY,
+                        "selected":[OPTIONS[i][3] for i in state["selected"]]}
+            for i in selected:
+                if i in state["selected"]:
+                    state["selected"].remove(i)
+                else:
+                    state["selected"].append(i)
+        state["revision"]+=1
+        return _opening_page(state)
+
+
 def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                     trusted_account_change=None,compare_holdings=False,
-                    research_target_reader=None):
+                    research_target_reader=None, menu05_sources=None):
     if not hasattr(official_entry,"current_snapshot") or not hasattr(auth,"require_login"):
         raise ValueError("FAMILY_VERIFIED_ENTRY_REQUIRED")
 
@@ -127,6 +364,9 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                 "trade_authorization":"NONE"}
 
     def research_candidates(payload):
+        if payload == {} or isinstance(payload, dict) and "menu05_action" in payload:
+            return _opening(official_entry, payload, research_candidates, menu05_sources)
+
         if isinstance(payload, dict) and "intent" in payload:
             auth.require_login()
             return _load_menu05().run(

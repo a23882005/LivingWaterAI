@@ -307,7 +307,79 @@ def target_instruments(snapshot):
             if row.get("client_id", client) == client}
 
 
-def view_official_target(snapshot, target_key, cutoff, document_source=None, *, document_expected=False, metadata_reader=None):
+# Only the public classification columns of the approved 41-row B workbook, SHA-256
+# b2459c875e35e2226add3d40d01104fab7840495400578f98fe335d62220332a.
+# This keeps a read-only target lookup independent of benchmark and price downloads.
+OFFICIAL_TARGET_CLASSES = {
+    '0050': ('TWSE', 'TWD', '股票ETF'),
+    'VT': ('NYSE Arca', 'USD', '全球股票ETF'),
+    'VOO': ('NYSE Arca', 'USD', '美國大型股ETF'),
+    'QQQ': ('NASDAQ', 'USD', 'NASDAQ-100股票ETF'),
+    'VWRA': ('LSE（USD: VWRA）/ 多市場', 'USD', '愛爾蘭UCITS全球股票ETF'),
+    'VALL': ('LSE（GBP: VALL）/ SIX（USD: VALL）/ Euronext（EUR: VALL）/ Borsa Italiana（EUR: VALL）', 'USD', '愛爾蘭UCITS全球股票ETF'),
+    'PPH': ('NASDAQ', 'USD', '產業/醫藥股票ETF'),
+    'NATO': ('LSE / 多市場', 'USD', '國防主題UCITS ETF'),
+    'SGOV': ('NYSE', 'USD', '超短期美國公債ETF'),
+    'SPSB': ('NYSE Arca', 'USD', '短期投資級公司債ETF'),
+    'BNDW': ('NASDAQ', 'USD', '全球投資級債券ETF'),
+    'VDC': ('NYSE Arca', 'USD', '股票ETF'),
+    'VALU': ('London Stock Exchange', 'USD', '股票ETF'),
+    'VTI': ('NYSE Arca', 'USD', '股票ETF'),
+    'VXUS': ('Nasdaq', 'USD', '股票ETF'),
+    '00956': ('Taiwan Stock Exchange', 'TWD', '股票ETF'),
+    'SOXX': ('Nasdaq', 'USD', '股票ETF'),
+    'SMH': ('Nasdaq', 'USD', '股票ETF'),
+    'DYNF': ('NYSE Arca', 'USD', '股票ETF'),
+    'CPAI': ('NYSE', 'USD', '股票ETF'),
+    'XLV': ('NYSE Arca', 'USD', '股票ETF'),
+    'XLI': ('NYSE Arca', 'USD', '股票ETF'),
+    'ZTS': ('NYSE', 'USD', '個股'),
+    'PAWZ': ('Cboe BZX', 'USD', '股票ETF'),
+    'XLF': ('NYSE Arca', 'USD', '股票ETF'),
+    '2454': ('Taiwan Stock Exchange', 'TWD', '個股'),
+    'ADBE': ('Nasdaq', 'USD', '個股'),
+    'AVGO': ('Nasdaq', 'USD', '個股'),
+    'GOOG': ('Nasdaq', 'USD', '個股'),
+    'IBKR': ('Nasdaq', 'USD', '個股'),
+    'MDT': ('NYSE', 'USD', '個股'),
+    'MSFT': ('Nasdaq', 'USD', '個股'),
+    'NVDA': ('Nasdaq', 'USD', '個股'),
+    'DRAM': ('Cboe BZX', 'USD', '股票ETF'),
+    'BRK.B': ('NYSE', 'USD', '個股'),
+    '2330': ('Taiwan Stock Exchange', 'TWD', '個股'),
+    '00679B': ('Taipei Exchange', 'TWD', '債券ETF'),
+    '00719B': ('Taipei Exchange', 'TWD', '債券ETF'),
+    '00859B': ('Taipei Exchange', 'TWD', '債券ETF'),
+    '00860B': ('Taipei Exchange', 'TWD', '債券ETF'),
+    'AVGV': ('NYSE Arca', 'USD', '全球價值股票ETF（主動基金組合）'),
+}
+
+
+def official_target_kind(item):
+    original = item.get("asset_class") or item.get("instrument_type")
+    if original not in ("STOCK", "ETF", "UNKNOWN") or item.get("identity_state") not in (None, "", "KNOWN"):
+        return original
+    ticker = item.get("ticker")
+    if ticker not in OFFICIAL_TARGET_CLASSES:
+        return original
+    listing, currency, label = OFFICIAL_TARGET_CLASSES[ticker]
+    quote = item.get("quote_currency")
+    if not quote or quote == "UNKNOWN":
+        return original
+    venue = market_key(item.get("exchange_code")).replace("_", "")
+    venue = "nysearca" if venue == "arca" else venue
+    # MIAX Regulatory Circular 2026-23 confirms SGOV transferred from Arca to NYSE.
+    # This identifies its asset class only. Keep the ledger's original listing and weights.
+    if (ticker, venue, quote, listing) == ("SGOV", "nysearca", "USD", "NYSE"):
+        venue = "nyse"
+    row = {"主要掛牌/市場": listing, "基礎幣別": currency, "資產類型": label}
+    venues = benchmark_venues(ticker, row, quote)
+    if not venue and len(venues) != 1:
+        return original
+    return benchmark_kind({**item, "exchange_code": venue}, {ticker: row}) or original
+
+
+def view_official_target(snapshot, target_key, cutoff, document_source=None, *, document_expected=False):
     base = {"status": "FAMILY03_OFFICIAL_VIEW", "唯讀": True, "目標組": target_key,
             "返回": {"action": "home"}}
     categories = {"STOCK": "股票", "EQUITY": "股票", "股票ETF": "股票", "股票": "股票",
@@ -321,15 +393,10 @@ def view_official_target(snapshot, target_key, cutoff, document_source=None, *, 
             instruments = target_instruments(snapshot)
             base.update(版號=version, 生效時間=current.get("effective_at_utc") or
                         current.get("confirmed_at_utc") or current.get("created_at_utc"), 來源="本戶正式帳本")
-            metadata = None
             for line in target_lines(snapshot, target_key, version):
                 key = line["instrument_key"]
                 item = instruments.get(key, {})
-                kind = item.get("asset_class") or item.get("instrument_type")
-                if kind in ("STOCK", "ETF", "UNKNOWN") and metadata_reader:
-                    if metadata is None:
-                        metadata = metadata_reader()
-                    kind = benchmark_kind(item, metadata) or kind
+                kind = official_target_kind(item)
                 rows.append((key, item.get("ticker"), item.get("exchange_code"), item.get("quote_currency"),
                              kind, line["weight_units"]))
         elif document_source:

@@ -391,7 +391,70 @@ def exposure_direction(cls):
     return passed
 
 
-cases = [exposure_direction,market_breadth,same_index_different_risk,denominator,stated_holdings,genuine_gap,partial_overlap,listing_price,discovery]
+def public_benchmark(cls):
+    passed = []
+    for axis, key, tickers in (("country", "EM", ("EMBASE", "EMLOW", "EMHIGH")),
+                               ("sector", "TECH", ("SECTBASE", "SECTLOW", "SECTHIGH"))):
+        symbol, low, high = tickers
+        rows = {}
+        for ticker, ratio in zip(tickers, (".4", "0", "1")):
+            row = etf(ticker, ticker)
+            row["exposures"][axis] = profile({key: ratio, "OTHER": str(1 - Decimal(ratio))})
+            rows[ticker] = row
+        request = {"intent": "fill_gap", "baseline": base(symbol) | {"origin": "general_market"},
+                   "scenario": {"kind": "new_money", "weight": ".10"},
+                   "gap": {"description": "合成的私人原話", "dimension": axis,
+                           "key": key, "direction": "decrease"}}
+        pair = [rows[high], rows[low]]
+        for case in ("separate", "already_present", "missing", "scheme", "date",
+                     "partial_then_complete", "named"):
+            peer = dict(rows[symbol], exposures=dict(rows[symbol]["exposures"]))
+            found = pair.copy()
+            if case == "already_present":
+                found.append(peer)
+            if case == "scheme":
+                peer["exposures"][axis] = dict(peer["exposures"][axis], scheme="other")
+                found.append(peer)
+            if case == "date":
+                metric = peer["exposures"][axis]
+                peer["exposures"][axis] = dict(metric, source=dict(metric["source"], as_of="2026-12-06"))
+            if case == "partial_then_complete":
+                found.append(dict(peer, exposures={}))
+            payload = request | {"tickers": [low]} if case == "named" else request
+            facts = {low: rows[low], high: rows[high]}
+            if case != "missing":
+                facts[symbol] = peer
+            with patch.dict(exact, facts):
+                result, events = execute(cls, payload, discovered=found)
+            queries = events["public"]
+            assert not events["drive"] and not events["snapshot"]
+            assert queries[0]["tickers"] == ([low] if case == "named" else [])
+            assert queries[0]["baseline_tickers"] == []
+            assert queries[1:] == ([] if case == "already_present" else [{"tickers": [symbol]}])
+            assert set(queries[0]) == {"tickers", "discover", "role", "dimension", "exposure_key", "baseline_tickers"} | (
+                set() if case == "named" else {"direction"})
+            candidates = {i["ticker"] for i in result["candidate_instruments"]}
+            assert candidates == ({low} if case == "named" else {low, high})
+            assessment = item(result, low)["comparisons"][0]
+            if case in {"missing", "scheme", "date"}:
+                field = {"missing": "官方商品資料", "scheme": "分類口徑", "date": "資料日期"}[case]
+                assert symbol in result["research_summary"] and field in result["research_summary"]
+                assert not result["research_first"] and "%" not in result["research_summary"]
+                assert all(i["comparisons"][0]["calculation"] is None for i in result["candidate_instruments"])
+            else:
+                calc = assessment["calculation"]
+                assert [Decimal(calc[k]) for k in ("before", "after", "percentage_point_change")] == [
+                    Decimal(".4"), Decimal(".36"), Decimal("-4")]
+                if case != "named":
+                    assert result["research_first"] == [low] and "減少 4 個百分點" in result["research_summary"]
+                    other = item(result, high)["comparisons"][0]["calculation"]
+                    assert Decimal(other["after"]) == Decimal(".46") and Decimal(other["percentage_point_change"]) == 6
+            passed.append({"axis": axis, "case": case, "public_queries": queries,
+                           "summary": result.get("research_summary"), "comparison": assessment["calculation"]})
+    return passed
+
+
+cases = [public_benchmark,exposure_direction,market_breadth,same_index_different_risk,denominator,stated_holdings,genuine_gap,partial_overlap,listing_price,discovery]
 report = {}
 for cls in members:
     result = []

@@ -194,6 +194,67 @@ def _latest_current_positions(tables, cutoff=None, *, position_classes=None, pos
     return result, missing, confirmed_zero
 
 
+def _broker_supplements(tables, positions, cutoff):
+    """Reconcile sealed owner totals with the ledger, for report valuation only."""
+    sealed = {r["run_id"]: _position_time(r.get("sealed_at_utc"))
+              for r in tables.get("portfolio_snapshot_run", []) if r.get("run_state") == "SEALED"}
+    sources = defaultdict(dict)
+    required = {"owner_correction_json", "accepted_W6_broker_holdings_json"}
+    for r in tables.get("portfolio_snapshot_item", []):
+        stamp = sealed.get(r.get("run_id"))
+        if (stamp and stamp <= cutoff and r.get("domain_code") == "W6_ACCEPTED_SOURCE"
+                and r.get("entity_key") == "SOURCE" and r.get("field_key") in required
+                and _known(r) and r.get("source_reference")):
+            sources[r["run_id"]][r["field_key"]] = r
+    if not sources:
+        return [], []
+    # Use a single sealed intake. An identical correction copied into a later
+    # intake retains its earliest known date, so it cannot undo newer trades.
+    latest = sources[max(sources, key=lambda run: (sealed[run], run))]
+    if required - latest.keys():
+        return [], []
+    correction = json.loads(latest["owner_correction_json"]["value_text"])
+    brokers = json.loads(latest["accepted_W6_broker_holdings_json"]["value_text"])
+    extra, unresolved = [], []
+    for symbol, total in correction.get("taiwan_quantities", {}).items():
+        detail_key = symbol + "_correction"
+        detail = correction.get(detail_key, {})
+        if not detail or detail.get("total_quantity") != total:
+            continue
+        held = [p for p in positions if p.get("ticker") == symbol]
+        if not held:
+            continue
+        total = Decimal(str(total))
+        if sum(Decimal(p["quantity"]) for p in held) == total:
+            continue
+        first = min(sealed[run] for run, fields in sources.items()
+                    if "owner_correction_json" in fields and
+                    json.loads(fields["owner_correction_json"]["value_text"]).get(detail_key) == detail)
+        if any(_position_time(p["as_of_utc"]) > first for p in held):
+            unresolved.append({k: held[0][k] for k in ("account_key", "instrument_key", "ticker")})
+            continue
+        rows = [b for b in brokers if b.get("symbol") == symbol and b.get("currency") == "TWD"]
+        primary = Decimal(str(detail.get("screenshot_broker_quantity", "-1")))
+        other = Decimal(str(detail.get("other_broker_quantity", "-1")))
+        labels = {b.get("broker_label") for b in rows}
+        others = [b for b in rows if Decimal(str(b["quantity"])) == other]
+        if (len(held) != 1 or len(rows) != 2 or len(labels) != 2 or not all(labels)
+                or len(others) != 1 or primary <= 0 or other <= 0 or primary + other != total
+                or Decimal(held[0]["quantity"]) != primary
+                or sorted(Decimal(str(b["quantity"])) for b in rows) != sorted((primary, other))):
+            unresolved.append({k: held[0][k] for k in ("account_key", "instrument_key", "ticker")})
+            continue
+        label = others[0]["broker_label"]
+        p = held[0]
+        extra.append(dict(account_key="W6:" + label, instrument_key=p["instrument_key"],
+                          ticker=symbol, label=p.get("label"), quantity=format(other, "f"),
+                          as_of_utc=first.isoformat(),
+                          source_reference=latest["owner_correction_json"]["source_reference"],
+                          cost={}, cost_basis_state="UNKNOWN", market_value_state="UNKNOWN",
+                          market_value_twd=None, report_broker_label=label))
+    return extra, unresolved
+
+
 def _actual_user_evidence(tables):
     """Explicitly group true statements and hypothetical rows into two ledgers."""
     allrows=tables.get("portfolio_snapshot_item",[])
@@ -364,6 +425,10 @@ def build_report_source(snapshot, *, account, expected_client_id, file_id=None,
             raise PermissionError("REPORT_POSITION_HISTORY_BINDING_MISMATCH")
     positions, pending_positions, confirmed_zero = _latest_current_positions(
         tables, cutoff, position_classes=position_classes, position_history=position_history)
+    if account == "JO" and cutoff is not None:
+        additions, unresolved = _broker_supplements(tables, positions, cutoff)
+        positions.extend(additions)
+        pending_positions.extend(unresolved)
     versions=[x for x in tables.get("final_target_version",[])
               if x.get("lifecycle_state")=="CONFIRMED"]
     versions.sort(key=lambda x:(str(x.get("target_key","")),int(x.get("version_no",0))))

@@ -204,6 +204,31 @@ class ArthurWork:
     def require_login(self):
         return self.user_id
 
+    def enable_menu05_messages(self, *, load_runtime, private_directory, thread,
+                               latest_receipt, read_login):
+        """Install only on this authenticated Work. Never accept these from payload."""
+        self._check_menu05_owner(latest_receipt, read_login)
+        if getattr(self, "_menu05_messages", None) is not None:
+            raise ValueError("MENU05_ALREADY_BOUND")
+        path = Path(load_runtime(5)) / "W8" / "menu05_work_bridge.py"
+        bridge = load_file(path, "arthur_menu05_work_bridge")
+        self._menu05_messages = bridge.WorkMessageTrial(self, private_directory, thread)
+        return self._menu05_messages.component()
+
+    def _check_menu05_owner(self, latest_receipt, read_login):
+        if self.number != 5 or self.household != "Arthur" or not callable(read_login):
+            raise PermissionError("MENU05_CURRENT_LOGIN_REQUIRED")
+        check_menu_login(self.household, latest_receipt, read_login())
+        key = receipt_key(self.household, latest_receipt)
+        if not key or sha256((self.client_id + "|" + key).encode()).hexdigest() != self.menu05_session_key:
+            raise PermissionError("MENU05_WORK_CHANGED")
+
+    def disable_menu05_messages(self):
+        trial = getattr(self, "_menu05_messages", None)
+        if trial is not None:
+            trial.close()
+            del self._menu05_messages
+
     def _read_file(self, fetch, file_id, path):
         payload = fetch(file_id)
         if payload.get("id") != file_id:
@@ -284,7 +309,8 @@ class ArthurWork:
     def run(self, *, work_dir, load_runtime, fetch_drive, payload=None,
             public_search=None, list_reports=None, legacy_report_store=None,
             read_login=None, update_login=None, menu04=None, report=None,
-            review=None, market03=None, menu05_sources=None):
+            review=None, market03=None, menu05_sources=None,
+            menu05_thread=None, menu05_receipt=None, menu05_received=None):
         """Run the selected original operation using actual connector results."""
         payload = {} if payload is None else payload
         number = self.number
@@ -303,9 +329,22 @@ class ArthurWork:
         runtime = Path(load_runtime(number))
         compare_holdings = False
         if number == 5:
+            trial = getattr(self, "_menu05_messages", None)
+            if trial is not None:
+                if menu05_thread != trial.thread or not isinstance(payload, str):
+                    raise PermissionError("MENU05_WRONG_THREAD_OR_PAYLOAD")
+                self._check_menu05_owner(menu05_receipt, read_login)
+                legacy = Path(work_dir) / ".menu05" / (self.menu05_session_key + ".json")
+                if legacy.exists() or legacy.is_symlink() or getattr(self, "_menu05_round", None):
+                    raise PermissionError("MENU05_EXISTING_PROGRESS")
+                public = load_file(runtime / "W8" / "on_demand_public.py", "arthur_public")
+                handlers = public.public_handlers(self, self, menu05_message=(trial, menu05_received))
+                return handlers["research_candidates"]({"menu05_action": "text", "text": payload})
             if isinstance(payload, str):
                 payload = {"menu05_action": "text", "text": payload}
             payload = dict(payload)
+            if str(payload.get("text", "")).strip().startswith("05｜W1｜"):
+                raise PermissionError("MENU05_INACTIVE_MARKER")
             compare_holdings = payload.pop("compare_holdings", False)
             if not isinstance(compare_holdings, bool):
                 raise ValueError("INVALID_RESEARCH_COMPARE_OPTION")

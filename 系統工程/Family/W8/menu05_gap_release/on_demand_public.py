@@ -295,14 +295,26 @@ def _submit(state, context, execute, source_reader, work):
         checked = source_reader(work, state["round"], tuple(research_topics)) or {}
         if asks_amount:
             quote = _quote04(work, state, context, checked.get("menu04"))
-    has_evidence = bool(results or quote or checked.get("valuations") or checked.get("market"))
+    all_sources_failed = bool(results) and all(
+        row.get("status") == "SOURCE_UNAVAILABLE" for row in results
+    )
+    has_evidence = not all_sources_failed and bool(
+        any(row.get("status") in {"RESEARCH_EVIDENCE", "RESEARCH_SCOPE"} for row in results)
+        or quote or checked.get("valuations") or checked.get("market")
+    )
     answer = _research_answer(chosen, checked, quote, asks_amount)
     videos = _video_notes(checked.get("videos"), research_topics)
     if videos and answer:
         answer += "\n\n延伸觀看\n" + "\n\n".join(videos)
     return {"status":"MENU05_RESEARCH_REQUEST","results":results,"supplemental_videos":videos if results and not answer else [],"answer":answer,"round":state["round"],"questions":questions,
             "context":context,"requires_research_context":not has_evidence,
+            **({"notice": "研究來源暫時無法讀取，已保留本輪勾選。請稍後按「開始研究」重試。",
+                "retry_action": _opening_page(state)["actions"][0]}
+               if all_sources_failed else {}),
             "instructions":DELIVERY + (
+                " 本次查詢未完成，不要自動重試或回主選單；保留勾選。以 retry_action.label 顯示按鍵，按下原樣發出 retry_action.message。"
+                if all_sources_failed else ""
+            ) + (
                 " 已選方向保持同輪。依 questions 先查公開資料或只補問必需條件，取得正式結果後才算完成；"
                 "同一個開始研究動作可帶齊 context 再送進本輪，不另開新輪、不顯示回 Menu。"
                 if not has_evidence else " 本輪全部研究答完後，才附同串可按的「☰ Menu」（訊息 Menu）；補問或研究中不附。"

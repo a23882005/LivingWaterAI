@@ -112,50 +112,6 @@ DIRECTION = "想先找新標的、改善手上組合，還是看市場？"
 DELIVERY = ("留在 05，先給有證據支持的研究方向，再列基準、日期、來源、風險、翻轉條件與下一步。"
             "可回答的部分先回答，只問一個會改變結論的缺項。本人未明確要求使用本戶時只用公開資料或本人假設。"
             "可合併的地區、曝險與風險條件全部保留。不同問題分開交付。")
-def _opening_html(title, groups, footer, note):
-    """Build a single column of accessible buttons for an inline ChatGPT app surface."""
-    from html import escape
-
-    def button(item):
-        pressed = ""
-        if "checked" in item:
-            pressed = f' aria-pressed="{str(item["checked"]).lower()}"'
-        return (f'<button type="button" disabled{pressed} data-message="{escape(item["message"], quote=True)}">'
-                f'{escape(item["label"])}</button>')
-
-    body = [f"<h1>{escape(title)}</h1>", *(f"<p>{escape(p)}</p>" for p in INTRO.split("\n\n"))]
-    for group in groups:
-        body.append(f'<section><h2>{escape(group["title"])}</h2>')
-        body.extend(button(item) for item in group["items"])
-        body.append("</section>")
-    body.extend(button(item) for item in footer)
-    body.append(f'<p role="status">{escape(note or "")}</p>')
-    return """<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><style>
-*{box-sizing:border-box}body{margin:0 auto;padding:12px 12px max(20px,env(safe-area-inset-bottom));max-width:46rem;font:1rem/1.6 system-ui;color:CanvasText;background:Canvas;color-scheme:light dark}
-section{margin:24px 0}h1{font-size:1.35rem}h2{font-size:1.12rem}
-button{display:block;width:100%;min-height:48px;margin:1.6em 0;padding:12px 16px;text-align:start;white-space:normal;overflow-wrap:anywhere;font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:10px}
-button[aria-pressed=true]{border:2px solid currentColor;font-weight:700}
-button:focus-visible{outline:3px solid Highlight;outline-offset:2px}
-</style><main>""" + "".join(body) + """</main><script>
-const buttons = Array.from(document.querySelectorAll('button'));
-const status = document.querySelector('[role=status]');
-const bridge = window.openai;
-if (typeof bridge?.sendFollowUpMessage === 'function') {
-  for (const button of buttons) {
-    button.disabled = false;
-    button.addEventListener('click', async () => {
-      for (const b of buttons) b.disabled = true;
-      try { await bridge.sendFollowUpMessage({prompt:button.dataset.message}); }
-      catch { for (const b of buttons) b.disabled = false; status.textContent = '這次點選尚未送出，請再點一次。'; }
-    });
-  }
-} else {
-  status.textContent = '目前畫面未連上按鍵，可用完整題目名稱表達需求。';
-}
-</script></html>"""
-
-
 def _opening_page(state, note=None):
     selected = state["selected"]
     prefix = f"05｜{state['round']}｜{state['revision']}｜"
@@ -176,7 +132,7 @@ def _opening_page(state, note=None):
     text.extend(("開始研究", "清除選擇"))
     if note:
         text.append(note)
-    return {"status":"MENU05_OPENING","text":"\n\n".join(text),"title":text[0],"inline_html":_opening_html(text[0], groups, footer, note),"groups":groups,"items":items_all,"actions":footer,
+    return {"status":"MENU05_OPENING","text":"\n\n".join(text),"title":text[0],"presentation": "pressable", "instructions": "沿本戶 Menu 的原生可點選項，在同一則回覆本文逐組呈現。每個完整 label 獨佔一列，列間空一行，點一次只將該項原封的 message 送回本串。底部 actions 亦同。","groups":groups,"items":items_all,"actions":footer,
             "selected":[OPTIONS[i][0] for i in selected],"round":state["round"],"revision":state["revision"]}
 
 def _quote04(work, state, context, source):

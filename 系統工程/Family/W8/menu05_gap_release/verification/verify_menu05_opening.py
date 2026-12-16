@@ -149,19 +149,12 @@ def verify(member):
     assert run({"menu05_action":"resume"})["status"] == "MENU05_EXPIRED"
     assert tap(selected, 20)["status"] == "MENU05_EXPIRED"
     print(member, "跨 Work 原輪讀回、精確取消、清空、退出、舊鍵失效通過")
-    from html.parser import HTMLParser
-    class Rows(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.messages = []
-        def handle_starttag(self, tag, attrs):
-            if tag == "button":
-                self.messages.append(dict(attrs)["data-message"])
     page = run("05")
-    dom = Rows()
-    dom.feed(page["inline_html"])
-    assert dom.messages == [i["message"] for i in page["items"] + page["actions"]]
-    assert len(set(dom.messages)) == 22 and page["title"] == "🎇 尋找新標的物"
+    assert page["presentation"] == "pressable"
+    messages = [item["message"] for group in page["groups"] for item in group["items"]]
+    messages.extend(item["message"] for item in page["actions"])
+    assert messages == [item["message"] for item in page["items"] + page["actions"]]
+    assert len(set(messages)) == 22 and page["title"] == "🎇 尋找新標的物"
     assert not any(c.isdigit() for c in page["text"]) and "已選" not in page["text"]
     assert run("選 11、14")["status"] == "MENU05_OPENING"
     test_video = {"verified_original":True, "promotional":False, "topic":"市場環境", "title":"合成市況解說",

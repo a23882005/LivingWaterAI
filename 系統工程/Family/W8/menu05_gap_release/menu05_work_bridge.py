@@ -347,8 +347,16 @@ def _view(slot, s, options):
     if phase == "REVIEW" and not summary:
         actions.remove("START")
         message = "還沒選方向，請回去重選。"
+    if getattr(slot, "selection_only", False):
+        actions = ["ANSWER"] if phase == "ANSWERING" and not s["cursor"] and not s["answers"] else []
     if phase == "NEEDS_INPUT":
         message = slot.question(s["job_id"], s["step"])
+    if phase == "RUNNING" and getattr(slot, "private_job_store", False):
+        job = slot.outcome((s["job_id"], s["step"]), s["round_id"])
+        if job and job["status"] == "AWAITING_SOURCE":
+            message = "已建立研究工作，等待正式資料來源回件。"
+        elif job and job["status"] in ("MENU05_RESEARCH_REQUEST", "RESEARCH_EVIDENCE"):
+            message = "研究條件已保存，等待本輪完整證據與結論。"
     result = slot.result_text(s["round_id"], s["result_id"]) if s.get("result_id") else ""
     return dict(status=phase, round_id=s["round_id"], revision=s["revision"],
                 taxonomy_version=version, current_question=question,
@@ -499,6 +507,12 @@ def handle_action(slot, event, options, submit, direction):
     _require(isinstance(event, dict) and len(options) == len(TOPICS))
     op = event.get("action")
     record = _read(slot)
+    if getattr(slot, "selection_only", False):
+        # Limited trial: never claim an existing job, replace a completed
+        # round, or change an existing answer. Only a blank first question.
+        _require(op == "OPEN_OR_RESUME" or (
+            op == "ANSWER" and record and record[2]["phase"] == "ANSWERING"
+            and record[2]["cursor"] == 0 and not record[2]["answers"]))
     if op == "OPEN_OR_RESUME":
         _require(set(event) == {"action", "action_id"} and _id(event["action_id"]))
         if not record:
@@ -586,3 +600,301 @@ def handle_action(slot, event, options, submit, direction):
             return _view(slot, record[2], options)
         return _view(slot, confirm_delivery(slot, record), options)
     return _persist_choice(slot, record, new, event, options)
+
+
+# Private POSIX deployment. Only use a dedicated, authenticated Work directory.
+# Never mount a Library download or an unverified Sources copy as this store.
+class PrivateWork:
+    private_job_store = True
+
+    def __init__(self, directory, household, binding, *, delivery=None, normalizer=None):
+        import os
+        import stat
+
+        self.root = Path(directory)
+        _require(self.root.is_absolute() and self.root.resolve() == self.root)
+        info = self.root.stat()
+        _require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+                 and not info.st_mode & 0o077 and household in MEMBERS and _id(binding))
+        self.household = household
+        self.conversation_binding = binding
+        self.directory_id = f"{info.st_dev}-{info.st_ino}"
+        self.delivery = delivery
+        self.normalizer = normalizer
+        self.filename = _name(self)
+
+    def _path(self, name):
+        import os
+        info = self.root.lstat()
+        _require(self.directory_id == f"{info.st_dev}-{info.st_ino}"
+                 and info.st_uid == os.geteuid() and not info.st_mode & 0o077
+                 and Path(name).name == name)
+        return self.root / name
+
+    def _load(self, name):
+        import os
+        import stat
+        path = self._path(name)
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+            info = os.fstat(f.fileno())
+            _require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                     and info.st_nlink == 1 and not info.st_mode & 0o077)
+            return json.load(f)
+
+    def _write(self, name, value, *, create):
+        import os
+        from tempfile import NamedTemporaryFile
+        path = self._path(name)
+        with NamedTemporaryFile(dir=self.root, delete=False) as f:
+            temp = Path(f.name)
+            try:
+                f.write(json.dumps(value, ensure_ascii=False, allow_nan=False).encode())
+                f.flush()
+                os.fsync(f.fileno())
+                if create:
+                    os.link(temp, path)
+                else:
+                    os.replace(temp, path)
+            finally:
+                temp.unlink(missing_ok=True)
+        fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def read(self, name):
+        _require(name == self.filename)
+        try:
+            data = self._load(name)
+        except FileNotFoundError:
+            return None
+        meta = data.pop("_storage")
+        _require(meta["directory_id"] == self.directory_id and _id(meta["file_id"])
+                 and type(meta["version"]) is int and meta["version"] >= 0)
+        return meta["file_id"], meta["version"], data
+
+    def inventory(self, name):
+        record = self.read(name)
+        return [(self.directory_id, name, record[0])] if record else []
+
+    def cas(self, name, expected, data):
+        import os
+        import fcntl
+        _require(name == self.filename and data["household"] == self.household
+                 and data["conversation_binding"] == self.conversation_binding)
+        # All writers lock the directory inode, not the replaced JSON inode.
+        fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            old = self.read(name)
+            if (old[:2] if old else None) != expected:
+                raise FileExistsError
+            if old:
+                prior = old[2]
+                _require(prior["household"] == self.household and
+                         prior["conversation_binding"] == self.conversation_binding)
+                if prior["round_id"] != data["round_id"]:
+                    _require(prior["phase"] == "completed" and
+                             data["previous_receipt"]["round_id"] == prior["round_id"] and
+                             (data["answers"] or data.get("draft")))
+            meta = dict(directory_id=self.directory_id, file_id=old[0] if old else token_hex(16),
+                        version=old[1]+1 if old else 0)
+            self._write(name, dict(data, _storage=meta), create=not old)
+        finally:
+            os.close(fd)
+
+    def validate_field(self, rid, tid, key, text):
+        _require(key in {"market_detail", "sector_detail", "instrument", "instruments", "candidate"}
+                 and re.fullmatch(r"[a-zA-Z0-9一-鿿、，, .&－-]{1,100}", text)
+                 and not re.search(r"\d{7}|帳號|密碼|金額|持有數量", text))
+        return text.strip()
+
+    def stage_supplement(self, job, action, text):
+        _require(self.normalizer is not None)
+        ref = sha256((job + "|" + action).encode()).hexdigest()
+        name = ref + ".input"
+        try:
+            self._write(name, dict(job=job, text=text), create=True)
+        except FileExistsError:
+            _require(self._load(name) == dict(job=job, text=text))
+        return ref
+
+    def normalize(self, key, topics, ref):
+        if self.normalizer:
+            return self.normalizer(key, topics, ref)
+        # Safe public subset. Do not infer a ticker from a name or a personal allocation.
+        requests, unresolved = [], []
+        for topic in topics:
+            fields = {c["key"]: c for c in topic["conditions"]}
+            market = fields.get("coverage", {}).get("market")
+            if market:
+                requests.append(dict(intent="fill_gap", gap=dict(
+                    description=topic["summary"][:200], market=market, purpose="expand")))
+            elif topic["topic_id"] in ("single_product", "compare_products"):
+                raw = (fields.get("instrument") or fields.get("instruments") or {}).get("value")
+                symbols = re.split(r"[、，, ]+", (raw or "").strip())
+                if (all(re.fullmatch(r"[A-Z][A-Z0-9.-]{0,14}", t) for t in symbols)
+                        and len(symbols) == len(set(symbols)) <= 8
+                        and (len(symbols) == 1) == (topic["intent"] == "understand")):
+                    requests.append(dict(intent=topic["intent"], tickers=symbols))
+                else:
+                    unresolved.append(topic["topic_id"])
+            else:
+                unresolved.append(topic["topic_id"])
+        return dict(requests=requests, unresolved=unresolved)
+
+    def _job_name(self, key):
+        job, step = key
+        _require(re.fullmatch("[0-9a-f]{64}", job) and type(step) is int and step >= 0)
+        return f"{job}.{step}.job"
+
+    def store_outcome(self, key, rid, response):
+        # Immutable dispatch receipt. Evidence synthesis/delivery is a separate
+        # authenticated action; an engine response alone never means delivered.
+        payload = dict(round_id=rid, status=response["status"], response=response)
+        self._write(self._job_name(key), payload, create=True)
+
+    def outcome(self, key, rid):
+        try:
+            stored = self._load(self._job_name(key))
+        except FileNotFoundError:
+            return None
+        _require(stored["round_id"] == rid)
+        try:
+            result = self._load(self._job_name(key) + ".result")
+        except FileNotFoundError:
+            return stored
+        _require(result["round_id"] == rid and result["job_id"] == key[0]
+                 and result["step"] == key[1] and result["text"].strip())
+        return dict(status="RESEARCH_EVIDENCE", complete=True,
+                    result_id=self._job_name(key) + ".result")
+
+    def question(self, job, step):
+        return self._load(self._job_name((job, step)))["response"]["text"]
+
+    def save_verified_result(self, job, step, rid, text):
+        """Trusted Work only, after checking sources. Never exposed as an MCP tool."""
+        key = (job, step)
+        record = _read(self)
+        _require(record and (record[2]["job_id"], record[2]["step"], record[2]["round_id"],
+                             record[2]["phase"]) == (job, step, rid, "RUNNING"))
+        _require(self._load(self._job_name(key))["round_id"] == rid
+                 and isinstance(text, str) and text.strip())
+        name = self._job_name(key) + ".result"
+        value = dict(job_id=job, step=step, round_id=rid, text=text)
+        try:
+            self._write(name, value, create=True)
+        except FileExistsError:
+            _require(self._load(name) == value)
+        return name
+
+    def result_text(self, rid, result):
+        _require(re.fullmatch(r"[a-f0-9]{64}\.[0-9]+\.job\.result", result))
+        saved = self._load(result)
+        _require(saved["round_id"] == rid)
+        return saved["text"]
+
+    def deliver_once_and_read_back(self, binding):
+        if self.delivery is None:
+            return None
+        return self.delivery(binding, self.result_text(binding["round_id"], binding["result_id"]))
+
+
+def mcp_server(handlers):
+    """Register real MCP resources and tools on the private per-Work transport."""
+    from mcp import types
+    from mcp.server.lowlevel import Server
+    from mcp.server.lowlevel.helper_types import ReadResourceContents
+
+    server = Server("family-menu05")
+
+    @server.list_resources()
+    async def resources():
+        return [types.Resource(uri=RESOURCE, name="05 尋找新標的物", mimeType=resource()["mimeType"])]
+
+    @server.read_resource()
+    async def read_resource(uri):
+        _require(str(uri) == RESOURCE)
+        ui = resource()
+        return [ReadResourceContents(ui["text"], ui["mimeType"])]
+
+    @server.list_tools()
+    async def list_tools():
+        return [types.Tool(**descriptor) for descriptor in (OPEN_TOOL, TOOL)]
+
+    @server.call_tool()
+    async def execute(name, arguments):
+        try:
+            return types.CallToolResult(**call_tool(handlers, arguments, name))
+        except Exception:
+            # Never return private paths, credentials or a raw provider exception.
+            return types.CallToolResult(isError=True, content=[
+                types.TextContent(type="text", text="未確認本戶本串回件，請重新開啟 05 核對進度。")])
+
+    return server
+
+
+async def serve_stdio(handlers):
+    from mcp.server.stdio import stdio_server
+    server = mcp_server(handlers)
+    async with stdio_server() as (reader, writer):
+        await server.run(reader, writer, server.create_initialization_options())
+
+
+def bind_work(work, private_directory, conversation_binding, *, public_search=None,
+              sources=None, normalizer=None, delivery=None, selection_only=True):
+    """Call inside one authenticated Work. Never accept these arguments from MCP."""
+    import on_demand_public as public
+
+    _require(work.number == 5 and work.household == "MOU" and _id(conversation_binding))
+    work.require_login()
+    session = work.menu05_session_key
+    binding = sha256((session + "|" + conversation_binding).encode()).hexdigest()
+    slot = PrivateWork(private_directory, work.household, binding,
+                       delivery=delivery, normalizer=normalizer)
+
+    class BoundHost:
+        storage = slot
+
+        def verified_slot(self, entry, auth):
+            _require(entry is work and auth is work and work.number == 5
+                     and work.menu05_session_key == session and work.household == slot.household)
+            return slot
+
+    slot.selection_only = selection_only
+    host = BoundHost()
+    work.menu05_host = host
+    return public.public_handlers(work, work, trusted_public_fetcher=public_search,
+                                  menu05_sources=sources, menu05_host=host)
+
+
+def isolated_handlers(directory):
+    """Local process only. No Family authentication, external providers or delivery."""
+    import on_demand_public as public
+
+    root = Path(directory)
+    root.mkdir(mode=0o700, exist_ok=False)
+    slot = PrivateWork(root, "MOU", token_hex(32))
+    engine = public._load_menu05()
+
+    def submit(state, context):
+        def public_only(request):
+            return engine.run(request, fetcher=None, read_snapshot=None, identity=None)
+        return public._submit(state, context, public_only, None, None)
+
+    def research(payload):
+        event = payload.get("menu05_event", {"action": "OPEN_OR_RESUME", "action_id": token_hex(16)})
+        return handle_action(slot, event, public.OPTIONS, submit, public.DIRECTION)
+
+    return {"research_candidates": research}
+
+
+if __name__ == "__main__":
+    import argparse
+    import asyncio
+
+    parser = argparse.ArgumentParser(description="Private, isolated Menu 05 MCP stdio")
+    parser.add_argument("--isolated-new-directory", required=True, type=Path)
+    args = parser.parse_args()
+    asyncio.run(serve_stdio(isolated_handlers(args.isolated_new_directory)))

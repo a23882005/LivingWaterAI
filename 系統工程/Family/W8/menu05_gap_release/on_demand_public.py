@@ -77,6 +77,12 @@ def _fetch_or_handoff(fetcher,operation,query,max_items):
             "headlines":items,"trade_authorization":"NONE"}
 
 GROUPS = ('標的搜尋與配置缺口', '現有組合優化', '市況、估值與產業機會', '標的分析與產品比較')
+OPTION_ICONS = (
+    "🌍", "🗺️", "🔭", "🧩", "🔁",
+    "🌱", "🛡️", "⚖️", "🔗", "✂️",
+    "💎", "🌦️", "🧭", "🏭", "🔬",
+    "🔎", "🆚", "🧺", "📜", "💬",
+)
 OPTIONS = (
     ('跨地區分散', '找能分散到多個國家或地區的 ETF', 'fill_gap', '跨地區 ETF：已說全球、非美或其他範圍就直接查。列實際覆蓋市場、指數、集中風險和成本，不拿掛牌地當投資地區。'),
     ('地區大盤', '找特定國家或地區的大盤 ETF', 'fill_gap', '特定地區大盤：只在地區未提供時問地區。先驗真是大盤，再列可比候選；同區域單一產業、窄主題另列，不當成命中。'),
@@ -128,7 +134,7 @@ def _opening_html(title, groups, footer, note):
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>
 *{box-sizing:border-box}body{margin:0 auto;padding:12px 12px max(20px,env(safe-area-inset-bottom));max-width:46rem;font:1rem/1.6 system-ui;color:CanvasText;background:Canvas;color-scheme:light dark}
 section{margin:24px 0}h1{font-size:1.35rem}h2{font-size:1.12rem}
-button{display:block;width:100%;min-height:48px;margin:9px 0;padding:12px 16px;text-align:start;white-space:normal;overflow-wrap:anywhere;font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:10px}
+button{display:block;width:100%;min-height:48px;margin:1.6em 0;padding:12px 16px;text-align:start;white-space:normal;overflow-wrap:anywhere;font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:10px}
 button[aria-pressed=true]{border:2px solid currentColor;font-weight:700}
 button:focus-visible{outline:3px solid Highlight;outline-offset:2px}
 </style><main>""" + "".join(body) + """</main><script>
@@ -160,7 +166,7 @@ def _opening_page(state, note=None):
         for i in range(5*g, 5*g+5):
             name, label, _, _ = OPTIONS[i]
             checked = i in selected
-            item = {"label": ("☑ " if checked else "☐ ")+label,
+            item = {"label": f"{OPTION_ICONS[i]} {label}" + (" ✓" if checked else ""),
                     "message": prefix+name, "checked": checked}
             items.append(item)
             text.append(item["label"])
@@ -170,7 +176,7 @@ def _opening_page(state, note=None):
     text.extend(("開始研究", "清除選擇"))
     if note:
         text.append(note)
-    return {"status":"MENU05_OPENING","text":"\n".join(text),"title":text[0],"inline_html":_opening_html(text[0], groups, footer, note),"groups":groups,"items":items_all,"actions":footer,
+    return {"status":"MENU05_OPENING","text":"\n\n".join(text),"title":text[0],"inline_html":_opening_html(text[0], groups, footer, note),"groups":groups,"items":items_all,"actions":footer,
             "selected":[OPTIONS[i][0] for i in selected],"round":state["round"],"revision":state["revision"]}
 
 def _quote04(work, state, context, source):

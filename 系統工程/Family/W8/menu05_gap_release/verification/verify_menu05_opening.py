@@ -29,6 +29,9 @@ def verify(member):
         page = run("05")
         assert [len(group["items"]) for group in page["groups"]] == [5]*4
         assert page["selected"] == []
+        labels = [item["label"] for item in page["items"]]
+        assert len({label.split()[0] for label in labels}) == 20
+        assert all(label in page["text"].split("\n\n") for label in labels)
         selected = tap(page, index)
         assert len(selected["selected"]) == 1 and selected["items"][index]["checked"]
         result = tap(selected, 20)

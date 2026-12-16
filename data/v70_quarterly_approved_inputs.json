@@ -53,5 +53,20 @@
       }
     }
   ],
-  "monthly_revisions": []
+  "monthly_revisions": [
+    {
+      "as_of": "2026-12-15",
+      "banks": {
+        "jpm": {
+          "target": 7700,
+          "target_date": "2027-12-31",
+          "source_date": "2026-12-15",
+          "source_url": "https://www.reuters.com/business/jefferies-cuts-2027-sp-500-target-market-risks-mount-2026-12-15/",
+          "department": "J.P. Morgan global markets strategy",
+          "evidence_kind": "reuters_report_not_institution_document",
+          "approval_ref": "Owner standing approval: update any one of the original five as soon as its same-team year-end target revision is verified; do not wait for all five."
+        }
+      }
+    }
+  ]
 }

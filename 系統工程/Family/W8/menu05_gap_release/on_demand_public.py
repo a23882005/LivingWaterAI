@@ -131,8 +131,33 @@ def _opening_page(state, note=None):
     text.extend(("開始研究", "清除選擇"))
     if note:
         text.append(note)
-    return {"status":"MENU05_OPENING","text":"\n\n".join(text),"title":text[0],"widget_tool": "open_family_menu05", "widget_args": {"round": state["round"], "revision": state["revision"], "selected": [OPTIONS[i][0] for i in selected]}, "presentation": "pressable", "instructions": "輸入 05 直接顯示標題和選項，省略進度與研究預告。沿本戶 Menu 的原生可點選項，在同一則回覆本文逐組呈現。每個完整 label 獨佔一列，列間空一行，點一次只將該項原封的 message 送回本串。底部 actions 亦同。","groups":groups,"items":items_all,"actions":footer,
-            "selected":[OPTIONS[i][0] for i in selected],"round":state["round"],"revision":state["revision"]}
+    return {
+        "status": "MENU05_OPENING",
+        "title": text[0],
+        "text": "\n\n".join(text),
+        "selected": [OPTIONS[i][0] for i in selected],
+        "round": state["round"],
+        "revision": state["revision"],
+        "presentation": "pressable",
+        "groups": groups,
+        "items": items_all,
+        "actions": footer,
+    }
+
+
+def _attach_opening_controls(page, member):
+    if page.get("status") == "MENU05_OPENING":
+        page["widget_tool"] = "open_family_menu05"
+        page["widget_args"] = {key: page[key] for key in ("round", "revision", "selected")}
+        page["widget_args"]["member"] = member
+        page["instructions"] = (
+            "直接以 widget_args 呼叫 widget_tool，顯示勾選卡。首頁從標題開始。"
+            "卡片開啟失敗時，沿本戶主選單同款原生按鈕呈現 groups 和 actions。"
+            "每列顯示完整 label，點擊送出該列原 message，依本次回件重新顯示所有勾選。"
+            "獨立的開始研究鍵才送出研究。兩種介面皆使用同一輪。"
+        )
+    return page
+
 
 def _quote04(work, state, context, source):
     """Use the locally bound, already-issued select04 response for the requested basis."""
@@ -457,8 +482,10 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
     def research_candidates(payload):
         if payload == {} or isinstance(payload, dict) and "menu05_action" in payload:
             if menu05_folder is not None:
-                return _resume_opening(official_entry, payload, research_candidates, menu05_sources, menu05_folder)
-            return _opening(official_entry, payload, research_candidates, menu05_sources)
+                page = _resume_opening(official_entry, payload, research_candidates, menu05_sources, menu05_folder)
+            else:
+                page = _opening(official_entry, payload, research_candidates, menu05_sources)
+            return _attach_opening_controls(page, official_entry.household)
 
         if isinstance(payload, dict) and "intent" in payload:
             auth.require_login()

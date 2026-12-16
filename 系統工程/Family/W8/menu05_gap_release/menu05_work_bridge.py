@@ -288,7 +288,7 @@ def _read(slot):
 
 
 def _save(slot, old, state, action):
-    new = dict(state, revision=state["revision"] + 1 if old else 0,
+    new = dict(state, revision=state["revision"] + 1 if old or state.get("trial_id") else 0,
                updated_at=datetime.now(timezone.utc).isoformat(), last_action_id=action)
     expected = old[:2] if old else None
     try:
@@ -503,16 +503,48 @@ def _persist_choice(slot, record, new, event, options):
     return _view(slot, current[2], options)
 
 
+def _trial_action(slot, record, event, options):
+    """One real first selection only. Opening the pilot never creates a JSON."""
+    op = event.get("action")
+    _require(op in ("OPEN_OR_RESUME", "ANSWER") and _id(event.get("action_id")))
+    if op == "OPEN_OR_RESUME":
+        _require(set(event) == {"action", "action_id"})
+    else:
+        _require(set(event) == {"action", "action_id", "round_id", "revision",
+                               "taxonomy_version", "topic_id", "key", "choice_id"})
+    if record and record[2].get("trial_id") == slot.trial_id:
+        saved = record[2]
+        _require(op == "OPEN_OR_RESUME" or (
+            saved["last_action_id"] == event["action_id"]
+            and event["round_id"] == saved["round_id"]
+            and event["taxonomy_version"] == BANK_VERSION
+            and event["revision"] == saved["revision"] - 1
+            and event["topic_id"] == "global_diversification" and event["key"] == "coverage"
+            and saved["answers"] == {"global_diversification": {"coverage": [event["choice_id"]]}}))
+        return _view(slot, saved, options)
+    _require((record[:2] if record else None) == slot.trial_baseline)
+    s = record[2] if record else dict(_fresh(slot), round_id=slot.trial_id)
+    _require(s["phase"] == "ANSWERING" and s["cursor"] == s["sub"] == 0
+             and not s["answers"] and not s.get("draft") and not s["job_id"])
+    if op == "OPEN_OR_RESUME":
+        return _view(slot, s, options)
+    _require(event["round_id"] == s["round_id"] and event["taxonomy_version"] == BANK_VERSION
+             and type(event["revision"]) is int and event["revision"] == s["revision"])
+    new = _bank_change(slot, s, event)
+    _require(new["cursor"] == 1 and new["phase"] == "ANSWERING")
+    new["trial_id"] = slot.trial_id
+    current, won = _save(slot, record, new, event["action_id"])
+    _require(won and current[2]["last_action_id"] == event["action_id"])
+    return _view(slot, current[2], options)
+
+
 def handle_action(slot, event, options, submit, direction):
     _require(isinstance(event, dict) and len(options) == len(TOPICS))
     op = event.get("action")
     record = _read(slot)
     if getattr(slot, "selection_only", False):
-        # Limited trial: never claim an existing job, replace a completed
-        # round, or change an existing answer. Only a blank first question.
-        _require(op == "OPEN_OR_RESUME" or (
-            op == "ANSWER" and record and record[2]["phase"] == "ANSWERING"
-            and record[2]["cursor"] == 0 and not record[2]["answers"]))
+        _require(slot.trial_enabled)
+        return _trial_action(slot, record, event, options)
     if op == "OPEN_OR_RESUME":
         _require(set(event) == {"action", "action_id"} and _id(event["action_id"]))
         if not record:
@@ -687,6 +719,9 @@ class PrivateWork:
         fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
+            if getattr(self, "selection_only", False):
+                _require(self.trial_enabled and expected == self.trial_baseline and
+                         data.get("trial_id") == self.trial_id and not data["job_id"])
             old = self.read(name)
             if (old[:2] if old else None) != expected:
                 raise FileExistsError
@@ -843,7 +878,7 @@ async def serve_stdio(handlers):
 
 
 def bind_work(work, private_directory, conversation_binding, *, public_search=None,
-              sources=None, normalizer=None, delivery=None, selection_only=True):
+              sources=None, normalizer=None, delivery=None, selection_only=True, attach=True):
     """Call inside one authenticated Work. Never accept these arguments from MCP."""
     import on_demand_public as public
 
@@ -863,10 +898,88 @@ def bind_work(work, private_directory, conversation_binding, *, public_search=No
             return slot
 
     slot.selection_only = selection_only
+    if selection_only:
+        prior = _read(slot)
+        if prior:
+            state = prior[2]
+            _require(state["phase"] == "ANSWERING" and state["cursor"] == state["sub"] == 0
+                     and not state["answers"] and not state["job_id"] and not state.get("draft")
+                     and not state.get("previous_receipt"))
+        slot.trial_baseline = prior[:2] if prior else None
+        slot.trial_id = token_hex(16)
+        slot.trial_enabled = True
     host = BoundHost()
-    work.menu05_host = host
-    return public.public_handlers(work, work, trusted_public_fetcher=public_search,
-                                  menu05_sources=sources, menu05_host=host)
+    if attach:
+        work.menu05_host = host
+    handlers = public.public_handlers(work, work, trusted_public_fetcher=public_search,
+                                      menu05_sources=sources, menu05_host=host)
+    if not attach:
+        return handlers, slot
+    return handlers
+
+
+class MOUTrial:
+    """Private ASGI adapter, created once inside an already authenticated Work.
+
+    The caller must resolve Work and thread on every request from server-side
+    context. There is no public listener or fallback to HTTP-supplied identity.
+    """
+    def __init__(self, work, directory, thread, *, host, origins=()):
+        from mcp.server.transport_security import TransportSecuritySettings
+        _require(host and "*" not in host and all("*" not in o for o in origins))
+        self.security = TransportSecuritySettings(allowed_hosts=[host], allowed_origins=list(origins))
+        self.work, self.thread = work, thread
+        self.session = work.menu05_session_key
+        self.handlers, self.slot = bind_work(work, directory, thread, selection_only=True, attach=False)
+        self.enabled = True
+
+    async def __call__(self, scope, receive, send):
+        # Only trusted upstream Work middleware sets ASGI state. Never use
+        # request headers, cookies, MCP _meta, query parameters or form data.
+        state = scope.get("state") or {}
+        await self.post(scope, receive, send, current_work=state.get("menu05_work"),
+                        current_thread=state.get("menu05_thread"))
+
+    async def post(self, scope, receive, send, *, current_work, current_thread):
+        from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+        from starlette.responses import Response
+        if (not self.enabled or current_work is not self.work or current_thread != self.thread
+                or current_work.number != 5 or current_work.household != "MOU"
+                or current_work.menu05_session_key != self.session
+                or scope["type"] != "http" or scope["method"] != "POST"):
+            return await Response(status_code=403)(scope, receive, send)
+        current_work.require_login()
+        manager = StreamableHTTPSessionManager(
+            mcp_server(self.handlers), stateless=True, json_response=True,
+            security_settings=self.security, max_request_body_size=16384)
+        async with manager.run():
+            await manager.handle_request(scope, receive, send)
+
+    def receipt(self):
+        """Read back from the authoritative directory. No trial click means no proof."""
+        _require(self.enabled and self.work.number == 5 and self.work.household == "MOU"
+                 and self.work.menu05_session_key == self.session)
+        self.work.require_login()
+        slot = self.slot
+        record = _read(slot)
+        _require(record and record[2].get("trial_id") == slot.trial_id)
+        fid, version, s = record
+        expected = slot.trial_baseline
+        _require((expected is None and version == 0) or
+                 (expected is not None and fid == expected[0] and version == expected[1]+1))
+        _require(s["cursor"] == 1 and s["phase"] == "ANSWERING" and not s["job_id"]
+                 and set(s["answers"]) == {"global_diversification"})
+        ids = s["answers"]["global_diversification"]["coverage"]
+        _require(len(ids) == 1 and ids[0] in {
+            item["id"] for item in BANK["global_diversification"]["steps"][0]["allowed"]})
+        return dict(household="MOU", filename=slot.filename, version=version,
+                    revision=s["revision"], choice_id=ids[0], next_topic=_bank_current(s)[0]["id"],
+                    same_file=expected is not None, research_started=False, saved_at=s["updated_at"],
+                    event_digest=sha256(s["last_action_id"].encode()).hexdigest()[:16])
+
+    def close(self):
+        self.enabled = False
+        self.slot.trial_enabled = False
 
 
 def isolated_handlers(directory):

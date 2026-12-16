@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOU｜03 正式目標與七案比較</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f8f7;--sheet:#fff;--ink:#172e32;--soft:#53696c;--rule:#d7e1df;--teal:#006e60;--tint:#e4f4ee;--blue:#5081c3;--gold:#bc8839;--alert:#a04326}
+@media(prefers-color-scheme:dark){:root{--bg:#101b1e;--sheet:#19282c;--ink:#f1f7f7;--soft:#b1c6c8;--rule:#385053;--teal:#78debc;--tint:#1c3b37;--blue:#83abed;--gold:#e4b966;--alert:#ffb793}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:clamp(24px,5.1vw,26px)/1.48 system-ui,"PingFang TC","Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:670px;margin:auto;padding:18px clamp(10px,3vw,22px) 26px}
+header,.pair,.metric,.nav{display:flex;justify-content:space-between;align-items:center;gap:10px}
+header{color:var(--teal);font-size:.85em;font-weight:700;margin-bottom:14px}
+header span:last-child{color:var(--soft);font-size:.9em;font-weight:500}
+section{display:grid;gap:10px;min-width:0}section>*{min-width:0}
+h1,h2,p{margin:0;overflow-wrap:anywhere}h1{font-size:1.22em;line-height:1.43;letter-spacing:.01em}h1:focus{outline:0}
+h2{font-size:1em}p,small,.small,summary{font-size:.86em;color:var(--soft);line-height:1.55}small{font-size:max(.84em,20px);display:block;font-weight:400}
+b{font-weight:680}strong{color:var(--teal)}
+button{font:inherit;color:inherit;font-weight:600;cursor:pointer;width:100%;text-align:left;min-height:60px;padding:12px 15px;border-radius:14px;border:1px solid var(--rule);background:var(--sheet);touch-action:manipulation;overflow-wrap:anywhere}
+button .txt{flex:1;min-width:0;display:grid;gap:3px}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button:active,button[aria-pressed=true]{background:var(--tint);border-color:var(--teal)}
+@media(hover:hover){button:hover{border-color:var(--teal)}}
+.go{color:var(--teal);font-weight:500;font-size:1.1em}.primary{color:var(--sheet);background:var(--teal);border-color:var(--teal)}.primary .go{color:inherit}.primary:active{color:var(--ink)}
+.minor{background:transparent;min-height:46px;font-size:.88em;color:var(--teal);padding:9px 12px}
+.plan{padding:15px}.plan .number{font:600 .9em/2.15 system-ui;border-radius:50%;text-align:center;align-self:center;min-width:2.15em;background:var(--tint);color:var(--teal)}
+.box,details{background:var(--sheet);padding:14px;border:1px solid var(--rule);border-radius:14px;display:grid;gap:8px;overflow-wrap:anywhere}
+.tip{background:var(--tint);color:var(--teal);border-radius:12px;padding:11px 13px}
+summary{cursor:pointer;color:var(--teal);font-weight:600;min-height:30px}
+details[open]>summary{margin-bottom:9px}.line{width:100%;height:10px;display:flex;border-radius:7px;overflow:hidden;background:var(--rule);margin:3px 0}
+.metric{font-size:.88em;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--rule)}
+.metric:last-child{border:0}.metric span{color:var(--soft);flex-shrink:0}.metric b{text-align:right;overflow-wrap:anywhere}
+.nav{margin-top:6px;align-items:stretch}.nav button{display:flex;align-items:center;justify-content:center}
+#status{font-size:.82em;padding:13px 0;color:var(--soft)}#status.warn,.warn{color:var(--alert)}
+
+.metric{flex-wrap:wrap}.metric b{margin-left:auto;max-width:100%}
+.periods{display:flex;gap:7px;margin-bottom:4px}.periods button{display:flex;justify-content:center;text-align:center;font-size:.9em;flex:1;min-width:0;padding:8px 2px}
+.periods button[aria-pressed=true]{color:var(--sheet);background:var(--teal);border:1px solid var(--teal)}
+.plan{padding:13px}.plan .number{font-size:.82em}
+.caseTitle{font-size:1em;color:var(--teal)}
+.record{display:grid;gap:7px;background:var(--sheet);padding:12px 14px;border:1px solid var(--rule);border-radius:14px}
+.record .pair{flex-wrap:wrap}.record .pair b{font-size:1em}
+.numbers{display:grid;grid-template-columns:1fr 1fr;gap:6px}.numbers div{display:grid;gap:2px;min-width:0}
+.numbers small{font-size:.84em}.numbers b{font-size:1.04em;overflow-wrap:anywhere}
+.record small{line-height:1.38}.record button{font-size:.88em}
+.record details{border:0;padding:0;margin-top:2px}
+.delta{font-weight:650;color:var(--teal)}
+@media(max-width:365px){main{padding:12px 9px}button,.box,.record{padding:10px}.numbers b{font-size:.96em}.periods{gap:4px}.periods button{font-size:.85em}.plan .number{display:none}}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.8em;color:var(--soft)}
+.legend span::before{content:"";display:inline-block;vertical-align:.09em;background:var(--c);height:.6em;width:.6em;margin-right:4px;border-radius:50%}
+
+body{font-size:var(--reading,30px);line-height:1.5}
+header{flex-wrap:wrap;gap:8px;font-size:clamp(20px,.82em,25px)}
+#crumb{font-weight:500;color:var(--soft)}
+.fontbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;width:100%;background:var(--tint);border-radius:14px;padding:5px;font-size:clamp(20px,.95em,26px)}
+.fontbar button{font-size:inherit;min-height:48px;border-radius:10px;padding:3px 6px;text-align:center;color:var(--teal);font-weight:650}
+.fontbar button:disabled{opacity:.52;cursor:default}
+.fontbar output{min-width:3.55em;text-align:center}
+small,.hint,p,button small,.txt small,.metric,.minor,.legend,#status,.record small,.numbers small,.record button,.periods button{font-size:.92em}
+.metric{align-items:flex-start;gap:3px 9px}.metric span{flex-shrink:1;overflow-wrap:anywhere}.metric b{min-width:0}
+.numbers b{font-size:1.07em}.hint{color:var(--soft);margin:0}.save,.results{display:grid;gap:10px;min-width:0}
+.switches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));gap:7px}
+.switches button{justify-content:center;text-align:center;padding:8px 4px;font-size:.89em}
+.switches button[aria-pressed=true]{background:var(--teal);color:var(--sheet)}
+.packet,.search{width:100%;font:inherit;background:var(--sheet);border:1px solid var(--teal);border-radius:12px;padding:12px;color:var(--ink);min-width:0}
+.packet{height:5em}.periods{flex-wrap:wrap}.periods button{min-width:min(3.2em,100%)}.pair{min-width:0}
+@media(max-width:510px){.metric{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}.metric b{margin-left:0;text-align:left}.nav{flex-wrap:wrap}.nav button{min-width:100%}.numbers small{font-size:.86em}.numbers b{font-size:1em}.box,details,.record{padding:10px}.plan .number{display:none}}
+@media(max-width:359px){.numbers{grid-template-columns:1fr}.numbers div{display:flex;justify-content:space-between;align-items:baseline;gap:4px;flex-wrap:wrap}}
+.numbers{grid-template-columns:repeat(auto-fit,minmax(min(100%,4.55em),1fr));gap:6px 10px}
+.numbers b{white-space:nowrap;font-size:1em}
+.numbers>div{align-content:start}
+.periods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.periods button{min-width:0;font-size:.86em;min-height:54px;padding:5px 1px}
+@media(max-width:369px){.periods{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:475px){.bigger .periods{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rangeDates{display:flex;flex-wrap:wrap;gap:2px .4em;font-size:.86em;color:var(--soft)}
+.rangeDates span{white-space:nowrap}
+.numbers div{min-width:0}
+.record .numbers small{line-height:1.32}
+.record h2{color:var(--ink)}
+.record{grid-template-columns:minmax(0,1fr)}
+.record details{font-size:1em}
+.record .basis{font-size:.82em}
+.record .pair b,.record summary{overflow-wrap:anywhere}
+.record .metric{gap:4px;flex-wrap:wrap}
+@media(max-width:375px){.fontbar{font-size:20px}}
+.bigger .metric{display:grid;grid-template-columns:minmax(0,1fr)}.bigger .metric b{margin-left:0;text-align:left}
+</style>
+<main>
+<header><span>MOU · 03</span><span id="crumb"></span><div class="fontbar" role="group" aria-label="調整字級"><button id="smaller" type="button">字小一級</button><output id="fontNow" aria-live="polite"></output><button id="larger" type="button">字大一級</button></div></header>
+<section id="view"></section>
+<p id="status" role="status" aria-live="polite"></p>
+</main>
+<script id="market" type="application/json">__MARKET__</script>
+<script id="work" type="application/json">{}</script>
+<script>
+"use strict";
+(()=>{
+const $=id=>document.getElementById(id), market=JSON.parse($('market').textContent),work=JSON.parse($('work').textContent);
+const {slots,roles,questions,catalog,bands,themes,cases}=market,root=$('view'),status=$('status');
+const key='MOUMenu03.json:front4:'+(work.revision||'source'), clone=obj=>JSON.parse(JSON.stringify(obj));
+const weights=p=>Object.assign({},...roles.map(r=>p.layers[r])),sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+const pct=n=>Number(n.toFixed(4))+'%';
+const list=p=>roles.flatMap(r=>Object.entries(p.layers[r])).map(([s,n])=>s+' '+n+'%').join('、');
+const allocated=p=>!!p&&sum(weights(p))===100&&roles.every(r=>sum(p.layers[r])===p.targets[r]&&Object.entries(p.layers[r]).every(([s,n])=>Number.isInteger(n)&&n>0&&catalog[s]?.role===r));
+const ready=p=>allocated(p)&&p.step==='result';
+const fresh=()=>({step:'goal',prefs:{},targets:{},layers:Object.fromEntries(roles.map(r=>[r,{}])),n:0});
+const today=()=>new Date().toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
+function resume(x){
+ if(!x)return null;
+ const p={...fresh(),...clone(x)};
+ if(!Object.keys(p.prefs).length&&!sum(weights(p)))return null;
+ if(allocated(p)&&p.prefs.fund&&!([2,3].includes(questions.fund[1].indexOf(p.prefs.fund))&&!('replace' in p.prefs))&&
+ !([1,3].includes(questions.fund[1].indexOf(p.prefs.fund))&&!p.prefs.amount)){p.step='result';return p}
+ for(const k of ['goal','returns','loss'])if(!p.prefs[k]){p.step=k;return p}
+ for(const r of roles.slice(0,2))if(p.targets[r]==null){p.role=r;p.step='band';return p}
+ nextLayer(p);if(p.prefs.fund){const f=questions.fund[1].indexOf(p.prefs.fund);
+ if([1,3].includes(f)&&!p.prefs.amount)p.step='amount';else if([2,3].includes(f)&&!('replace' in p.prefs))p.step='replace'}
+ return p;
+}
+let store,raw=null,invalid=false;
+for(const name of ['localStorage','sessionStorage'])try{const s=window[name];s.setItem(key+'.check','1');s.removeItem(key+'.check');store=s;break}catch{}
+let state={member:'MOU',file_name:'MOUMenu03.json',scope:'front4',revision:0,plans:slots.map((_,i)=>resume(work.plans?.[i])),old:[]};
+try{raw=store?.getItem(key)??null;if(raw){const x=JSON.parse(raw);if(x.member!=='MOU'||x.scope!=='front4'||x.plans.length!==3||!Number.isInteger(x.revision))throw Error();state=x}}catch{invalid=true}
+let serial=0,active=-1,p,trail=[],newRound=false,busy=false,lastTouch=-1000;
+function el(tag,text,cls,parent=root){const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;parent.append(x);return x}
+function note(t,cls='',parent=root){return el('p',t,cls,parent)}
+function message(s,warn=false){status.textContent=s;status.className=warn?'warn':''}
+function frame(title,crumb='三個方案'){
+ const id=++serial;root.replaceChildren();$('crumb').textContent=crumb;
+ const h=el('h1',title);h.tabIndex=-1;if(id>1)h.focus({preventScroll:true});window.scrollTo(0,0);
+ if(invalid||!store)message(invalid?'上次的草稿格式待核，已保留原資料。':'此畫面無法暫存答案。',true);else reminder();
+}
+function button(label,fn,sub='',cls='',parent=root,mark='›',num=''){
+ const id=serial,b=el('button',null,'pair '+cls,parent);b.type='button';
+ if(num)el('span',num,'number',b).setAttribute('aria-hidden',true);
+ const tx=el('span',null,'txt',b);el('span',label,'',tx);if(sub)el('small',sub,'',tx);
+ if(mark)el('span',mark,'go',b).setAttribute('aria-hidden',true);
+ b.onclick=e=>{if(id!==serial||busy||e.detail>1)return;
+ if(e.detail&&performance.now()-lastTouch<210)return;
+ if(e.detail)lastTouch=performance.now();busy=true;
+ pressed=label;try{fn()}finally{pressed='';busy=false}};
+ return b;
+}
+function metric(parent,label,text){const row=el('div',null,'metric',parent);el('span',label,'',row);el('b',text,'',row)}
+function detail(title){const d=el('details');el('summary',title,'',d);return d}
+function commit(q,finish=false,kind=''){
+ const next=clone(state);
+ q.updated=today();q.stamp=nowTW();if(!finish)next.revision++;journal(next,active,kind||p.step,pressed);
+ if(next.target?.i===active)delete next.target;
+ // Finishing a checkbox list only marks the view. It never appends an answer.
+ q.question_id=q.step;q.slot_id=slots[active];q.phase=q.step==='result'?'completed':'draft';
+ if(!q.round_id)q.round_id=(globalThis.crypto?.randomUUID?.()||String(Date.now()))+'-'+active;
+ if(!finish)q.last_action_id=q.round_id+'-'+next.revision;
+ if(next.plans[active]&&(ready(next.plans[active])||kind||newRound)&&!finish)next.old.unshift({label:slots[active],date:next.plans[active].updated||'上次',plan:next.plans[active]});
+ next.plans[active]=q;
+ try{if(invalid||!store||store.getItem(key)!==raw)throw Error();
+ const json=JSON.stringify(next);store.setItem(key,json);if(store.getItem(key)!==json)throw Error();
+ raw=json;state=JSON.parse(json);p=clone(state.plans[active]);newRound=false;return true
+ }catch{message('未讀回這次選擇，仍停在原題。請核對本頁的儲存狀態。',true);return false}
+}
+function advance(edit){const before=clone(p),q=clone(p);edit(q);q.n=(p.n||0)+1;if(commit(q)){trail.push(before);draw()}}
+function nav(){
+ const n=el('div',null,'nav');
+ if(trail.length)button('上一步',()=>{p=trail.pop();draw()},'','minor',n,'');
+ button('回三方案',home,'','minor',n,'')
+}
+function openPlan(i,restart=false){
+ active=i;trail=[];newRound=restart;p=restart?fresh():clone(state.plans[i]||fresh());draw()
+}
+function brief(q){
+ if(!q)return '尚未開始';
+ if(ready(q))return list(q);
+ let labels={band:'比例範圍',exact:'確定比例',symbol:'挑選標的',weight:'決定比重',weightBand:'分配比重',theme:'挑選方向'};
+ return '續做 · '+(questions[q.step]?.[0]||q.role+'／'+(labels[q.step]||'配置'))+(list(q)?'　'+list(q):'')
+}
+function home(){
+ active=-1;frame('檢視與調整目標配置','v6.1');
+ const completed=state.plans.filter(ready).length;
+ button('正式目標方案',official,hasBase()?('已生效 · '+baseSummary()):(work.status||'查看目前目標或指定新草稿'),'plan');
+ if(chosen())button('新目標草稿 · '+slots[state.target.i],()=>proposal(state.target.i),list(state.plans[state.target.i]),'minor');
+ note('每案都能分配主軸、衛星、繁星。按已完成的方案，直接看結果。');
+ slots.forEach((s,i)=>{const q=state.plans[i];button(s,()=>openPlan(i),brief(q)+(q?.updated?'　'+q.updated.split(' ')[0]:''),'plan',root,'›','0'+(i+1))});
+ button('七案比較',()=>comparison(period),'','primary');
+ note('已完成 '+completed+'／3 案。隨時能比較已配好的方案和三組指數。');
+ saveBox();button('查詢舊方案',historyView,archives.length?'Excel 已有 '+archives.length+' 筆':'依日期、方案或標的查找','minor');
+}
+
+// One local journal per view. Writing to Drive requires a new, verified
+// original Work receipt. A successful clipboard operation is not a receipt.
+let pending=false,pressed='';
+const nowTW=()=>new Date(Date.now()+28800000).toISOString().slice(0,19)+'+08:00';
+const labelDate=s=>String(s||'').replace('T',' ').replace('+08:00','').replaceAll('-','/');
+const book=work.excel||{},archives=book.records||[];
+const smaller=$('smaller'),larger=$('larger'),sizeLabel=$('fontNow');
+if(smaller&&larger&&sizeLabel){
+ let px=window.innerWidth>=500?32:30;
+ try{
+  const saved=store?.getItem('MOU03.font');
+  if(saved==='large')px=window.innerWidth>=550?40:36;
+  else if(Number.isInteger(+saved)&&+saved>=24&&+saved<=40)px=+saved;
+ }catch{}
+ const setSize=(step=0)=>{
+  px=Math.max(24,Math.min(40,px+step));
+  document.body.style.setProperty('--reading',px+'px');
+  document.body.classList.toggle('bigger',px>=35);
+  sizeLabel.textContent=px+' 級';
+  smaller.disabled=px===24;larger.disabled=px===40;
+  if(step)try{store?.setItem('MOU03.font',String(px))}catch{}
+ };
+ smaller.onclick=()=>setSize(-1);larger.onclick=()=>setSize(1);setSize()
+}
+function journal(next,i,step,value){
+ next.events??=[];
+ next.events.push([nowTW(),i,step,String(value||'').slice(0,160)]);
+}
+function reminder(){
+ if(invalid||!store)return;
+ const local=state.revision>0||state.events?.length>0;
+ const n=(state.events||[]).length;
+ message(local?'本頁有 '+(n||state.revision)+' 次操作待存入 Excel。':book.revision?'已讀取 Google Drive 的 Excel，共 '+archives.length+' 筆方案紀錄。':'目前是獨立畫面。存檔請交回本戶 03。');
+}
+function pack(i,q,prior=false){
+ const data={};
+ for(const k of ['prefs','targets','layers','step','role','symbol','range','theme','n','round_id','restored','stamp','prefsFromPhoto'])if(q[k]!=null)data[k]=clone(q[k]);
+ return [i,data,prior]
+}
+function envelope(){
+ const rows=state.plans.flatMap((q,i)=>q?[pack(i,q)]:[]);
+ const old=state.old.filter(x=>slots.includes(x.label)&&x.plan).map(x=>pack(slots.indexOf(x.label),x.plan,true));
+ return '03 存入Excel '+JSON.stringify({v:6,base:book.revision||null,plans:[...old.reverse(),...rows],log:state.events||[],draft:chosen()?state.target.i:null,period:cases[period].id})
+}
+function saveBox(parent=root){
+ if(!state.revision&&!state.events?.length)return;
+ const row=el('div',null,'save',parent);
+ const send=!!book.revision&&typeof window.openai?.sendFollowUpMessage==='function';
+ const sendButton=button(send?'存入 Google Drive 的 Excel':'複製三案存檔內容',()=>{
+  if(pending)return;
+  const msg=envelope();pending=true;
+  async function go(){
+   try{
+    if(send){
+     await window.openai.sendFollowUpMessage({prompt:msg});
+     hint.textContent='已交給原對話，請查看 Excel 存檔回條。'
+    }else{
+     await navigator.clipboard.writeText(msg);
+     hint.textContent='已複製。貼回 MOU 原對話送出，收到「Excel 已存」才完成。'
+    }
+   }catch{
+    hint.textContent='請複製下框內容，貼回 MOU 的 03 原對話送出。';
+    let node=row.querySelector('textarea');
+    if(!node){node=el('textarea',null,'packet',row);node.readOnly=true;node.setAttribute('aria-label','三案存檔內容')}
+    node.value=msg;node.focus();node.select()
+   }finally{pending=false}
+  }go()
+ },'','primary',row);
+ const hint=note(send?'寫入三案與作答紀錄，正式目標不變。':'按一下複製，再貼回 MOU 原對話。收到回條後，就能從 Excel 叫回。','hint',row);
+}
+function historyView(){
+ frame('查詢舊方案','本戶歷程');
+ const versions=[...state.old.map(e=>({...e,scope:'本頁'})),...archives,...(work.history||[])];
+ if(!versions.length)note('這個畫面尚未帶入歷史紀錄。請從原對話開啟 03 讀取 Excel。');
+ if(versions.length){
+ const filters=el('div',null,'switches');const field=el('input',null,'search');field.placeholder='搜尋日期、標的或條件';field.setAttribute('aria-label',field.placeholder);
+ const results=el('div',null,'results');
+ let selected='',limit=10;
+ function display(){
+  results.replaceChildren();const word=(field.value||'').trim().toUpperCase().replaceAll('-','/');
+  const found=versions.filter(v=>(!selected||v.label===selected)&&[labelDate(v.date),v.label,list(v.plan),...Object.values(v.plan.prefs)].join(' ').toUpperCase().includes(word));
+  note('共 '+found.length+' 筆','hint',results);
+  for(const v of found.slice(0,limit)){
+   const d=el('details',null,'',results);
+   el('summary',v.label+'　'+labelDate(v.date),'',d);
+   note(v.status||v.scope||'原 03 紀錄','',d);preferences(v.plan,d);note(list(v.plan)||'尚缺完整標的與比例','',d);
+   if(v.metrics)note(v.metrics,'',d);
+   button('叫回'+v.label,()=>restoreVersion(v),'複製為草稿，保留舊版','minor',d)
+  }
+  if(found.length>limit)button('往前查 10 筆',()=>{limit+=10;display()},'','minor',results);
+ }
+ const buttons=['全部',...slots].map((s,i)=>button(s,()=>{selected=i?s:'';limit=10;buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)));display()},'','minor',filters,''));
+ buttons[0].setAttribute('aria-pressed','true');field.oninput=()=>{limit=10;display()};display()
+ }
+ button('回三方案',home,'','minor')
+}
+function restoreVersion(v){
+ const i=slots.indexOf(v.label);if(i<0)return;
+ let q=clone(v.plan);
+ if(v.partial){q={...fresh(),prefs:clone(q.prefs),role:'主軸',step:'band'};q.prefsFromPhoto=true}
+ else if(!q.step)q=resume(q);
+ if(!q||Object.entries(q.layers).some(([r,w])=>Object.keys(w).some(x=>catalog[x]?.role!==r))){message('舊標的已不在當期候選池，仍保留原紀錄供查閱。',true);return}
+ delete q.round_id;q.restored=v.id||v.date;active=i;trail=[];p=q;
+ if(commit(q,false,'叫回舊案'))draw()
+}
+function nextLayer(q){
+ for(const r of roles)if(sum(q.layers[r])<q.targets[r]){q.role=r;q.step=r==='衛星'?'theme':'symbol';delete q.theme;return}
+ q.step=q.prefsFromPhoto||!q.prefs.fund?'fund':'result';
+}
+const hints={goal:'每案都能有不同的目標。先選一個最在意的方向。',returns:'年化報酬是把多年成長換算成每年的平均複利。這是期望，實際結果會有差異。',loss:'例如 100 萬跌到 70 萬，從高點算就是跌了 30%。',fund:'這裡先記下資金安排，只做配置試算。',amount:'填的是這次打算新增的金額範圍。'};
+const explain={'主軸':'用大盤指數分散持股，當作長期配置的基礎。','衛星':'用產業、地區或風格補充主軸。剩下的比例歸繁星。','繁星':'用較小的比重放入想特別追蹤的個股或主題。'};
+function ask(title,hint){
+ frame(title,slots[active]+' · 第 '+((p.n||0)+1)+' 題');
+ if(hint)note(hint);
+ if(p.targets['繁星']!=null&&['theme','symbol','fund'].includes(p.step)){const a=el('div',null,'box');proportions(p,a);if(sum(weights(p)))note('已配 '+list(p),'',a)}
+ if(newRound)note('上次選了 '+list(state.plans[active])+'。選下第一個答案後才開始新一輪。','tip');
+}
+function simple(k){
+ const [title,choices]=questions[k];ask(title,hints[k]);
+ choices.forEach((s,i)=>button(s,()=>advance(q=>{
+ q.prefs[k]=s;
+ if(k==='goal')q.step='returns';
+ if(k==='returns')q.step='loss';
+ if(k==='loss'){q.step='band';q.role='主軸'}
+ if(k==='fund'){delete q.prefsFromPhoto;q.step=['result','amount','replace','amount'][i];delete q.prefs.amount;delete q.prefs.replace}
+ if(k==='amount')q.step=q.prefs.fund===questions.fund[1][3]?'replace':'result'
+ })))
+}
+function band(){
+ const r=p.role,limit=r==='主軸'?100:100-p.targets['主軸'];
+ ask(r+'想占股票部位的哪個範圍？',explain[r]+' 比例都以股票部位為 100%。');
+ if(r==='衛星')note('主軸 '+p.targets['主軸']+'%　剩餘 '+limit+'%','tip');
+ if(limit===0){button('衛星 0% · 繁星 0%',()=>advance(q=>{q.targets['衛星']=0;q.targets['繁星']=0;nextLayer(q)}),'主軸已占全部股票部位');return}
+ for(const [l,v] of bands){if(l>limit)continue;const h=Math.min(v,limit);
+ button(l===h?h+'%':l+'–'+h+'%',()=>advance(q=>{if(l!==h){q.range=[l,h];q.step='exact';return}
+ q.targets[r]=l;if(r==='主軸'){q.role='衛星';q.step='band'}else{q.targets['繁星']=100-q.targets['主軸']-l;nextLayer(q)}}),l===0?'這層先不配置':'')}
+}
+function exact(){
+ const r=p.role;ask('這一案的'+r+'確定要配多少？',explain[r]);
+ for(let i=p.range[0];i<=p.range[1];i++)button(i+'%',()=>advance(q=>{
+ q.targets[r]=i;
+ if(r==='主軸'){q.role='衛星';q.step='band'}
+ else{q.targets['繁星']=100-q.targets['主軸']-i;nextLayer(q)}
+ }),r==='衛星'?'繁星將占 '+(100-p.targets['主軸']-i)+'%':'')
+}
+function available(){return Object.keys(catalog).filter(s=>catalog[s].role===p.role&&!p.layers[p.role][s])}
+function theme(){
+ ask('衛星這一筆想先看哪個方向？','還有 '+remaining()+'% 可分配。先找方向，再選標的。');
+ for(const [t,syms] of [...Object.entries(themes),['看全部',available()]]){
+ const opts=syms.filter(s=>available().includes(s));if(opts.length)button(t,()=>advance(q=>{q.theme=t;q.step='symbol'}),t==='看全部'?'顯示所有尚未配置的衛星標的':opts.join('、'))}
+}
+const remaining=()=>p.targets[p.role]-sum(p.layers[p.role]);
+function symbols(){
+ ask(p.role+'還有 '+remaining()+'%，想選哪一檔？',explain[p.role]+' 選好一檔後，再決定給它多少比例。');
+ const pool=available(),allowed=p.role==='衛星'?themes[p.theme]:null;
+ for(const s of pool.filter(k=>!allowed||allowed.includes(k))){
+ const v=catalog[s];button(s+'　'+v.name,()=>advance(q=>{q.symbol=s;q.step=remaining()>10&&pool.length>1?'weightBand':'weight';q.range=[pool.length>1?1:remaining(),remaining()]}),v.why+(v.risk?'　留意 '+v.risk:''))}
+}
+function allocate(q,v){q.layers[q.role][q.symbol]=v;delete q.symbol;nextLayer(q)}
+function weightBand(){
+ const l=remaining();ask(p.symbol+' 想占股票部位多少？','全數分給這一檔，或留一部分給同層的下一檔。');
+ button('全數 '+l+'%',()=>advance(q=>allocate(q,l)),'','primary');
+ for(let i=1;i<l;i+=10){const h=Math.min(l-1,i+9);button(i+'–'+h+'%',()=>advance(q=>{q.range=[i,h];q.step='weight'}))}
+}
+function weight(){
+ ask(p.symbol+' 確定分配多少？',p.role+'還有 '+remaining()+'%。');
+ for(let i=p.range[0];i<=p.range[1];i++)button(i+'%',()=>advance(q=>allocate(q,i)),i===remaining()?'分完這一層':'同層還有 '+(remaining()-i)+'%')
+}
+function replace(){
+ const sample=!work.revision&&!work.holdings;
+ const owned=work.holdings||(sample?['示範部位 A','示範部位 B','示範部位 C']:[]),selected=p.prefs.replace||[];
+ ask(questions.replace[0],owned.length?'可複選。每勾一筆或取消一筆，都會立即記錄。':'未帶入本輪已核對的持股。可先保留全部，或回上一步改資金安排。');
+ if(sample)note('下面是試按用的三筆範例，與本人持倉分開。','tip');
+ for(const s of owned){
+ const yes=selected.includes(s);
+ const b=button((yes?'✓ 已選　':'')+s,()=>{const q=clone(p);q.prefs.replace=yes?selected.filter(x=>x!==s):[...selected,s];if(commit(q))draw()},'','',root,yes?'✓':'＋');
+ b.setAttribute('aria-pressed',String(yes))}
+ button(selected.length?'完成換出選擇':'保留全部',()=>{const q=clone(p);q.prefs.replace=selected;q.step='result';if(commit(q,true))result()},'','primary')
+}
+function draw(){
+ if(p.step==='result'){result();return}
+ if(['goal','returns','loss','fund','amount'].includes(p.step))simple(p.step);
+ else ({band,exact,theme,symbol:symbols,weightBand,weight,replace})[p.step]();
+ nav()
+}
+function proportions(q,parent){
+ const bar=el('div',null,'line',parent);bar.setAttribute('aria-hidden','true');
+ const legend=el('div',null,'legend',parent);
+ roles.forEach((r,i)=>{const n=q.targets[r]??0,c=['var(--teal)','var(--blue)','var(--gold)'][i];
+ const part=el('span',null,'',bar);part.style.width=n+'%';part.style.background=c;
+ const entry=el('span',r+' '+n+'%','',legend);entry.style.setProperty('--c',c)})
+}
+function preferences(q,parent){
+ const pref=q.prefs;
+ for(const [k,l] of Object.entries({goal:'最在意',returns:'年化期望',loss:'可承受跌幅',fund:'資金安排',amount:'預計新增',replace:'換出比較'})){
+ if(k in pref)metric(parent,l,Array.isArray(pref[k])?pref[k].join('、')||'保留全部':pref[k])
+ }
+}
+function result(){
+ if(!ready(p)){frame('這一案還有比例未分配',slots[active]);button('回三方案',home);return}
+ frame(slots[active]+'的配置','股票部位 · 100%');
+ note(p.prefs.goal?'這一案最在意的是「'+p.prefs.goal+'」。':'以下比例以股票部位為 100%。','tip');
+ const box=el('div',null,'box');proportions(p,box);
+ for(const r of roles)for(const [s,n] of Object.entries(p.layers[r])){
+ const line=el('div',null,'pair',box);const d=el('div',null,'',line);el('b',s,'',d);
+ el('small',r+' · '+(catalog[s]?.name||s),'',d);el('strong',n+'%','',line)}
+ button('預覽這案的整戶目標',()=>proposal(active),'','primary');
+ button('七案比較',()=>comparison(period),'','minor');
+ saveBox();const prefs=el('div',null,'box');el('h2','你選的條件','',prefs);preferences(p,prefs);
+ const info=detail('這些標的要留意什麼？');
+ for(const s of Object.keys(weights(p))){if(catalog[s])note(s+'　'+(catalog[s].risk||catalog[s].why),'',info)}
+ button('回三方案',home,'','primary');
+ for(let i=0;i<3;i++)if(i!==active)button(slots[i],()=>openPlan(i),brief(state.plans[i]),'minor');
+ 
+ const changes=detail('調整這一案');
+ if(p.prefs.replace)button('重新勾選換出部位',()=>{p.step='replace';trail=[];draw()},'','minor',changes);
+ for(const r of roles.filter(r=>p.targets[r]>0))button('重選'+r+'標的',()=>{
+ const q=clone(p);q.layers[r]={};nextLayer(q);p=q;trail=[];draw()
+ },'','minor',changes);
+ button('重選資金安排',()=>{p.step='fund';trail=[];draw()},'','minor',changes);
+ button('重新設計'+slots[active],()=>openPlan(active,true),'首答記錄後，舊版收在「查詢舊方案」。','minor',changes)
+}
+
+// Use the same daily account path as the original replay. All risk
+// comparisons require a complete series, common currency and common basis.
+const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
+const cov=(a,b)=>{const u=avg(a),v=avg(b);return a.reduce((s,x,j)=>s+(x-u)*(b[j]-v),0)/(a.length-1)};
+function statsFor(values,dates,high,low){
+ const r=values.slice(1).map((x,i)=>x/values[i]-1);
+ if(r.length<2)return {};
+ const sigma=Math.sqrt(cov(r,r)),down=Math.sqrt(avg(r.map(x=>Math.min(x,0)**2)));
+ const peak=values[high],trough=values[low],days=(a,b)=>Math.round((Date.parse(dates[b])-Date.parse(dates[a]))/86400000);
+ const recovered=values.findIndex((v,j)=>j>=low&&v>=peak),worst=Math.min(...r);
+ const span=days(0,r.length),annual=span>=365?(values.at(-1)/values[0])**(365.25/span)-1:null;
+ return {r,n:r.length,vol:sigma*100,worst:worst*100,worstDay:dates[1+r.indexOf(worst)],win:r.filter(x=>x>0).length/r.length*100,
+    drawDays:days(high,low),recovered:recovered>=0?dates[recovered]:null,recovery:recovered>=0?days(high,recovered):null,
+    moneyLoss:peak-trough,climb:100*(peak/trough-1),
+    annual:annual==null?null:annual*100,volY:span>=365?sigma*100*Math.sqrt(252):null,
+    sharpe:span>=365&&sigma>0?avg(r)/sigma*Math.sqrt(252):null,
+    sortino:span>=365&&down>0?avg(r)/down*Math.sqrt(252):null,
+    calmar:annual!=null&&peak>trough?annual/(1-trough/peak):null}
+}
+const finite=Number.isFinite, ratio=x=>finite(x)?x.toFixed(2):'';
+const sameBasis=(s,t)=>s?.basis&&s.basis===t?.basis&&!s.basis.includes('混合');
+function linkVT(stats,vt){
+ if(!sameBasis(stats,vt)||!finite(stats.ret)||!finite(vt.ret))return;
+ stats.excess=stats.ret-vt.ret;
+ if(!stats.r||stats.r.length!==vt.r?.length)return;
+ const a=stats.r,b=vt.r,v=cov(b,b),u=cov(a,a),ab=cov(a,b);
+ if(v>0)stats.beta=ab/v;
+ if(u>0&&v>0)stats.corr=ab/Math.sqrt(u*v);
+}
+const points=x=>finite(x)?(x>=.005?'+':'')+(Math.abs(x)<.005?0:x).toFixed(2)+' 個百分點':'';
+const capOf=q=>{const m=/^最多 (\d+)%$/.exec(q?.prefs.loss||'');return m?Number(m[1]):null};
+function compareRisk(group,c,whole){
+ const vt=group.find(item=>item[0]===5)?.[2];
+ for(const [i,label,s] of group){
+  linkVT(s,vt);
+  if(i<1||i>3)continue;
+  const q=state.plans[i-1],stock=whole?simulate(c,allocations(weights(q),false)):s;
+  s.cap=capOf(q);s.stockDD=stock.dd;
+  if(finite(s.cap)&&finite(stock.dd))s.breach=-stock.dd-s.cap;
+ }
+}
+// The two familiar numbers stay in view. Extra figures live in one disclosure.
+function signedAbs(n){return finite(n)?n.toFixed(2)+'%':''}
+function advanced(row,s,i,desc){
+ const d=el('details',null,'',row);el('summary','金額與風險明細','',d);
+ const put=(label,v,fmt=ratio)=>{if(finite(v))metric(d,label,fmt(v))};
+ put('期末金額',s.final,cash);
+ if(s.high&&s.low&&s.dd<0)metric(d,'下跌期間',s.high+' 至 '+s.low);
+ if(i!==5)put('報酬比 VT',s.excess,points);
+ if(finite(s.breach)&&finite(s.cap)&&finite(s.stockDD)){
+  const more=s.breach>.000001;
+  note('股票最大跌幅 '+signed(s.stockDD)+'，自選上限 '+s.cap+'%。'+
+   (more?'超出 '+s.breach.toFixed(2)+' 個百分點。':'在自選範圍內。'),more?'warn':'tip',d)
+ }
+ if(s.r){
+  put('最大下跌金額',s.moneyLoss,cash);
+  if(s.moneyLoss>0){
+   put('低點回到前高要漲',s.climb,signedAbs);
+   put('高點跌到低點',s.drawDays,n=>n+' 天');
+   metric(d,'回到前高',s.recovered?s.recovered+'（共 '+s.recovery+' 天）':'期末仍未回到前高')
+  }
+  put('最差單日',s.worst,n=>signed(n)+'　'+s.worstDay);
+  put('日波動',s.vol,signedAbs);put('上漲日占比',s.win,signedAbs);
+  if(i!==5){put('對 VT 的敏感度 β',s.beta);put('與 VT 的相關係數',s.corr)}
+  if(finite(s.annual)){
+   put('年化報酬',s.annual,signed);put('年化波動',s.volY,signedAbs);
+   put('夏普比率',s.sharpe);put('索提諾比率',s.sortino);put('卡瑪比率',s.calmar);
+   note('年化波動與風險比率按 252 天換算。夏普及索提諾的基準為 0。','basis',d)
+  }
+ }
+ if(i>=1&&i<=3){
+  const w=Object.entries(weights(state.plans[i-1])).sort((a,b)=>b[1]-a[1]);
+  metric(d,'股票部位最大一檔',w[0][0]+' '+w[0][1]+'%');
+  metric(d,'前三檔合計',w.slice(0,3).reduce((a,x)=>a+x[1],0)+'%');
+  put('等效標的數',1/w.reduce((a,x)=>a+(x[1]/100)**2,0));
+  note('集中度只計直接選擇的標的，未拆開 ETF 內部持股。','basis',d)
+ }
+ if(desc)note(desc,'',d);
+ if(s.basis||s.source)note([s.basis,s.source].filter(Boolean).join(' · '),'basis',d);
+}
+
+const kinds={STOCK:'股票',BOND:'債券',CASH:'現金'};
+const hasBase=()=>work.status==='已生效'&&Array.isArray(work.lines)&&work.lines.length>0&&
+ work.lines.every(l=>Number.isInteger(l.units)&&l.units>0&&kinds[l.kind])&&work.lines.reduce((a,b)=>a+b.units,0)===1e6;
+const base=()=>hasBase()?work.lines:[];
+const category=(lines,k)=>lines.filter(l=>l.kind===k).reduce((a,l)=>a+l.units,0);
+const baseSummary=()=>Object.entries(kinds).map(([k,label])=>label+' '+pct(category(base(),k)/1e4)).join('、');
+const chosen=()=>state.target&&ready(state.plans[state.target.i])&&state.target.fingerprint===list(state.plans[state.target.i]);
+let period=Math.max(0,cases.findIndex(c=>c.id==='drawdown-2026'));
+if(book.plans){
+ for(let i=0;i<3;i++)if(!raw&&book.plans[i])state.plans[i]=clone(book.plans[i]);
+ if(!raw&&Number.isInteger(book.draft)&&ready(state.plans[book.draft]))state.target={i:book.draft,fingerprint:list(state.plans[book.draft])};
+}
+function allocations(w,whole){
+ const fixed=whole?base().filter(l=>l.kind!=='STOCK'):[];
+ const equity=whole?category(base(),'STOCK'):1e6;
+ if(!equity||sum(w)!==100)return [];
+ const stocks=Object.entries(w).map(([s,n])=>({symbol:s,key:s,kind:'STOCK',units:Math.floor(equity*n/100),fraction:equity*n%100}));
+ let spare=equity-stocks.reduce((a,l)=>a+l.units,0);
+ const order=stocks.slice().sort((a,b)=>b.fraction-a.fraction);
+ for(let j=0;j<spare;j++)order[j].units++;
+ return stocks.filter(x=>x.units>0).concat(fixed)
+}
+function lineTable(lines,host){
+ for(const [kind,name] of Object.entries(kinds)){
+ const amount=category(lines,kind);
+ const group=el('div',null,'box',host);
+ el('h2',name+'　'+pct(amount/1e4),'',group);
+ for(const item of lines.filter(l=>l.kind===kind))metric(group,item.symbol,pct(item.units/1e4))
+ }
+}
+function official(){
+ frame('正式目標方案','目前生效');
+ if(hasBase()){
+ note('第 '+work.version+' 版'+(work.date?'　'+work.date.slice(0,10)+' 生效':''),'tip');
+ note('整戶合計 100%。以下是目標比例，實際持倉另在 02 查看。');
+ lineTable(base(),root)
+ }else note(work.status==='首次設定'?'尚未設定正式目標，先選一案設計草稿。':'本頁未取得已生效的整戶比例。可先做三個股票方案，正式目標由本戶原 03 唯讀帶入。','tip');
+ if(work.previousChoice){const d=detail('上次指定的草稿 · '+work.previousChoice.label);note(list(work.previousChoice.plan),'',d)}
+ el('h2','選一案作為新目標草稿');
+ note('保留現有債券與現金，僅替換股票部位。在原對話按「採用並儲存」才會更改正式目標。');
+ slots.forEach((s,i)=>{const q=state.plans[i];button((ready(q)?'預覽':'設計')+s,()=>ready(q)?proposal(i):openPlan(i),brief(q))});
+ button('七案比較',()=>comparison(period),'','primary');
+ button('回三方案',home,'','minor')
+}
+function markDraft(i){
+ if(!ready(state.plans[i]))return;
+ const next=clone(state);
+ next.target={i,fingerprint:list(next.plans[i]),at:today()};next.revision++;journal(next,i,'草稿',pressed);
+ try{
+ if(invalid||!store||store.getItem(key)!==raw)throw Error();
+ const value=JSON.stringify(next);store.setItem(key,value);if(store.getItem(key)!==value)throw Error();
+ raw=value;state=JSON.parse(raw);proposal(i)
+ }catch{message('這一案還沒存成本頁草稿，原目標保持不變。',true)}
+}
+function proposal(i){
+ const q=state.plans[i];if(!ready(q))return openPlan(i);
+ const marked=chosen()&&state.target.i===i;
+ frame('新目標草稿 · '+slots[i],'預覽');
+ const has=hasBase()&&category(base(),'STOCK')>0;
+ note(has?'以原股票比例換入這一案，債券、現金都保留。':'目前先列股票部位的 100%。原正式目標帶入後才換算整戶比例。','tip');
+ const rows=allocations(weights(q),has);
+ if(has){
+ lineTable(rows,root);
+ const delta=el('div',null,'box');el('h2','和目前正式目標相比','',delta);
+ const totals=a=>a.filter(l=>l.kind==='STOCK').reduce((acc,l)=>{acc[l.symbol]=(acc[l.symbol]||0)+l.units;return acc},{});
+ const old=totals(base()),now=totals(rows);
+ for(const s of new Set([...Object.keys(old),...Object.keys(now)])){
+ const d=((now[s]||0)-(old[s]||0))/1e4;
+ metric(delta,s,d===0?'不變':(d>0?'增加 ':'減少 ')+Number(Math.abs(d).toFixed(4))+' 個百分點')
+ }
+ }else{
+ const box=el('div',null,'box');proportions(q,box);for(const item of rows)metric(box,item.symbol,pct(item.units/1e4))
+ }
+ if(marked)note('本頁已指定'+slots[i]+'。正式目標尚未變更。','tip');
+ else button('指定'+slots[i]+'為目標草稿',()=>markDraft(i),'只記錄在本頁','primary');
+ saveBox();note('正式採用須在原 03 核對整戶預覽與重複曝險，再由本人按「採用並儲存」。');
+ button('七案比較',()=>comparison(period),'','minor');
+ button('回正式目標方案',official,'','minor');button('回三方案',home,'','minor')
+}
+// Python supplies date-aligned, TWD-valued relative daily prices. Combine the
+// fixed starting amounts first, then take drawdown on the combined path.
+function simulate(c,rows){
+ if(!rows.length||rows.reduce((a,l)=>a+l.units,0)!==1e6)return {issue:'尚未取得完整配置'};
+ const values=c.dates.map(()=>0), issues=[],bases=new Set(),sources=new Set();
+ for(const l of rows){
+ const leg=l.key.startsWith('@')?work.legs?.[c.id]?.[l.key]:c.legs[l.key];
+ if(leg?.source)sources.add(leg.source);
+ if(leg?.basis&&leg.basis!=='cash')bases.add(leg.basis);
+ if(leg?.issue||!leg?.v)issues.push(l.symbol+' '+(leg?.issue||'缺已核行情'));
+ if(!leg?.v||leg.v.length!==values.length||leg.v[0]!==market.scale)return {issue:issues.join('、')||l.symbol+' 缺期初資料'};
+ for(let j=0;j<values.length;j++){
+ const v=leg.v[j];if(!Number.isFinite(v)||v<=0||values[j]===null)values[j]=null;
+ else values[j]+=l.units*(v/market.scale)
+ }}
+ const end=values[values.length-1],issue=issues.join('、');
+ if(end===null)return {issue:issue||'缺少期末行情'};
+ const row={final:end,ret:(end/1e6-1)*100,issue,source:[...sources].join('、'),basis:bases.size>1?'混合口徑，分開閱讀':bases.has('price')?'價格報酬，未含息':bases.has('total_return')?'含息與分割調整':'名目本金'};
+ if(values.includes(null))return row;
+ let peak=values[0],h=0,dd=0,hi=0,lo=0;
+ values.forEach((v,j)=>{if(v>peak){peak=v;h=j}const loss=v/peak-1;if(loss<dd){dd=loss;hi=h;lo=j}});
+ return {...row,...statsFor(values,c.dates,hi,lo),dd:dd*100,high:c.dates[hi],low:c.dates[lo]}
+}
+const signed=n=>Number.isFinite(n)?(n>=0.005?'+':'')+(Math.abs(n)<0.005?0:n).toFixed(2)+'%':'';
+const cash=n=>'NT$ '+Math.round(n).toLocaleString('zh-TW');
+function getResult(c,index,rows){
+ const saved=work.saved?.[c.id]?.[index];
+ const unchanged=!c.year&&c.id!=='drawdown-2026'&&hasBase()&&(index===0||index>3||JSON.stringify(state.plans[index-1]?.layers)===JSON.stringify(work.plans?.[index-1]?.layers));
+ if(unchanged&&Number.isFinite(saved?.['期末報酬百分比'])){
+ const derived=simulate(c,rows);const close=finite(derived.ret)&&Math.abs(derived.ret-saved['期末報酬百分比'])<1e-6&&finite(saved['最大回撤百分比'])&&Math.abs(derived.dd-saved['最大回撤百分比'])<1e-6;return {...(close?derived:{}),ret:saved['期末報酬百分比'],dd:saved['最大回撤百分比'],final:saved['期末金額'],
+   high:saved['高點日期'],low:saved['低點日期'],basis:close?derived.basis:saved['報酬口徑'],issue:saved['主要缺項'],source:'原 03 整戶歷史回測'}
+ }
+ return simulate(c,rows)
+}
+function showRow(label,stats,desc,i,baseline){
+ const row=el('div',null,'record');
+ el('h2',label,'',row);
+ const group=el('div',null,'numbers',row);
+ for(const [name,v] of [['期末報酬',stats.ret],['最大跌幅',stats.dd]]){
+  const one=el('div',null,'',group);el('small',name,'',one);el('b',signed(v),'',one)
+ }
+ if(i!==0&&finite(stats.final)&&finite(baseline?.final)&&sameBasis(stats,baseline)){
+  const diff=Math.round(stats.final-baseline.final);
+  note(diff?'期末比原目標'+(diff>0?'多 ':'少 ')+cash(Math.abs(diff)):'期末與原目標相同（取整元）','delta',row)
+ }
+ advanced(row,stats,i,desc);
+ if(i>0&&i<4){const q=state.plans[i-1];button(ready(q)?'看'+label:label+'繼續作答',()=>openPlan(i-1),'','minor',row)}
+ if(i===0)button('正式目標方案',official,'','minor',row)
+}
+const comparable=s=>finite(s?.ret)&&finite(s?.dd)&&!s.issue;
+function originalStocks(c){
+ // No substitute or reweighting of a missing instrument. Keep the exact
+ // original share of each verified equity within its own stock sleeve.
+ const lines=base().filter(l=>l.kind==='STOCK'),total=category(lines,'STOCK');
+ if(!total)return null;
+ if(c.year&&lines.some(l=>!l.annual_key))return null;
+ const rows=lines.map(l=>({...l,key:c.year?l.annual_key:l.key,units:Math.floor(1e6*l.units/total),remainder:(1e6*l.units)%total}));
+ const order=rows.slice().sort((a,b)=>b.remainder-a.remainder);
+ for(let j=0,r=1e6-rows.reduce((n,l)=>n+l.units,0);j<r;j++)order[j].units++;
+ return simulate(c,rows)
+}
+function comparison(which=period){
+ period=which;
+ const c=cases[which],bench=['QQQ','VT','VOO'];
+ const fixed=base().filter(l=>l.kind!=='STOCK');
+ const completeFixed=fixed.every(l=>{
+  const a=work.legs?.[c.id]?.[l.key];
+  return !a?.issue&&a?.v?.length===c.dates.length&&a.v.every(n=>finite(n)&&n>0)
+ });
+ const haveStock=hasBase()&&category(base(),'STOCK')>0;
+ const whole=!c.year&&haveStock&&completeFixed;
+ frame('七案比較',whole?'整戶 · 台幣':'股票部位 · 台幣');
+ const tabs=el('div',null,'periods');
+ cases.forEach((t,j)=>{
+  const b=button(t.year?'一年':t.name.slice(0,4),()=>comparison(j),'','',tabs,'');
+  b.setAttribute('aria-pressed',String(which===j));b.title=t.name
+ });
+ el('h2',c.name,'caseTitle');
+ const when=el('div',null,'rangeDates');
+ el('span',c.start,'',when);el('span','至 '+c.end,'',when);
+ const baseline=whole?getResult(c,0,base()):haveStock?originalStocks(c):null;
+ const groups=[],waiting=[],filled=state.plans.filter(allocated).length;
+ function include(i,label,s,desc){if(comparable(s))groups.push([i,label,s,desc])}
+ if(haveStock)include(0,'原正式目標',baseline,whole?baseSummary():'原目標中的股票，按原比例換算為 100%。');
+ state.plans.forEach((q,i)=>{
+  if(!allocated(q)){waiting.push(i);return}
+  const rows=allocations(weights(q),whole);
+  include(i+1,slots[i]+(ready(q)?'':'（暫算）'),whole?getResult(c,i+1,rows):simulate(c,rows),list(q))
+ });
+ bench.forEach((s,j)=>{
+  const rows=allocations({[s]:100},whole);
+  include(j+4,s,whole?getResult(c,j+4,rows):simulate(c,rows),'股票部位全數配置於 '+s)
+ });
+ const count=groups.length;
+ const scope=whole?'整戶 100 萬元，保留原債券和現金。':c.year?'股票 100 萬元，採台、美、英共同觀察日。':haveStock?'這段期間只比較股票，起始 100 萬元。':'以股票 100 萬元試算。';
+ note(scope+'本期比較 '+count+' 組。','tip');
+ compareRisk(groups,c,whole);
+ for(const [i,label,res,desc] of groups)showRow(label,res,desc,i,comparable(baseline)?baseline:null);
+ if(count<filled+3+Number(haveStock)){
+  note('本期只列全段行情完整的組合，原方案都保留。','hint');
+  const recent=cases.findIndex(t=>t.id==='drawdown-2026');
+  if(recent!==which&&recent>=0)button('看 2026 秋季回檔',()=>comparison(recent),'','minor')
+ }
+ if(!groups.some(r=>r[0]===0))button('正式目標方案',official,'','minor');
+
+ if(waiting.length){
+ el('h2','還有 '+waiting.length+' 案待配置');
+ for(const i of waiting){const q=state.plans[i];button(slots[i],()=>openPlan(i),brief(q)+' · 已配 '+(q?sum(weights(q)):0)+'%')}
+ }
+ if(filled>=2){
+ const opts=detail('各案選擇的差異');
+ for(const [k,title] of Object.entries({goal:'目標',returns:'期望年化報酬',loss:'能承受的跌幅',fund:'資金來源'})){
+ if(state.plans.some(q=>allocated(q)&&q.prefs[k])){el('small',title,'',opts);state.plans.forEach((q,i)=>{if(allocated(q)&&q.prefs[k])metric(opts,slots[i],q.prefs[k])})}}
+ }
+ saveBox();note('期末報酬從第一天算到最後一天。最大跌幅是期間從高點到後續低點的最大跌幅。歷史試算只供比較，並非實際績效或預測。');
+ button('回三方案',home,'','primary')
+}
+home();
+})();
+</script>
+</html>

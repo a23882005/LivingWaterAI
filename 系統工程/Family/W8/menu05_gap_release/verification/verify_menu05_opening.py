@@ -46,7 +46,7 @@ def verify(member):
 
     page = run("05")
     args = page["widget_args"]
-    assert page["widget_tool"] == "open_family_menu05"
+    assert "widget_tool" not in page  # opening is native first; never auto-launch a failing iframe
     assert args == {key:page[key] for key in ("round", "revision", "selected", "groups", "actions")} | {"member": member}
     assert "原生 pressable" in page["instructions"]
     wrong = f"05｜{page['round']}｜0｜f"

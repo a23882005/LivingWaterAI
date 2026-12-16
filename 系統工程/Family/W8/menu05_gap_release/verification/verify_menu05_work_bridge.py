@@ -137,6 +137,60 @@ class Check(unittest.TestCase):
             self.assertEqual(run("05"), self.view)
             self.assertFalse((runtime / ".menu05").exists())
 
+    def test_work_message_first_answer(self):
+        sys.path[:0] = [str(ROOT / "entries"), str(ROOT / "sources"),
+                       str(ROOT.parent / "releases/menu01/v1.0.1")]
+        from mou_menu_entry import MOUWork
+        from family_conversation_lease import RECEIPT_HEADER
+        from MOU_Menu05 import mount
+        key = "MOU20001208110000"
+        receipt = RECEIPT_HEADER + "\n" + key
+        login = dict(encoding="utf-8", sha="fixture", content=f"Key {key}\nStatus 登入\n")
+        work = MOUWork(5, latest_receipt=receipt, github_login=login,
+                       files=SimpleNamespace(client_id="synthetic"))
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = Path(folder)
+            (runtime / "W8").symlink_to(ROOT)
+            directory = runtime / "private"
+            directory.mkdir(mode=0o700)
+            args = dict(read_login=lambda: login, load_runtime=lambda _: runtime)
+            def enable():
+                return mount(work, private_directory=directory, thread="test-thread",
+                             latest_receipt=receipt, **args)
+            def run(text, received=None, thread="test-thread", current=receipt):
+                return work.run(work_dir=runtime, fetch_drive=self.fail, payload=text,
+                                menu05_thread=thread, menu05_receipt=current,
+                                menu05_received=received, **args)
+            self.assertIn("data-work-message", enable().split(">")[1])
+            view = run("05")
+            row = view["current_question"]["choices"][1]
+            marker = row["message"]
+            event = dict(transport="ui/message", thread="test-thread", text=marker,
+                         message_id="fixture-message", automatic=True)
+            for invalid in (None, dict(event, automatic=False), dict(event, thread="old-thread")):
+                with self.assertRaises(ValueError):
+                    run(marker, invalid)
+            with self.assertRaises(ValueError):
+                run(marker+"x", dict(event, text=marker+"x"))
+            with self.assertRaises(PermissionError):
+                run(marker, event, thread="old-thread")
+            with self.assertRaises((ValueError, PermissionError)):
+                run(marker, event, current=receipt[:-1]+"1")
+            self.assertFalse(list(directory.iterdir()))
+            saved = run(marker, event)
+            self.assertEqual(saved, run(marker, event))
+            self.assertEqual(saved["available_actions"], [])
+            proof = saved["receipt"]
+            self.assertEqual((proof["version"], proof["revision"], proof["choice_id"]),
+                             (0, 1, row["choice_id"]))
+            self.assertFalse(proof["research_started"])
+            self.assertEqual(run("05")["current_question"]["number"], 2)
+            work.disable_menu05_messages()
+            with self.assertRaises(PermissionError):
+                run(marker, event)
+            with self.assertRaises(ValueError):
+                enable()
+
     def test_resume_and_twenty(self):
         self.tap("OPEN_OR_RESUME")
         self.slot.timeout = True

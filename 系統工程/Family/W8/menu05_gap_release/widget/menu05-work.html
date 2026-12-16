@@ -15,6 +15,39 @@
 const $ = id => document.getElementById(id);
 let origin, busy = false, model, sequence = 0;
 const pending = new Map();
+const inWork = document.documentElement?.hasAttribute?.("data-work-message");
+let canMessage = false, waiting;
+function receiveWork(v) {
+  if (!inWork || v?.transport !== "work_message_v1" || !v.round_id ||
+      !Number.isSafeInteger(v.revision) || !Array.isArray(v.available_actions) ||
+      (model && (model.round_id !== v.round_id || v.revision <= model.revision))) return;
+  clearTimeout(waiting);
+  model = v;
+  busy = false;
+  render(v);
+}
+if (inWork) addEventListener("openai:set_globals", e=>receiveWork(e.detail?.globals?.toolOutput));
+async function sendMarker(name, extra) {
+  const q = model.current_question;
+  const marker = q.choices.find(c=>c.choice_id === extra.choice_id)?.message;
+  if (busy || name !== "ANSWER" || !model.available_actions.includes(name) ||
+      q.topic_id !== extra.topic_id || q.key !== extra.key || !/^05｜W1｜[a-f0-9]{32}$/.test(marker)) return;
+  busy = true;
+  document.querySelectorAll("button").forEach(b=>b.disabled=true);
+  $("notice").textContent = "等待原對話核對存答…";
+  const before = model;
+  const uncertain = () => {
+    if (model === before) $("notice").textContent = "未確認存答，請從原對話重開 05 核對。";
+  };
+  waiting = setTimeout(uncertain, 30000);
+  try {
+    if (typeof window.openai?.sendFollowUpMessage === "function")
+      await window.openai.sendFollowUpMessage({prompt:marker});
+    else if (canMessage)
+      await rpc("ui/message",{role:"user",content:[{type:"text",text:marker}]});
+    else uncertain();
+  } catch { uncertain(); }
+}
 function rpc(method, params) {
   return new Promise((resolve, reject) => {
     const id = ++sequence;
@@ -30,6 +63,8 @@ function rpc(method, params) {
 }
 addEventListener("message", e => {
   if (e.source !== parent || e.data?.jsonrpc !== "2.0" || (origin && e.origin !== origin)) return;
+  if (inWork && e.data.method === "ui/notifications/tool-result")
+    return receiveWork(e.data.params?.structuredContent);
   if (!pending.has(e.data.id) || e.data.method) return;
   if (!origin && e.origin !== "null") origin = e.origin;
   pending.get(e.data.id)(e.data);
@@ -42,6 +77,7 @@ function button(place, title, fn, primary=false) {
   $(place).append(b);
 }
 function action(name, extra={}) {
+  if (inWork) return sendMarker(name,extra);
   const {round_id, revision, taxonomy_version} = model;
   if (model.preview) extra.preview = model.preview;
   send({action:name, action_id:crypto.randomUUID(), round_id, revision, taxonomy_version, ...extra});
@@ -66,7 +102,7 @@ function render(view) {
     li.textContent = item;
     $("selected").append(li);
   }
-  if (q) {
+  if (q && allowed.length) {
     const field = {topic_id:q.topic_id};
     if (q.key) field.key = q.key;
     if (allowed.includes("INPUT")) {
@@ -135,10 +171,19 @@ async function send(event) {
 async function connect() {
   try {
     if (window===parent) throw Error("no host");
+    if (inWork && typeof window.openai?.sendFollowUpMessage === "function") {
+      receiveWork(window.openai.toolOutput);
+      return;
+    }
     const host = await rpc("ui/initialize", {protocolVersion:"2026-01-26",
       appInfo:{name:"family-menu05",version:"1.1.19"},appCapabilities:{}});
-    if (!host?.hostCapabilities?.serverTools) throw Error("no tools");
+    if (!inWork && !host?.hostCapabilities?.serverTools) throw Error("no tools");
     parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/initialized",params:{}}, origin || "*");
+    if (inWork) {
+      canMessage = !!host?.hostCapabilities?.message?.text;
+      if (!canMessage) throw Error("no message");
+      return;
+    }
     await send({action:"OPEN_OR_RESUME",action_id:crypto.randomUUID()});
   } catch {
     $("notice").textContent = "此畫面尚未接通原對話，未變更進度。";

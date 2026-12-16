@@ -500,7 +500,7 @@ def _resume_opening(work, payload, execute, source_reader, folder):
 def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                     trusted_account_change=None,compare_holdings=False,
                     research_target_reader=None, menu05_sources=None, menu05_folder=None,
-                    menu05_host=None):
+                    menu05_host=None, menu05_message=None):
     if not hasattr(official_entry,"current_snapshot") or not hasattr(auth,"require_login"):
         raise ValueError("FAMILY_VERIFIED_ENTRY_REQUIRED")
 
@@ -551,6 +551,16 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                 "trade_authorization":"NONE"}
 
     def research_candidates(payload, *, _bridge_public_only=False):
+        if menu05_message is not None:
+            auth.require_login()
+            trial, received = menu05_message
+            if (not isinstance(payload, dict) or set(payload) != {"menu05_action", "text"}
+                    or payload["menu05_action"] != "text" or official_entry is not auth):
+                raise PermissionError("MENU05_MESSAGE_ONLY")
+            return trial.dispatch(official_entry, payload["text"], received, OPTIONS)
+        if (isinstance(payload, dict) and isinstance(payload.get("text"), str)
+                and payload["text"].strip().startswith("05｜W1｜")):
+            raise PermissionError("MENU05_INACTIVE_MARKER")
         # A verified Work can opt in without changing any household entry.
         host = menu05_host if menu05_host is not None else getattr(official_entry, "menu05_host", None)
         opening = payload in ({}, {"menu05_action": "open"}, {"menu05_action": "text", "text": "05"})

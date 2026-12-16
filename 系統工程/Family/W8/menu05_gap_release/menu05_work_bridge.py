@@ -877,25 +877,14 @@ async def serve_stdio(handlers):
         await server.run(reader, writer, server.create_initialization_options())
 
 
-def bind_work(work, private_directory, conversation_binding, *, public_search=None,
-              sources=None, normalizer=None, delivery=None, selection_only=True, attach=True):
-    """Call inside one authenticated Work. Never accept these arguments from MCP."""
-    import on_demand_public as public
-
+def _work_slot(work, private_directory, conversation_binding, *, selection_only,
+               delivery=None, normalizer=None):
     _require(work.number == 5 and work.household == "MOU" and _id(conversation_binding))
     work.require_login()
     session = work.menu05_session_key
     binding = sha256((session + "|" + conversation_binding).encode()).hexdigest()
     slot = PrivateWork(private_directory, work.household, binding,
                        delivery=delivery, normalizer=normalizer)
-
-    class BoundHost:
-        storage = slot
-
-        def verified_slot(self, entry, auth):
-            _require(entry is work and auth is work and work.number == 5
-                     and work.menu05_session_key == session and work.household == slot.household)
-            return slot
 
     slot.selection_only = selection_only
     if selection_only:
@@ -908,6 +897,26 @@ def bind_work(work, private_directory, conversation_binding, *, public_search=No
         slot.trial_baseline = prior[:2] if prior else None
         slot.trial_id = token_hex(16)
         slot.trial_enabled = True
+    return slot
+
+
+def bind_work(work, private_directory, conversation_binding, *, public_search=None,
+              sources=None, normalizer=None, delivery=None, selection_only=True, attach=True):
+    """Call inside one authenticated Work. Never accept these arguments from MCP."""
+    import on_demand_public as public
+
+    slot = _work_slot(work, private_directory, conversation_binding,
+                      selection_only=selection_only, delivery=delivery, normalizer=normalizer)
+    session = work.menu05_session_key
+
+    class BoundHost:
+        storage = slot
+
+        def verified_slot(self, entry, auth):
+            _require(entry is work and auth is work and work.number == 5
+                     and work.menu05_session_key == session and work.household == slot.household)
+            return slot
+
     host = BoundHost()
     if attach:
         work.menu05_host = host
@@ -918,7 +927,91 @@ def bind_work(work, private_directory, conversation_binding, *, public_search=No
     return handlers
 
 
-class MOUTrial:
+class _TrialReadback:
+    def receipt(self):
+        """Read back from the authoritative directory. No trial click means no proof."""
+        _require(self.enabled and self.work.number == 5 and self.work.household == "MOU"
+                 and self.work.menu05_session_key == self.session)
+        self.work.require_login()
+        slot = self.slot
+        record = _read(slot)
+        _require(record and record[2].get("trial_id") == slot.trial_id)
+        fid, version, s = record
+        expected = slot.trial_baseline
+        _require((expected is None and version == 0) or
+                 (expected is not None and fid == expected[0] and version == expected[1]+1))
+        _require(s["cursor"] == 1 and s["phase"] == "ANSWERING" and not s["job_id"]
+                 and set(s["answers"]) == {"global_diversification"})
+        ids = s["answers"]["global_diversification"]["coverage"]
+        _require(len(ids) == 1 and ids[0] in {
+            item["id"] for item in BANK["global_diversification"]["steps"][0]["allowed"]})
+        return dict(household="MOU", filename=slot.filename, version=version,
+                    revision=s["revision"], choice_id=ids[0], next_topic=_bank_current(s)[0]["id"],
+                    same_file=expected is not None, research_started=False, saved_at=s["updated_at"],
+                    event_digest=sha256(s["last_action_id"].encode()).hexdigest()[:16])
+
+    def close(self):
+        self.enabled = False
+        self.slot.trial_enabled = False
+
+
+class WorkMessageTrial(_TrialReadback):
+    """A single live Work owns the marker table. No listener or process needed."""
+    def __init__(self, work, directory, thread):
+        self.work, self.thread = work, thread
+        self.session = work.menu05_session_key
+        self.slot = _work_slot(work, directory, thread, selection_only=True)
+        self.enabled = True
+        self.actions = {}
+
+    def dispatch(self, work, text, received, options):
+        _require(self.enabled and work is self.work and work.number == 5
+                 and work.household == "MOU" and work.menu05_session_key == self.session)
+        if text == "05":
+            _require(received is None)
+            event = dict(action="OPEN_OR_RESUME", action_id=token_hex(16))
+        else:
+            # Only an exact, previously issued opaque marker can select a row.
+            # Host evidence never comes from the prompt or the component.
+            _require(isinstance(text, str) and re.fullmatch(r"05｜W1｜[a-f0-9]{32}", text)
+                     and text in self.actions and isinstance(received, dict)
+                     and received.get("transport") in ("ui/message", "sendFollowUpMessage")
+                     and received.get("thread") == self.thread
+                     and received.get("automatic") is True
+                     and received.get("text") == text and _id(received.get("message_id")))
+            event = self.actions[text]
+        view = _trial_action(self.slot, _read(self.slot), event, options)
+        view["transport"] = "work_message_v1"
+        q = view["current_question"]
+        if "ANSWER" in view["available_actions"]:
+            if not self.actions:
+                for choice in q["choices"]:
+                    action_id = token_hex(16)
+                    marker = "05｜W1｜" + action_id
+                    self.actions[marker] = dict(
+                        action="ANSWER", action_id=action_id, round_id=view["round_id"],
+                        revision=view["revision"], taxonomy_version=view["taxonomy_version"],
+                        topic_id=q["topic_id"], key=q["key"], choice_id=choice["choice_id"])
+            by_choice = {a["choice_id"]: marker for marker, a in self.actions.items()}
+            for choice in q["choices"]:
+                choice["message"] = by_choice[choice["choice_id"]]
+        elif event["action"] == "ANSWER":
+            proof = self.receipt()
+            _require(proof["event_digest"] == sha256(event["action_id"].encode()).hexdigest()[:16])
+            view["receipt"] = dict(proof, transport=received["transport"],
+                                   message_digest=sha256(received["message_id"].encode()).hexdigest()[:16])
+        return view
+
+    def component(self):
+        """Private Work resource only. Disable tools/call fallback for this mode."""
+        return resource()["text"].replace('lang="zh-Hant"', 'lang="zh-Hant" data-work-message', 1)
+
+    def close(self):
+        super().close()
+        self.actions.clear()
+
+
+class MOUTrial(_TrialReadback):
     """Private ASGI adapter, created once inside an already authenticated Work.
 
     The caller must resolve Work and thread on every request from server-side
@@ -954,33 +1047,6 @@ class MOUTrial:
             security_settings=self.security, max_request_body_size=16384)
         async with manager.run():
             await manager.handle_request(scope, receive, send)
-
-    def receipt(self):
-        """Read back from the authoritative directory. No trial click means no proof."""
-        _require(self.enabled and self.work.number == 5 and self.work.household == "MOU"
-                 and self.work.menu05_session_key == self.session)
-        self.work.require_login()
-        slot = self.slot
-        record = _read(slot)
-        _require(record and record[2].get("trial_id") == slot.trial_id)
-        fid, version, s = record
-        expected = slot.trial_baseline
-        _require((expected is None and version == 0) or
-                 (expected is not None and fid == expected[0] and version == expected[1]+1))
-        _require(s["cursor"] == 1 and s["phase"] == "ANSWERING" and not s["job_id"]
-                 and set(s["answers"]) == {"global_diversification"})
-        ids = s["answers"]["global_diversification"]["coverage"]
-        _require(len(ids) == 1 and ids[0] in {
-            item["id"] for item in BANK["global_diversification"]["steps"][0]["allowed"]})
-        return dict(household="MOU", filename=slot.filename, version=version,
-                    revision=s["revision"], choice_id=ids[0], next_topic=_bank_current(s)[0]["id"],
-                    same_file=expected is not None, research_started=False, saved_at=s["updated_at"],
-                    event_digest=sha256(s["last_action_id"].encode()).hexdigest()[:16])
-
-    def close(self):
-        self.enabled = False
-        self.slot.trial_enabled = False
-
 
 def isolated_handlers(directory):
     """Local process only. No Family authentication, external providers or delivery."""

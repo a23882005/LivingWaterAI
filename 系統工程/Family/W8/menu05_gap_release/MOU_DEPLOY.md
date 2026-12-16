@@ -2,6 +2,49 @@
 
 **尚未上線。** 只限系統管理員在已登入的 MOU 原 Work 執行。不要把原串、登入回執、絕對路徑、私有檔 ID、答案或服務憑證放進公開庫、Site 設定、瀏覽器參數或 PR 記錄。
 
+## 優先路徑｜沿用原 Work.run，無新服務
+
+只限最新 01 登入的 MOU 原串。已查到 MOU 曾切換對話，不能沿用舊網址。管理員須能在原 Work 讀取本人現行登入、辨識來源串和實際自動送達事件、掛入原畫面元件，並核定下文第 2 節的權威私有目錄。**不需要 ASGI 或 MCP 伺服器。** 不可將普通 HTML、Sources、單次工具 RPC 成功或輸入框預填當成收件。
+
+v14 的 worker/menu05.html 有 sendFollowUpMessage 和 ui/message，但 worker/menu05-tool.js 的 validMenu05Page 只准舊卡固定格式，無法傳這次的標記。此次 Worker 日誌只有資源讀取證據。新分流不改 v14。宿主若無法證明一次點擊直接在原串完成送達，停在候選包。
+
+在本目錄打包至新位置，僅供私有候選載入，不能覆蓋正式包。
+
+```sh
+sh stage-menu05.sh "$PRIVATE_STAGE/menu05-pilot" --in-work
+```
+
+包根的 mou_menu_entry.py 和 family_conversation_lease.py 配合 RuntimeKit(包根) 載入 runtime/core/系統工程/Family/W8。僅含本次首答依賴。sources/ 下的 MOU_Menu05.py、Arthur_Menu05.py、Joseph_Menu05.py、Lilian_Menu05.py 是各戶獨立的來源入口，後三份拒絕掛載。只由宿主核對來源檔版本後載入本戶檔案。既有 Work 必須已載入候選入口並有 enable_menu05_messages 方法，不得用新程序重建登入或借用舊串。
+
+```python
+from MOU_Menu05 import mount
+
+# 由宿主提供同一個已核 MOUWork(5)、RuntimeKit、權威專用目錄與當次登入。
+html = mount(work, load_runtime=kit, private_directory=verified_directory,
+             thread=current_thread, latest_receipt=current_receipt, read_login=read_login)
+
+def receive(text, *, thread, latest_receipt, evidence=None):
+    return work.run(work_dir=original_work_dir, load_runtime=kit, fetch_drive=None,
+                    payload=text, menu05_thread=thread, menu05_receipt=latest_receipt,
+                    menu05_received=evidence, read_login=read_login)
+
+opening = receive("05", thread=current_thread, latest_receipt=current_receipt)
+```
+
+把 html 和 opening 作為同一元件的資源與 structuredContent。只在本次 05 內使用。原 Work 保留 WorkMessageTrial 的隨機標記表，每個標記固定對應一個首題選項、輪次、分類版及 revision。元件僅送 `05｜W1｜<32 位小寫十六進位>`。回件走原元件的 toolOutput 或 ui/notifications/tool-result。若宿主僅提供文字提示，無法套用此契約。
+
+`evidence` 是**本候選要求的宿主映射**，ChatGPT 並未保證提供這個物件。宿主須從實際送達紀錄取得 transport（ui/message 或 sendFollowUpMessage）、thread、message_id、text、automatic（確實一點直接送達才為 True）。不可從提示文字、HTML 或 RPC 成功自行補欄。每次重新核對當前 01 回執與事件所屬原串。只有原畫面實點「全球不含美國」後才接收以下回呼，不能人工代填。
+
+```python
+view = receive(delivered_text, thread=verified_event_thread,
+               latest_receipt=fresh_receipt, evidence=verified_event)
+proof = view["receipt"]
+assert proof["choice_id"] == "world_ex_us" and proof["next_topic"] == "regional_index"
+assert not proof["research_started"] and view["current_question"]["number"] == 2
+```
+
+核對同串 message_digest、event_digest、version、revision 與第二題實際顯示。以讀回為準。舊輪、既有答案或 completed 都不試寫。第二題停止，沒有 START 權限。回退時解除這次元件和事件分流，呼叫 `work.disable_menu05_messages()`，繼續原版本並保留 JSON。以下 MCP 路徑僅為備選，不得同時掛載。
+
 ## 1. 現有入口和執行邊界
 
 | 位置 | 已核對的事實 | 操作界線 |
@@ -13,7 +56,7 @@
 
 **唯一需要交接的權限**是能管理 MOU 原 Work 的 Python 執行環境和該串工具路由，並可核定本戶正式儲存的管理員。單有 Arthur Site 擁有者、GitHub 合併權或 Library 搜尋權不能完成。此處只查到同名 Library 檔中繼資料 v1，未驗證為正式進度或可寫目錄。
 
-## 2. 啟用前先核實
+## 2. 備選 MCP 路徑啟用前先核實
 
 1. 限已授權、可在原 Work 內註冊 MCP Apps 的 Python 宿主。它必須提供目前已核實的 MOUWork(5)、伺服端原串識別、可信的既有私有路由和儲存映射。每一請求重新核登入有效性、戶別與該原串。不得拿瀏覽器提供的 conversation_id、網址、email 或 member 代替。MOUWork.require_login() 只重用當次 Work，不能獨自判定新請求來自哪一串。
 2. 只接受已核准的權威 POSIX 專用目錄（工作程序所有、0700、支援 flock、同目錄硬連結與原子替換）。必須事先核對既有檔案映射。**若正式檔只在 Library 而無此映射，停止。** 不得另建空目錄、下載副本、將 Library ID 當 POSIX ID 或試寫 Sources。原生 Library 僅能由獲授權宿主依已綁目錄、原 ID 與 expected_current_version 原子更新，這個 POSIX 實作沒有 Library 授權。

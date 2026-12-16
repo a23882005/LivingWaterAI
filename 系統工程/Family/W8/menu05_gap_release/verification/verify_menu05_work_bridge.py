@@ -21,7 +21,7 @@ class Slot:
     directory_id = "synthetic"
     conversation_binding = "thread-a"
     record = None
-    receipt = None
+    writes = 0
     timeout = False
     delivered = False
     calls = 0
@@ -40,6 +40,7 @@ class Slot:
         if expected != (self.record[:2] if self.record else None):
             raise FileExistsError
         fid, version = (expected[0], expected[1]+1) if expected else (token_hex(8), 0)
+        self.writes += 1
         self.record = (fid, version, json.loads(json.dumps(data)))
         if self.timeout:
             self.timeout = False
@@ -80,16 +81,6 @@ class Slot:
         if self.delivered:
             return dict(binding, message_id="synthetic-message")
 
-    def finish(self, name, expected, receipt):
-        if expected != self.record[:2] or receipt["round_id"] != self.record[2]["round_id"]:
-            raise FileExistsError
-        self.receipt = receipt
-        self.record = None
-
-    def completed(self, rid):
-        return self.receipt if self.receipt and self.receipt["round_id"] == rid else None
-
-
 class Check(unittest.TestCase):
     def setUp(self):
         self.slot = Slot()
@@ -106,6 +97,8 @@ class Check(unittest.TestCase):
     def tap(self, action, **extra):
         event = dict(action=action, action_id=token_hex(16), **extra)
         if action != "OPEN_OR_RESUME":
+            if "preview" in self.view:
+                event["preview"] = self.view["preview"]
             for k in ("revision", "taxonomy_version", "round_id"):
                 event[k] = self.view[k]
             if action in ("ANSWER", "SKIP", "SET_SELECTED", "NEXT", "INPUT", "DEFER", "OVERVIEW"):
@@ -221,13 +214,17 @@ class Check(unittest.TestCase):
         saved = self.slot.record
         self.slot.delivered = True
         self.tap("GET_RESULT")
-        self.assertEqual(self.view["status"], "CLEARED")
-        self.assertIsNone(self.slot.record)
+        self.assertEqual(self.view["status"], "completed")
+        completed = self.slot.record
+        self.assertEqual(saved[2]["answers"], completed[2]["answers"])
         self.tap("OPEN_OR_RESUME")
+        self.assertIn("全球不含美國", self.view["previous"]["selected"][0])
+        self.assertEqual(self.slot.record, completed)
+        self.tap("SET_SELECTED", choice_id="a", set_selected=True)
         new = self.slot.record
-        self.assertEqual(self.call(start)["status"], "CLEARED")
-        with self.assertRaises(FileExistsError):
-            self.slot.finish("MOU_Menu05.json", saved[:2], self.slot.receipt)
+        self.assertEqual(new[:2], (completed[0], completed[1]+1))
+        self.assertEqual(new[2]["draft"], ["a"])
+        self.assertEqual(self.call(start)["status"], "completed")
         self.assertEqual(new, self.slot.record)
         self.assertEqual((self.slot.calls, len(self.queries)), (1, 1))
 
@@ -270,6 +267,58 @@ class Check(unittest.TestCase):
         self.assertEqual(self.queries[0]["market"], "ex_us")
         self.assertEqual(self.slot.response["questions"][1]["topic"], "分散風險")
         self.assertEqual(self.view["status"], "READY")
+
+        # Complete A, browse twice and skip without touching its bytes.
+        from unittest.mock import patch
+        self.slot.delivered = True
+        self.tap("GET_RESULT")
+        a = deepcopy(self.slot.record)
+        writes = self.slot.writes
+        self.assertEqual(a[2]["phase"], "completed")
+        self.assertEqual(a[2]["answers"]["risk"]["focus"], ["sector"])
+        other = self.tap("OPEN_OR_RESUME")
+        self.assertTrue(other["previous"]["date"])
+        self.assertIn("產業集中", other["previous"]["selected"][1])
+        self.tap("SKIP")
+        self.tap("REVIEW")
+        self.assertNotIn("START", self.view["available_actions"])
+        self.tap("OPEN_OR_RESUME")
+        self.tap("SKIP")
+        with self.assertRaises(ValueError):
+            self.tap("ANSWER", choice_id="invalid")
+        with patch.object(self.slot, "cas", side_effect=TimeoutError), self.assertRaises(TimeoutError):
+            self.tap("ANSWER", choice_id="jp")
+        self.assertEqual((self.slot.record, self.slot.writes), (a, writes))
+        self.assertEqual(self.view["previous"], other["previous"])
+        event = self.event
+        with self.assertRaises(ValueError):
+            self.call(dict(event, preview=event["preview"]+"x"))
+        with patch.object(self.slot, "conversation_binding", "thread-b"), self.assertRaises(ValueError):
+            self.call(event)
+        with patch.object(self.work, "household", "Arthur"), self.assertRaises(ValueError):
+            self.call(event)
+        self.assertEqual(self.slot.record, a)
+
+        # Simulate another window committing B between our read and CAS.
+        self.view = other
+        cas = self.slot.cas
+        def race(name, expected, data):
+            with patch.object(self.slot, "cas", cas):
+                self.call(event)
+            cas(name, expected, data)
+        with patch.object(self.slot, "cas", race), self.assertRaises(ValueError):
+            self.tap("ANSWER", choice_id="world")
+        loser = self.event
+        b = deepcopy(self.slot.record)
+        self.assertEqual(b[:2], (a[0], a[1]+1))
+        self.assertEqual(b[2]["answers"], {"regional_index": {"market": ["jp"]}})
+        self.assertNotEqual(a[2]["round_id"], b[2]["round_id"])
+        self.assertEqual(b[2]["previous_receipt"]["round_id"], a[2]["round_id"])
+        self.assertEqual(self.call(event), self.tap("OPEN_OR_RESUME"))
+        self.assertEqual(self.view["current_question"]["number"], 3)
+        with self.assertRaises(ValueError):
+            self.call(loser)
+        self.assertEqual((self.slot.record, self.slot.writes), (b, writes+1))
 
     def test_bank_routes_and_minimum(self):
         self.slot.use_menu05_bank = True

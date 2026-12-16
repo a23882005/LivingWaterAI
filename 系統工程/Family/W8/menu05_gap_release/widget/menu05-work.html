@@ -1,6 +1,9 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>05 尋找新標的物</title><style>:root{color-scheme:light dark;font-family:system-ui,"Noto Sans TC",sans-serif;line-height:1.55}*{box-sizing:border-box}body{margin:0;background:Canvas;color:CanvasText}main{max-width:650px;margin:auto;padding:clamp(16px,5vw,36px)}h1{font-size:1.55rem;margin:0 0 .25rem}fieldset{border:0;padding:0;margin:1rem 0}legend{font-size:1.2rem;font-weight:650;margin-bottom:1rem}.choices{display:grid;gap:.75rem}.choices button{display:block;text-align:left;width:100%;min-height:54px;padding:12px 16px;border:1px solid #3b8063;border-radius:12px;font:inherit;background:Canvas;color:CanvasText;cursor:pointer;touch-action:manipulation}.choices button:hover{border-width:2px;padding:11px 15px}.choices button:focus-visible,select:focus-visible{outline:3px solid #388af5;outline-offset:3px}.choices button[data-action="start"]{background:#146849;color:#fff}.choices button:disabled{opacity:.5;cursor:not-allowed}[hidden]{display:none!important}.note{font-size:.9rem}select{font:inherit;padding:.35rem}.result{border-left:4px solid #3b8063;padding-left:1rem}@media (prefers-color-scheme:dark){.choices button[data-action="start"]{background:#236644}}#answer{white-space:pre-wrap;overflow-wrap:anywhere}html{font-size:clamp(24px,5.4vw,28px)}textarea{width:100%;font:inherit}
 </style></head><body><main>
 <h1>05｜尋找新標的物</h1>
+<section id="previous" class="result" hidden>
+<h2>上次研究</h2><p id="date"></p><p>當時選擇的方向與條件</p>
+<ul id="prior"></ul></section>
 <p id="progress"></p>
 <p id="notice" role="status">正在接回本輪。</p>
 <div id="answer"></div>
@@ -40,10 +43,19 @@ function button(place, title, fn, primary=false) {
 }
 function action(name, extra={}) {
   const {round_id, revision, taxonomy_version} = model;
+  if (model.preview) extra.preview = model.preview;
   send({action:name, action_id:crypto.randomUUID(), round_id, revision, taxonomy_version, ...extra});
 }
 function render(view) {
   const q = view.current_question, allowed = view.available_actions;
+  $("previous").hidden = !view.previous;
+  $("date").textContent = view.previous?.date || "";
+  $("prior").replaceChildren();
+  for (const item of view.previous?.selected || []) {
+    const li = document.createElement("li");
+    li.textContent = item;
+    $("prior").append(li);
+  }
   $("notice").textContent = view.message;
   $("answer").textContent = view.result || "";
   $("progress").textContent = q ? "第 "+q.number+" 題，共 "+q.total+" 題" : "";
@@ -112,7 +124,7 @@ async function send(event) {
         (model && (model.round_id !== v.round_id || v.revision < model.revision))) throw Error("stale");
     render(v);
     model = v;
-    if (["QUEUED","READY","DELIVERED"].includes(v.status))
+    if (["QUEUED","READY"].includes(v.status))
       setTimeout(()=>{if(model===v && !busy) action("GET_RESULT");},0);
   } catch {
     $("notice").textContent = "尚未確認回件。可重試同一次操作。";

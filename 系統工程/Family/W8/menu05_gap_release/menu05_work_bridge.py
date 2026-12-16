@@ -5,7 +5,8 @@ slot must enforce unique membership in the verified directory and CAS on
 both create and replace. Result storage and delivery are separate from JSON.
 See 04_尋找新標的物.md for the host contract.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import hmac
 from hashlib import sha256
 from secrets import token_hex
 import re
@@ -21,13 +22,13 @@ ACTIONS = {
     "ANSWERING": ["ANSWER", "REVIEW"], "REVIEW": ["RESELECT", "START"],
     "QUEUED": ["GET_RESULT"], "RETRY": ["GET_RESULT"], "RUNNING": ["GET_RESULT"],
     "NEEDS_INPUT": ["SUPPLEMENT"], "READY": ["GET_RESULT"],
-    "DELIVERED": ["GET_RESULT"], "CLEARED": [],
+    "completed": [],
 }
 MESSAGES = {
     "ANSWERING": "要研究這個方向嗎？", "REVIEW": "請確認本輪方向。",
     "QUEUED": "已登記本輪研究。", "RETRY": "已確認尚未執行，可再次查看進度以重試。", "RUNNING": "研究中，請稍後查看。",
     "READY": "已有結果，等待確認原對話交付。",
-    "DELIVERED": "已交付，等待清理本輪進度。", "CLEARED": "已交付到原對話。",
+    "completed": "已交付到原對話，本輪選擇已保留。",
 }
 
 
@@ -39,7 +40,7 @@ TOOL = {
                     "additionalProperties": False, "properties": {
                         **{key: {"type": "string"} for key in (
                             "action", "action_id", "round_id", "taxonomy_version",
-                            "topic_id", "key", "answer", "text", "choice_id")},
+                            "topic_id", "key", "answer", "text", "choice_id", "preview")},
                         "set_selected": {"type": "boolean"},
                         "choice_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
                         "revision": {"type": "integer", "minimum": 0}}},
@@ -287,7 +288,7 @@ def _read(slot):
 
 
 def _save(slot, old, state, action):
-    new = dict(state, revision=old[2]["revision"] + 1 if old else 0,
+    new = dict(state, revision=state["revision"] + 1 if old else 0,
                updated_at=datetime.now(timezone.utc).isoformat(), last_action_id=action)
     expected = old[:2] if old else None
     try:
@@ -420,27 +421,78 @@ def run_research_job(slot, record, options, submit, direction):
 
 
 def confirm_delivery(slot, record):
-    """Check actual thread readback. The UI cannot submit a receipt."""
+    """Only verified readback completes the round. Keep its answers in place."""
     s = record[2]
-    _require(s["phase"] in ("READY", "DELIVERED"))
+    _require(s["phase"] == "READY")
     binding = {k: s[k] for k in ("household", "conversation_binding", "round_id",
                                 "result_id", "job_id")}
-    if s["phase"] == "READY":
-        receipt = slot.deliver_once_and_read_back(binding)
-        if not receipt or not receipt.get("message_id") or any(
-                receipt.get(k) != v for k, v in binding.items()):
-            return s
-        record, won = _save(slot, record, dict(s, phase="DELIVERED",
-                            message_id=receipt["message_id"]), token_hex(16))
-        if not won:
-            return record[2]
-        s = record[2]
-    current = _read(slot)
-    if current != record:
-        return current[2] if current else slot.completed(s["round_id"])
-    slot.finish(_name(slot), record[:2], dict(binding, message_id=s["message_id"],
-                revision=s["revision"] + 1, phase="CLEARED", answers={}))
-    return slot.completed(s["round_id"])
+    receipt = slot.deliver_once_and_read_back(binding)
+    if not receipt or not receipt.get("message_id") or any(
+            receipt.get(k) != v for k, v in binding.items()):
+        return s
+    completed = dict(s, phase="completed", message_id=receipt["message_id"],
+                     completed_at=datetime.now(timezone.utc).isoformat(),
+                     preview_nonce=token_hex(32))
+    return _save(slot, record, completed, token_hex(16))[0][2]
+
+
+def _fresh(slot):
+    state = dict(schema_version=1, taxonomy_version=_taxonomy(slot)[0], household=slot.household,
+                 conversation_binding=slot.conversation_binding, round_id=token_hex(16),
+                 revision=0, cursor=0, answers={}, phase="ANSWERING", job_id=None, step=0)
+    if state["taxonomy_version"] == BANK_VERSION:
+        state.update(path=list(BANK), sub=0)
+    return state
+
+
+def _signature(record, body):
+    # A private random nonce belongs only to this completion. Bind navigation to
+    # the exact file version without putting file IDs or the nonce in the UI.
+    fid, version, s = record
+    payload = json.dumps([fid, version, s["round_id"], s["household"],
+                          s["conversation_binding"], s["taxonomy_version"], body])
+    return hmac.new(bytes.fromhex(s["preview_nonce"]), payload.encode(), sha256).hexdigest()
+
+
+def _preview(slot, record, state, options):
+    # A signed cursor lets a read-only preview survive stateless tool calls.
+    # It never carries the previous answers or any new affirmative choice.
+    completed = record[2]
+    prior = _view(slot, dict(completed, result_id=None), options)
+    body = json.dumps({k: state[k] for k in ("round_id", "revision", "cursor", "phase", "path")
+                       if k in state}, separators=(",", ":"))
+    token = _signature(record, body) + "." + body
+    date = datetime.fromisoformat(completed["completed_at"]).astimezone(
+        timezone(timedelta(hours=8))).date().isoformat()
+    return dict(_view(slot, state, options), preview=token,
+                previous=dict(date=date, selected=prior["selected"]))
+
+
+def _resume_preview(slot, record, event):
+    token = event["preview"]
+    _require(isinstance(token, str) and len(token) < 2048)
+    tag, _, body = token.partition(".")
+    _require(hmac.compare_digest(_signature(record, body), tag))
+    state = dict(_fresh(slot), **json.loads(body))
+    _require(state["round_id"] == event["round_id"] and state["revision"] == event["revision"])
+    if state["taxonomy_version"] != BANK_VERSION:
+        state["answers"] = {t: [] for t in TOPICS[:state["cursor"]]}
+    return state
+
+
+def _persist_choice(slot, record, new, event, options):
+    old = record[2]
+    if old["phase"] == "completed":
+        if not _view(slot, new, options)["selected"]:
+            return _preview(slot, record, dict(new, revision=new["revision"]+1), options)
+        # One CAS replaces the completed round with the first real choice.
+        # No intermediate empty record, even if two windows race.
+        new["previous_receipt"] = {k: old[k] for k in (
+            "round_id", "revision", "job_id", "result_id", "message_id")}
+    current, won = _save(slot, record, new, event["action_id"])
+    if not won and current[2]["round_id"] != new["round_id"]:
+        raise ValueError("MENU05_REOPEN_REQUIRED")
+    return _view(slot, current[2], options)
 
 
 def handle_action(slot, event, options, submit, direction):
@@ -450,17 +502,16 @@ def handle_action(slot, event, options, submit, direction):
     if op == "OPEN_OR_RESUME":
         _require(set(event) == {"action", "action_id"} and _id(event["action_id"]))
         if not record:
-            s = dict(schema_version=1, taxonomy_version=_taxonomy(slot)[0], household=slot.household,
-                     conversation_binding=slot.conversation_binding, round_id=token_hex(16),
-                     cursor=0, answers={}, phase="ANSWERING", job_id=None, step=0)
-            if s["taxonomy_version"] == BANK_VERSION:
-                s.update(path=list(BANK), sub=0)
-            record, _ = _save(slot, None, s, event["action_id"])
+            record, _ = _save(slot, None, _fresh(slot), event["action_id"])
+        if record[2]["phase"] == "completed":
+            return _preview(slot, record, _fresh(slot), options)
         return _view(slot, record[2], options)
 
     fields = {"action", "action_id", "round_id", "revision", "taxonomy_version"}
     bank = _taxonomy(slot)[0] == BANK_VERSION
     step_actions = ("ANSWER", "SKIP", "SET_SELECTED", "NEXT", "INPUT", "DEFER", "OVERVIEW")
+    if "preview" in event:
+        fields.add("preview")
     if op in step_actions:
         fields.add("topic_id")
         if bank:
@@ -473,15 +524,20 @@ def handle_action(slot, event, options, submit, direction):
         fields.add("text")
     _require(set(event) == fields and _id(event["action_id"]) and _id(event["round_id"])
              and type(event["revision"]) is int and event["taxonomy_version"] == _taxonomy(slot)[0])
-    if not record or event["round_id"] != record[2]["round_id"]:
-        receipt = slot.completed(event["round_id"])
-        _require(receipt and receipt["household"] == slot.household
-                 and receipt["conversation_binding"] == slot.conversation_binding
-                 and receipt["round_id"] == event["round_id"])
-        return _view(slot, receipt, options)
+    _require(record)
     s = record[2]
+    if s["phase"] == "completed" and "preview" in event and event["round_id"] != s["round_id"]:
+        s = _resume_preview(slot, record, event)
+    elif event["round_id"] != s["round_id"]:
+        previous = s.get("previous_receipt", {})
+        _require(previous.get("round_id") == event["round_id"])
+        return _view(slot, dict(previous, phase="completed", answers={}, path=[]), options)
+    elif "preview" in event:
+        # A response to the first write may have been lost. Never reapply
+        # a preview action once the new round has actually been committed.
+        return _view(slot, s, options)
     view = _view(slot, s, options)
-    if event["revision"] != s["revision"] or event["action_id"] == s["last_action_id"]:
+    if event["revision"] != s["revision"] or event["action_id"] == s.get("last_action_id"):
         return view
     _require(op in view["available_actions"])
     new = s.copy()
@@ -499,8 +555,7 @@ def handle_action(slot, event, options, submit, direction):
             new["draft"] = [i for i in spec["choices"] if i in draft]
             if new["draft"]:
                 _choices(_taxonomy(slot)[1], topic, new["draft"])
-            record, _ = _save(slot, record, new, event["action_id"])
-            return _view(slot, record[2], options)
+            return _persist_choice(slot, record, new, event, options)
         saved = new.pop("draft", [])
         ids = saved if op == "NEXT" else _answer(spec, event)
         new["answers"] = {**s["answers"], topic: ids}
@@ -530,5 +585,4 @@ def handle_action(slot, event, options, submit, direction):
             record = run_research_job(slot, record, options, submit, direction)
             return _view(slot, record[2], options)
         return _view(slot, confirm_delivery(slot, record), options)
-    record, _ = _save(slot, record, new, event["action_id"])
-    return _view(slot, record[2], options)
+    return _persist_choice(slot, record, new, event, options)

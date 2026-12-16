@@ -146,6 +146,33 @@ def verify(member):
     assert run({"menu05_action":"resume"})["status"] == "MENU05_EXPIRED"
     assert tap(selected, 20)["status"] == "MENU05_EXPIRED"
     print(member, "跨 Work 原輪讀回、精確取消、清空、退出、舊鍵失效通過")
+    from html.parser import HTMLParser
+    class Rows(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.messages = []
+        def handle_starttag(self, tag, attrs):
+            if tag == "button":
+                self.messages.append(dict(attrs)["data-message"])
+    page = run("05")
+    dom = Rows()
+    dom.feed(page["inline_html"])
+    assert dom.messages == [i["message"] for i in page["items"] + page["actions"]]
+    assert len(set(dom.messages)) == 22 and page["title"] == "🎇 尋找新標的物"
+    assert not any(c.isdigit() for c in page["text"]) and "已選" not in page["text"]
+    assert run("選 11、14")["status"] == "MENU05_OPENING"
+    test_video = {"verified_original":True, "promotional":False, "topic":"市場環境", "title":"合成市況解說",
+                  "publisher":"隔離發行者","url":"https://example.invalid/watch/market",
+                  "reason":"說明信用利差擴大如何影響本輪的市況判讀。"}
+    for offered, expected in [([test_video], True), ([], False), ([dict(test_video, verified_original=False)], False),
+                              ([dict(test_video, url="https://example.invalid/results?q=test")], False)]:
+        page = run("05")
+        selected = tap(page, 11)
+        res = work.run(work_dir=ROOT, load_runtime=lambda _: ROOT/"runtime/core/系統工程/Family",
+                       fetch_drive=reject, public_search=reject, menu05_sources=lambda *_: {"videos":offered},
+                       payload=selected["actions"][0]["message"])
+        assert (test_video["reason"] in res["answer"]) == expected
+        assert ("延伸觀看" in res["answer"]) == expected
     print(member, "6/6 專業研究文字與 04 回件配對")
     print(member, "20/20 選項分流；複選、取消、清除、空送出、重送、續答、退出與文字備援通過")
 

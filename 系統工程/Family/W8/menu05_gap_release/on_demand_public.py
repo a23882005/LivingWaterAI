@@ -295,12 +295,18 @@ def _submit(state, context, execute, source_reader, work):
         checked = source_reader(work, state["round"], tuple(research_topics)) or {}
         if asks_amount:
             quote = _quote04(work, state, context, checked.get("menu04"))
+    has_evidence = bool(results or quote or checked.get("valuations") or checked.get("market"))
     answer = _research_answer(chosen, checked, quote, asks_amount)
     videos = _video_notes(checked.get("videos"), research_topics)
     if videos and answer:
         answer += "\n\n延伸觀看\n" + "\n\n".join(videos)
     return {"status":"MENU05_RESEARCH_REQUEST","results":results,"supplemental_videos":videos if results and not answer else [],"answer":answer,"round":state["round"],"questions":questions,
-            "context":context,"instructions":DELIVERY + " 本輪全部研究答完後，才附同串可按的「☰ Menu」（訊息 Menu）；補問或研究中不附。","trade_authorization":"NONE"}
+            "context":context,"requires_research_context":not has_evidence,
+            "instructions":DELIVERY + (
+                " 已選方向保持同輪。依 questions 先查公開資料或只補問必需條件，取得正式結果後才算完成；"
+                "同一個開始研究動作可帶齊 context 再送進本輪，不另開新輪、不顯示回 Menu。"
+                if not has_evidence else " 本輪全部研究答完後，才附同串可按的「☰ Menu」（訊息 Menu）；補問或研究中不附。"
+            ),"trade_authorization":"NONE"}
 
 def _opening(work, payload, execute, source_reader):
     # Work is already bound to one conversation. No household ledger state is used.
@@ -366,7 +372,7 @@ def _opening(work, payload, execute, source_reader):
             raw = "開始研究"
         if raw=="開始研究":
             result=_submit(state,payload.get("context",{}),execute,source_reader,work)
-            if state["selected"]:
+            if state["selected"] and not result.get("requires_research_context", False):
                 state["submitted"]=result
             return result
         if raw=="清除選擇":

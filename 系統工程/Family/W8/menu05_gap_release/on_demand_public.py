@@ -311,7 +311,11 @@ def _opening(work, payload, execute, source_reader):
             raise ValueError("INVALID_MENU05_TEXT")
         raw = raw.strip()
         state = getattr(work,"_menu05_round",None)
-        if action == "open" or (action=="text" and raw=="05"):
+        if action in ("open", "new_round") or (action=="text" and raw=="05"):
+            # During an unsubmitted 05 round, re-opening a broken display is
+            # a read/redo of the presentation, not permission to clear selections.
+            if action != "new_round" and state and state["submitted"] is None:
+                return _opening_page(state)
             state = {"round":token_hex(8),"revision":0,"selected":[],"submitted":None}
             work._menu05_round = state
             return _opening_page(state)

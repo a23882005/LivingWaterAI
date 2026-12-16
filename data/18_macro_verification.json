@@ -104,7 +104,15 @@
         "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
         "nominal_10y": 4.84,
         "nominal_2y": 4.67,
-        "response_sha256": "d69d0e462a5e7754cacc3be2222af14090a8e1e9cdf893835f49238fd4acf48e"
+        "response_sha256": "d69d0e462a5e7754cacc3be2222af14090a8e1e9cdf893835f49238fd4acf48e",
+        "nominal_yield": {
+          "provider": "US_TREASURY_DIRECT",
+          "date": "2026-12-15",
+          "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/current-month/par-yield-curve/csv/current-month.csv",
+          "nominal_10y": 4.84,
+          "nominal_2y": 4.67,
+          "response_sha256": "4155ef19f8ec4f88d2595a6cca10f765128fe09031e5fc9984169818169a5398"
+        }
       },
       "attempted_at": "2026-12-16T12:13:20.279613+00:00",
       "attempt_result": "SUCCESS",

@@ -1,0 +1,57 @@
+--- a/worker/menu05.html
++++ b/worker/menu05.html
+@@ -8,7 +8,8 @@
+ const groups = document.querySelector("#groups");
+ const actions = document.querySelector("#actions");
+ const statusLine = document.querySelector("#status");
+-let current, pendingAction = false, hostMessages = false, nextId = 0;
++let current, pendingAction, hostMessages = false, nextId = 0;
++const ACTION_UPDATE_TIMEOUT_MS = 15000;
+ const pending = new Map();
+ function rpc(method, params) {
+   const id = ++nextId;
+@@ -21,11 +22,20 @@
+ function notify(method, params) { parent.postMessage({jsonrpc:"2.0", method, params}, "*"); }
+ function hasBridge() { return typeof window.openai?.sendFollowUpMessage === "function" || hostMessages; }
+ function setEnabled() {
+-  for (const b of document.querySelectorAll("button")) b.disabled = pendingAction || !hasBridge();
++  for (const b of document.querySelectorAll("button")) b.disabled = Boolean(pendingAction) || !hasBridge();
++}
++function markUnconfirmed(attempt) {
++  if (pendingAction !== attempt) return;
++  clearTimeout(attempt.timer);
++  pendingAction = undefined;
++  setEnabled();
++  statusLine.textContent = "還沒收到結果，可以再按一次。";
+ }
+ async function send(page, action) {
+   if (page !== current || pendingAction || !hasBridge()) return;
+-  pendingAction = true;
++  const attempt = {};
++  pendingAction = attempt;
++  attempt.timer = setTimeout(() => markUnconfirmed(attempt), ACTION_UPDATE_TIMEOUT_MS);
+   setEnabled();
+   statusLine.textContent = "";
+   try {
+@@ -38,10 +48,7 @@
+     if (receipt?.isError || receipt?.error) throw Error("host rejected the message");
+     // Only a fresh Work.run reply supplies new labels and checked states.
+   } catch {
+-    if (page !== current) return;
+-    pendingAction = false;
+-    setEnabled();
+-    statusLine.textContent = "送出尚未確認，原選擇已保留。";
++    markUnconfirmed(attempt);
+   }
+ }
+ function control(page, action) {
+@@ -81,7 +88,8 @@
+       page.revision < current.revision ||
+       (page.revision === current.revision && pendingAction && !page.notice))) return;
+   current = page;
+-  pendingAction = false;
++  clearTimeout(pendingAction?.timer);
++  pendingAction = undefined;
+   statusLine.textContent = "";
+   statusLine.textContent = page.notice || "";
+   groups.replaceChildren();

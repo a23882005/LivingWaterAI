@@ -148,7 +148,8 @@ def _opening_page(state, note=None):
 
 def _attach_opening_controls(page, member):
     if page.get("status") == "MENU05_OPENING":
-        page["widget_tool"] = "open_family_menu05"
+        # The opening turn must not auto-launch an iframe before the native rows exist.
+        # Keep the same-round payload for a separately verified component integration.
         page["widget_args"] = {key: page[key] for key in ("round", "revision", "selected", "groups", "actions")}
         page["widget_args"]["member"] = member
         if page.get("notice"):
@@ -157,8 +158,8 @@ def _attach_opening_controls(page, member):
             "沿本串主選單已實按成功的訊息內原生 pressable，逐組呈現 groups 和 actions。"
             "每列顯示原 label，按一次將完整原 message 作為使用者訊息送回本串；"
             "收到後在同一個 work_dir 執行 Work.run，再以新回件重畫。"
-            "只有同一宿主已驗通操作卡時才以 widget_args 呼叫 widget_tool。"
-            "卡片開啟失敗即沿同輪原生按鍵；兩者均無法發訊時保留輪次並回報顯示錯誤。"
+            "這一則直接畫原生選項，不自動開卡片，不把文字或連結當按鍵。"
+            "若本串不能畫可發訊的原生選項，保留本輪並明說選項未顯示，不叫家人在上方勾選。"
         )
     return page
 
@@ -294,12 +295,30 @@ def _submit(state, context, execute, source_reader, work):
         checked = source_reader(work, state["round"], tuple(research_topics)) or {}
         if asks_amount:
             quote = _quote04(work, state, context, checked.get("menu04"))
+    all_sources_failed = bool(results) and all(
+        row.get("status") == "SOURCE_UNAVAILABLE" for row in results
+    )
+    has_evidence = not all_sources_failed and bool(
+        any(row.get("status") in {"RESEARCH_EVIDENCE", "RESEARCH_SCOPE"} for row in results)
+        or quote or checked.get("valuations") or checked.get("market")
+    )
     answer = _research_answer(chosen, checked, quote, asks_amount)
     videos = _video_notes(checked.get("videos"), research_topics)
     if videos and answer:
         answer += "\n\n延伸觀看\n" + "\n\n".join(videos)
     return {"status":"MENU05_RESEARCH_REQUEST","results":results,"supplemental_videos":videos if results and not answer else [],"answer":answer,"round":state["round"],"questions":questions,
-            "context":context,"instructions":DELIVERY + " 本輪全部研究答完後，才附同串可按的「☰ Menu」（訊息 Menu）；補問或研究中不附。","trade_authorization":"NONE"}
+            "context":context,"requires_research_context":not has_evidence,
+            **({"notice": "研究來源暫時無法讀取，已保留本輪勾選。請稍後按「開始研究」重試。",
+                "retry_action": _opening_page(state)["actions"][0]}
+               if all_sources_failed else {}),
+            "instructions":DELIVERY + (
+                " 本次查詢未完成，不要自動重試或回主選單；保留勾選。以 retry_action.label 顯示按鍵，按下原樣發出 retry_action.message。"
+                if all_sources_failed else ""
+            ) + (
+                " 已選方向保持同輪。依 questions 先查公開資料或只補問必需條件，取得正式結果後才算完成；"
+                "同一個開始研究動作可帶齊 context 再送進本輪，不另開新輪、不顯示回 Menu。"
+                if not has_evidence else " 本輪全部研究答完後，才附同串可按的「☰ Menu」（訊息 Menu）；補問或研究中不附。"
+            ),"trade_authorization":"NONE"}
 
 def _opening(work, payload, execute, source_reader):
     # Work is already bound to one conversation. No household ledger state is used.
@@ -311,7 +330,11 @@ def _opening(work, payload, execute, source_reader):
             raise ValueError("INVALID_MENU05_TEXT")
         raw = raw.strip()
         state = getattr(work,"_menu05_round",None)
-        if action == "open" or (action=="text" and raw=="05"):
+        if action in ("open", "new_round") or (action=="text" and raw=="05"):
+            # During an unsubmitted 05 round, re-opening a broken display is
+            # a read/redo of the presentation, not permission to clear selections.
+            if action != "new_round" and state and state["submitted"] is None:
+                return _opening_page(state)
             state = {"round":token_hex(8),"revision":0,"selected":[],"submitted":None}
             work._menu05_round = state
             return _opening_page(state)
@@ -361,7 +384,7 @@ def _opening(work, payload, execute, source_reader):
             raw = "開始研究"
         if raw=="開始研究":
             result=_submit(state,payload.get("context",{}),execute,source_reader,work)
-            if state["selected"]:
+            if state["selected"] and not result.get("requires_research_context", False):
                 state["submitted"]=result
             return result
         if raw=="清除選擇":

@@ -26,7 +26,7 @@ def verify(member):
         return run((page["items"] + page["actions"])[index]["message"])
 
     for index in range(20):
-        page = run("05")
+        page = run({"menu05_action":"new_round"})
         assert [len(group["items"]) for group in page["groups"]] == [5]*4
         assert page["selected"] == []
         labels = [item["label"] for item in page["items"]]
@@ -42,11 +42,15 @@ def verify(member):
             assert result["status"] == "NEEDS_INPUT" and "看市場" in result["text"]
         else:
             assert result["questions"][0]["topic"] == selected["selected"][0]
-        assert tap(selected, 20)["status"] == "MENU05_ALREADY_SUBMITTED"
+        if index != 19:
+            assert result["requires_research_context"]
+            assert tap(selected, 20)["requires_research_context"]
+        else:
+            assert tap(selected, 20)["status"] == "MENU05_ALREADY_SUBMITTED"
 
-    page = run("05")
+    page = run({"menu05_action":"new_round"})
     args = page["widget_args"]
-    assert page["widget_tool"] == "open_family_menu05"
+    assert "widget_tool" not in page  # opening is native first; never auto-launch a failing iframe
     assert args == {key:page[key] for key in ("round", "revision", "selected", "groups", "actions")} | {"member": member}
     assert "原生 pressable" in page["instructions"]
     wrong = f"05｜{page['round']}｜0｜f"
@@ -73,9 +77,9 @@ def verify(member):
                         fetch_drive=reject, public_search=reject, payload=message,
                         menu05_sources=lambda w, r, topics: calls.append(tuple(topics)) or {})
     assert [q["topic"] for q in submit_widget()["questions"]] == ["市場環境", "跨地區分散"]
-    assert submit_widget()["status"] == "MENU05_ALREADY_SUBMITTED"
+    assert run({"menu05_action":"resume"})["selected"] == ["市場環境","跨地區分散"]
     assert calls == [("市場環境", "跨地區分散")]
-    run("05")
+    run({"menu05_action":"new_round"})
     assert run(message)["status"] == "MENU05_EXPIRED"
     page = run({})
     empty = tap(page, 20)
@@ -90,7 +94,8 @@ def verify(member):
     assert len(two["selected"]) == 2
     result = tap(two, 20)
     assert len(result["questions"]) == 2
-    assert run("補充地區")["request"] == result
+    assert result["requires_research_context"]
+    assert run("補充地區")["status"] == "MENU05_DIRECT_REQUEST"
     assert run("Menu")["status"] == "MENU05_EXIT"
     assert tap(two, 20)["status"] == "MENU05_EXPIRED"
     fresh = run("05")
@@ -198,7 +203,7 @@ def verify(member):
                   "reason":"說明信用利差擴大如何影響本輪的市況判讀。"}
     for offered, expected in [([test_video], True), ([], False), ([dict(test_video, verified_original=False)], False),
                               ([dict(test_video, url="https://example.invalid/results?q=test")], False)]:
-        page = run("05")
+        page = run({"menu05_action":"new_round"})
         selected = tap(page, 11)
         res = work.run(work_dir=ROOT, load_runtime=lambda _: ROOT/"runtime/core/系統工程/Family",
                        fetch_drive=reject, public_search=reject, menu05_sources=lambda *_: {"videos":offered},

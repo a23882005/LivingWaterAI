@@ -1,0 +1,371 @@
+"""Opt-in Menu 05 MCP Apps handler. Only the authenticated host supplies a slot.
+
+slot.read(name) returns None or (file_id, storage_version, JSON dict). The
+slot must enforce unique membership in the verified directory and CAS on
+both create and replace. Result storage and delivery are separate from JSON.
+See 04_尋找新標的物.md for the host contract.
+"""
+from datetime import datetime, timezone
+from hashlib import sha256
+from secrets import token_hex
+import re
+
+MEMBERS = ("Arthur", "Joseph", "MOU", "Lilian")
+TOPICS = tuple("""regions regional_index theme gap substitute growth risk balance
+overlap simplify valuation market stance sectors industry single compare equity
+bonds undecided""".split())
+TAXONOMY = "05-v1.1.19"
+ACTIONS = {
+    "ANSWERING": ["ANSWER", "REVIEW"], "REVIEW": ["RESELECT", "START"],
+    "QUEUED": ["GET_RESULT"], "RETRY": ["GET_RESULT"], "RUNNING": ["GET_RESULT"],
+    "NEEDS_INPUT": ["SUPPLEMENT"], "READY": ["GET_RESULT"],
+    "DELIVERED": ["GET_RESULT"], "CLEARED": [],
+}
+MESSAGES = {
+    "ANSWERING": "要研究這個方向嗎？", "REVIEW": "請確認本輪方向。",
+    "QUEUED": "已登記本輪研究。", "RETRY": "已確認尚未執行，可再次查看進度以重試。", "RUNNING": "研究中，請稍後查看。",
+    "READY": "已有結果，等待確認原對話交付。",
+    "DELIVERED": "已交付，等待清理本輪進度。", "CLEARED": "已交付到原對話。",
+}
+
+
+RESOURCE = "ui://family/menu05-work.html"
+TOOL = {
+    "name": "menu05_work", "description": "接續本戶原對話的 05 選題與研究",
+    "_meta": {"ui": {"resourceUri": RESOURCE, "visibility": ["app"]}},
+    "inputSchema": {"type": "object", "required": ["action", "action_id"],
+                    "additionalProperties": False, "properties": {
+                        **{key: {"type": "string"} for key in (
+                            "action", "action_id", "round_id", "taxonomy_version",
+                            "topic_id", "answer", "text", "choice_id")},
+                        "set_selected": {"type": "boolean"},
+                        "choice_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
+                        "revision": {"type": "integer", "minimum": 0}}},
+}
+
+
+OPEN_TOOL = {
+    "name": "menu05_open", "description": "在原對話開啟本戶 05 選題",
+    "_meta": {"ui": {"resourceUri": RESOURCE}},
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+
+
+def resource():
+    from pathlib import Path
+    html = Path(__file__).with_name("widget") / "menu05-work.html"
+    return dict(uri=RESOURCE, mimeType="text/html;profile=mcp-app", text=html.read_text("utf-8"))
+
+
+def call_tool(handlers, arguments, name="menu05_work"):
+    _require(name == TOOL["name"] or name == OPEN_TOOL["name"] and arguments == {})
+    payload = {} if name == OPEN_TOOL["name"] else {"menu05_event": arguments}
+    view = handlers["research_candidates"](payload)
+    return {"structuredContent": view, "content": [{"type": "text", "text": view["message"]}]}
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("MENU05_BINDING_OR_EVENT_INVALID")
+
+
+def _id(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{8,128}", value)
+
+
+DEFAULT = {"choices": {"yes": {"label": "要", "include": True},
+                       "no": {"label": "不要", "include": False}}, "skip": True}
+
+
+def _taxonomy(slot):
+    # Only the verified host can add approved choices. Custom data requires
+    # a distinct immutable version, pinned for the lifetime of the round.
+    config = getattr(slot, "taxonomy", None)
+    if config is None:
+        return TAXONOMY, {}
+    _require(config["version"] and config["version"] != TAXONOMY
+             and set(config["topics"]) <= set(TOPICS))
+    return config["version"], config["topics"]
+
+
+def _answer(spec, event):
+    keys = set(event) & {"answer", "choice_id", "choice_ids"}
+    if event["action"] == "SKIP":
+        _require(not keys and spec.get("skip"))
+        return []
+    _require(len(keys) == 1)
+    key = keys.pop()
+    if key == "answer":
+        _require(event[key] in ("yes", "no"))
+    ids = event[key] if key == "choice_ids" else [event[key]]
+    _require(isinstance(ids, list) and ids and all(isinstance(i, str) for i in ids)
+             and len(set(ids)) == len(ids) and set(ids) <= set(spec["choices"])
+             and (len(ids) == 1 or spec.get("multiple") and
+                  all(spec["choices"][i]["include"] for i in ids)))
+    return [i for i in spec["choices"] if i in ids]
+
+
+def _choices(config, topic, ids):
+    spec = config.get(topic, DEFAULT)
+    _require(isinstance(ids, list))
+    checked = _answer(spec, {"action": "ANSWER", "choice_ids": ids} if ids else {"action": "SKIP"})
+    _require(checked == ids)
+    return [spec["choices"][i] for i in ids if spec["choices"][i]["include"]]
+
+
+def _name(slot):
+    _require(slot.household in MEMBERS and slot.conversation_binding and slot.directory_id)
+    return slot.household + "_Menu05.json"
+
+
+def _read(slot):
+    name = _name(slot)
+    record = slot.read(name)
+    # Under the host slot lock only a single, pinned file may be present.
+    expected = [(slot.directory_id, name, record[0])] if record else []
+    _require(slot.inventory(name) == expected)
+    if record is not None:
+        fid, version, s = record
+        _require(fid and version is not None and s["household"] == slot.household
+                 and s["conversation_binding"] == slot.conversation_binding
+                 and s["schema_version"] == 1 and s["taxonomy_version"] == _taxonomy(slot)[0]
+                 and _id(s["round_id"]) and s["phase"] in ACTIONS
+                 and type(s["revision"]) is int and s["revision"] >= 0
+                 and 0 <= s["cursor"] <= len(TOPICS)
+                 and set(s["answers"]) == set(TOPICS[:s["cursor"]]))
+        for t, ids in s["answers"].items():
+            _choices(_taxonomy(slot)[1], t, ids)
+        if s.get("draft"):
+            t = TOPICS[s["cursor"]]
+            _require(s["phase"] == "ANSWERING" and _taxonomy(slot)[1][t]["multiple"])
+            _choices(_taxonomy(slot)[1], t, s["draft"])
+    return record
+
+
+def _save(slot, old, state, action):
+    new = dict(state, revision=old[2]["revision"] + 1 if old else 0,
+               updated_at=datetime.now(timezone.utc).isoformat(), last_action_id=action)
+    expected = old[:2] if old else None
+    try:
+        slot.cas(_name(slot), expected, new)
+    except FileExistsError:
+        return _read(slot), False
+    except TimeoutError:
+        # Read back the pinned slot before considering another write.
+        pass
+    current = _read(slot)
+    if not current or current[2] != new or (old and old[0] != current[0]):
+        raise TimeoutError("MENU05_WRITE_UNCONFIRMED")
+    return current, True
+
+
+def _selected(s, config):
+    return [t for t in TOPICS if t in s["answers"] and _choices(config, t, s["answers"][t])]
+
+
+def _view(slot, s, options):
+    phase = s["phase"]
+    version, config = _taxonomy(slot)
+    selected = _selected(s, config)
+    summary = []
+    answers = s["answers"].copy()
+    if s.get("draft"):
+        t = TOPICS[s["cursor"]]
+        answers[t] = s["draft"]
+        selected.append(t)
+    for t in selected:
+        labels = [c["label"] for c in _choices(config, t, answers[t])]
+        suffix = "（" + "、".join(labels) + "）" if t in config else ""
+        summary.append(options[TOPICS.index(t)][1] + suffix)
+    actions = list(ACTIONS[phase])
+    question = None
+    message = MESSAGES.get(phase)
+    if phase == "ANSWERING":
+        i = s["cursor"]
+        spec = config.get(TOPICS[i], DEFAULT)
+        if spec.get("multiple"):
+            actions.remove("ANSWER")
+            actions.append("SET_SELECTED")
+            if s.get("draft"):
+                actions.append("NEXT")
+        if spec.get("skip"):
+            actions.append("SKIP")
+        question = dict(topic_id=TOPICS[i], number=i+1, total=len(options), text=options[i][1],
+                        multiple=bool(spec.get("multiple")), selected_ids=s.get("draft", []),
+                        choices=[dict(choice_id=k, label=c["label"]) for k,c in spec["choices"].items()])
+    if phase == "REVIEW" and not selected:
+        actions.remove("START")
+        message = "還沒選方向，請回去重選。"
+    if phase == "NEEDS_INPUT":
+        message = slot.question(s["job_id"], s["step"])
+    result = slot.result_text(s["round_id"], s["result_id"]) if s.get("result_id") else ""
+    return dict(status=phase, round_id=s["round_id"], revision=s["revision"],
+                taxonomy_version=version, current_question=question,
+                selected=summary,
+                available_actions=actions, message=message, result=result)
+
+
+def build_research_context(s, options, config):
+    selected = _selected(s, config)
+    return [dict(topic_id=t, topic=name, intent=intent, instructions=instructions,
+                 choice_ids=s["answers"][t], conditions=[
+                     c.get("parameters", {}) for c in _choices(config, t, s["answers"][t])])
+            for t, (name, _, intent, instructions) in zip(TOPICS, options, strict=True)
+            if t in selected and t != "undecided"]
+
+
+def run_research_job(slot, record, options, submit, direction):
+    """Claim one step by CAS. Recovery only reads the persisted step outcome."""
+    s = record[2]
+    key = (s["job_id"], s["step"])
+    if s["phase"] in ("QUEUED", "RETRY"):
+        record, won = _save(slot, record, dict(s, phase="RUNNING"), token_hex(16))
+        if not won:
+            return record
+        s = record[2]
+        topics = build_research_context(s, options, _taxonomy(slot)[1])
+        if not topics and not s["step"]:
+            response = dict(status="NEEDS_INPUT", text=direction)
+        else:
+            # The same trusted normalizer as direct research supplies only
+            # outstanding requests. Never forward raw supplement text to search.
+            context = dict(slot.normalize(key, topics, s.get("supplement_ref")), topics=topics)
+            indices = [TOPICS.index(t["topic_id"]) for t in topics]
+            if not indices:
+                indices = [TOPICS.index(t) for t in context["resolved_topics"]]
+                _require(indices and 19 not in indices)
+            response = submit(dict(round=s["round_id"], revision=s["revision"],
+                                   selected=indices), context)
+        if response["status"] == "MENU05_RESEARCH_REQUEST":
+            rows = response["results"]
+            missing = next((r for r in rows if r["status"] in
+                            ("NEEDS_INPUT", "NEEDS_CRITERIA")), None)
+            if missing:
+                response.update(status="MENU05_RESEARCH_PENDING",
+                                text=missing.get("question") or missing.get("message"))
+            elif any(r["status"] in ("SOURCE_UNAVAILABLE", "TOOL_FETCH_REQUIRED") for r in rows):
+                response["status"] = "AWAITING_SOURCE"
+            elif not response["requires_research_context"] and (
+                    response["answer"] or any(r["status"] == "RESEARCH_EVIDENCE" for r in rows)):
+                response["status"] = "RESEARCH_EVIDENCE"
+        slot.store_outcome(key, s["round_id"], response)
+    outcome = slot.outcome(key, s["round_id"])
+    if not outcome:
+        return record
+    status = outcome["status"]
+    if status == "NOT_EXECUTED":
+        return _save(slot, record, dict(s, phase="RETRY"), token_hex(16))[0]
+    if status in ("MENU05_RESEARCH_PENDING", "NEEDS_INPUT", "NEEDS_CRITERIA"):
+        phase = "NEEDS_INPUT"
+    elif status == "RESEARCH_EVIDENCE" and outcome.get("complete") is True:
+        _require(outcome.get("result_id"))
+        phase = "READY"
+    else:
+        return record
+    return _save(slot, record, dict(s, phase=phase, result_id=outcome.get("result_id")),
+                 token_hex(16))[0]
+
+
+def confirm_delivery(slot, record):
+    """Check actual thread readback. The UI cannot submit a receipt."""
+    s = record[2]
+    _require(s["phase"] in ("READY", "DELIVERED"))
+    binding = {k: s[k] for k in ("household", "conversation_binding", "round_id",
+                                "result_id", "job_id")}
+    if s["phase"] == "READY":
+        receipt = slot.deliver_once_and_read_back(binding)
+        if not receipt or not receipt.get("message_id") or any(
+                receipt.get(k) != v for k, v in binding.items()):
+            return s
+        record, won = _save(slot, record, dict(s, phase="DELIVERED",
+                            message_id=receipt["message_id"]), token_hex(16))
+        if not won:
+            return record[2]
+        s = record[2]
+    current = _read(slot)
+    if current != record:
+        return current[2] if current else slot.completed(s["round_id"])
+    slot.finish(_name(slot), record[:2], dict(binding, message_id=s["message_id"],
+                revision=s["revision"] + 1, phase="CLEARED", answers={}))
+    return slot.completed(s["round_id"])
+
+
+def handle_action(slot, event, options, submit, direction):
+    _require(isinstance(event, dict) and len(options) == len(TOPICS))
+    op = event.get("action")
+    record = _read(slot)
+    if op == "OPEN_OR_RESUME":
+        _require(set(event) == {"action", "action_id"} and _id(event["action_id"]))
+        if not record:
+            s = dict(schema_version=1, taxonomy_version=_taxonomy(slot)[0], household=slot.household,
+                     conversation_binding=slot.conversation_binding, round_id=token_hex(16),
+                     cursor=0, answers={}, phase="ANSWERING", job_id=None, step=0)
+            record, _ = _save(slot, None, s, event["action_id"])
+        return _view(slot, record[2], options)
+
+    fields = {"action", "action_id", "round_id", "revision", "taxonomy_version"}
+    if op in ("ANSWER", "SKIP", "SET_SELECTED", "NEXT"):
+        fields.add("topic_id")
+    if op == "SET_SELECTED":
+        fields.add("set_selected")
+    if op in ("ANSWER", "SET_SELECTED"):
+        fields.update(set(event) & {"answer", "choice_id", "choice_ids"})
+    if op == "SUPPLEMENT":
+        fields.add("text")
+    _require(set(event) == fields and _id(event["action_id"]) and _id(event["round_id"])
+             and type(event["revision"]) is int and event["taxonomy_version"] == _taxonomy(slot)[0])
+    if not record or event["round_id"] != record[2]["round_id"]:
+        receipt = slot.completed(event["round_id"])
+        _require(receipt and receipt["household"] == slot.household
+                 and receipt["conversation_binding"] == slot.conversation_binding
+                 and receipt["round_id"] == event["round_id"])
+        return _view(slot, receipt, options)
+    s = record[2]
+    view = _view(slot, s, options)
+    if event["revision"] != s["revision"] or event["action_id"] == s["last_action_id"]:
+        return view
+    _require(op in view["available_actions"])
+    new = s.copy()
+    if op in ("ANSWER", "SKIP", "SET_SELECTED", "NEXT"):
+        topic = TOPICS[s["cursor"]]
+        _require(event["topic_id"] == topic)
+        spec = _taxonomy(slot)[1].get(topic, DEFAULT)
+        if op == "SET_SELECTED":
+            _require(type(event["set_selected"]) is bool and "answer" not in event)
+            change = set(_answer(spec, event))
+            draft = set(s.get("draft", []))
+            draft = draft | change if event["set_selected"] else draft - change
+            new["draft"] = [i for i in spec["choices"] if i in draft]
+            if new["draft"]:
+                _choices(_taxonomy(slot)[1], topic, new["draft"])
+            record, _ = _save(slot, record, new, event["action_id"])
+            return _view(slot, record[2], options)
+        saved = new.pop("draft", [])
+        ids = saved if op == "NEXT" else _answer(spec, event)
+        new["answers"] = {**s["answers"], topic: ids}
+        new["cursor"] += 1
+        if new["cursor"] == len(TOPICS):
+            new["phase"] = "REVIEW"
+    elif op == "REVIEW":
+        if new.get("draft"):
+            new["answers"] = {**s["answers"], TOPICS[s["cursor"]]: new.pop("draft")}
+            new["cursor"] += 1
+        new["phase"] = "REVIEW"
+    elif op == "RESELECT":
+        new.update(phase="ANSWERING", cursor=0, answers={})
+    elif op == "START":
+        key = (slot.household, slot.conversation_binding, s["round_id"], s["revision"])
+        new.update(phase="QUEUED", job_id=sha256(repr(key).encode()).hexdigest())
+    elif op == "SUPPLEMENT":
+        text = event["text"]
+        _require(isinstance(text, str) and text.strip() and len(text) <= 500)
+        ref = slot.stage_supplement(s["job_id"], event["action_id"], text)
+        _require(_id(ref))
+        new.update(phase="QUEUED", step=s["step"]+1, supplement_ref=ref)
+    elif op == "GET_RESULT":
+        if s["phase"] in ("QUEUED", "RUNNING", "RETRY"):
+            record = run_research_job(slot, record, options, submit, direction)
+            return _view(slot, record[2], options)
+        return _view(slot, confirm_delivery(slot, record), options)
+    record, _ = _save(slot, record, new, event["action_id"])
+    return _view(slot, record[2], options)

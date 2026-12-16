@@ -499,7 +499,8 @@ def _resume_opening(work, payload, execute, source_reader, folder):
 
 def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                     trusted_account_change=None,compare_holdings=False,
-                    research_target_reader=None, menu05_sources=None, menu05_folder=None):
+                    research_target_reader=None, menu05_sources=None, menu05_folder=None,
+                    menu05_host=None):
     if not hasattr(official_entry,"current_snapshot") or not hasattr(auth,"require_login"):
         raise ValueError("FAMILY_VERIFIED_ENTRY_REQUIRED")
 
@@ -549,7 +550,35 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
                 "source":"TRUSTED_CHATGPT_ON_DEMAND_PUBLIC_SEARCH",
                 "trade_authorization":"NONE"}
 
-    def research_candidates(payload):
+    def research_candidates(payload, *, _bridge_public_only=False):
+        # A verified Work can opt in without changing any household entry.
+        host = menu05_host if menu05_host is not None else getattr(official_entry, "menu05_host", None)
+        opening = payload in ({}, {"menu05_action": "open"}, {"menu05_action": "text", "text": "05"})
+        if host is not None and (opening or
+                isinstance(payload, dict) and "menu05_event" in payload):
+            auth.require_login()
+            if not opening and set(payload) != {"menu05_event"}:
+                raise ValueError("MENU05_EVENT_ONLY")
+            slot = host.verified_slot(official_entry, auth)
+            if slot.household != official_entry.household:
+                raise ValueError("MENU05_WRONG_HOUSEHOLD")
+            spec = importlib.util.spec_from_file_location(
+                "menu05_work_bridge", Path(__file__).with_name("menu05_work_bridge.py"))
+            bridge = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(bridge)
+
+            def submit(state, context):
+                def execute(request):
+                    if "menu05_event" in request:
+                        raise ValueError("MENU05_NESTED_EVENT")
+                    private = compare_holdings and getattr(slot, "holdings_authorized", False) is True
+                    return research_candidates(request, _bridge_public_only=not private)
+                return _submit(state, context, execute, menu05_sources, official_entry)
+
+            event = payload.get("menu05_event", {"action": "OPEN_OR_RESUME",
+                                                 "action_id": token_hex(16)})
+            return bridge.handle_action(slot, event, OPTIONS, submit, DIRECTION)
+
         if payload == {} or isinstance(payload, dict) and "menu05_action" in payload:
             if menu05_folder is not None:
                 page = _resume_opening(official_entry, payload, research_candidates, menu05_sources, menu05_folder)
@@ -561,8 +590,9 @@ def public_handlers(official_entry,auth,*,trusted_public_fetcher=None,
             auth.require_login()
             return _load_menu05().run(
                 payload, fetcher=trusted_public_fetcher,
-                read_snapshot=official_entry.current_snapshot if compare_holdings else None,
-                identity=_load_holding_identity(), target_reader=research_target_reader,
+                read_snapshot=official_entry.current_snapshot if compare_holdings and not _bridge_public_only else None,
+                identity=_load_holding_identity(),
+                target_reader=None if _bridge_public_only else research_target_reader,
             )
         if not isinstance(payload,dict) or set(payload)-_ALLOWED:
             raise ValueError("INVALID_RESEARCH_PAYLOAD")

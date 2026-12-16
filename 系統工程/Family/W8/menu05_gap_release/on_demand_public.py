@@ -106,8 +106,6 @@ OPTIONS = (
     ('還沒方向', '還沒想好，先問我一個問題', 'understand', '還沒方向：只問「想先找新標的、改善手上組合，還是看市場？」選完留在 05，已說清楚的方向不重問、不讀本戶。'),
 )
 
-INTRO = ("你想了解哪些投資方向？下面都可以選，也可以同時選好幾項。\n\n"
-         "選好後按『開始研究』，活水 AI 就會依你選的方向，幫你找值得進一步了解的標的或產業、比較不同選擇，並說清楚為什麼值得看、有哪些風險，以及下一步可以查什麼。")
 DIRECTION = "想先找新標的、改善手上組合，還是看市場？"
 DELIVERY = ("留在 05，先給有證據支持的研究方向，再列基準、日期、來源、風險、翻轉條件與下一步。"
             "可回答的部分先回答，只問一個會改變結論的缺項。本人未明確要求使用本戶時只用公開資料或本人假設。"
@@ -115,14 +113,15 @@ DELIVERY = ("留在 05，先給有證據支持的研究方向，再列基準、�
 def _opening_page(state, note=None):
     selected = state["selected"]
     prefix = f"05｜{state['round']}｜{state['revision']}｜"
-    groups, items_all, text = [], [], ["🎇 尋找新標的物", INTRO]
+    groups, items_all, text = [], [], ["🎇 尋找新標的物"]
     for g, heading in enumerate(GROUPS):
         text.append(heading)
         items = []
         for i in range(5*g, 5*g+5):
             name, label, _, _ = OPTIONS[i]
             checked = i in selected
-            item = {"label": f"{OPTION_ICONS[i]} {label}" + (" ✓" if checked else ""),
+            box = "☑" if checked else "☐"
+            item = {"label": f"{box} {OPTION_ICONS[i]} {label}",
                     "message": prefix+name, "checked": checked}
             items.append(item)
             text.append(item["label"])
@@ -132,7 +131,7 @@ def _opening_page(state, note=None):
     text.extend(("開始研究", "清除選擇"))
     if note:
         text.append(note)
-    return {"status":"MENU05_OPENING","text":"\n\n".join(text),"title":text[0],"presentation": "pressable", "instructions": "沿本戶 Menu 的原生可點選項，在同一則回覆本文逐組呈現。每個完整 label 獨佔一列，列間空一行，點一次只將該項原封的 message 送回本串。底部 actions 亦同。","groups":groups,"items":items_all,"actions":footer,
+    return {"status":"MENU05_OPENING","text":"\n\n".join(text),"title":text[0],"presentation": "pressable", "instructions": "輸入 05 直接顯示標題和選項，省略進度與研究預告。沿本戶 Menu 的原生可點選項，在同一則回覆本文逐組呈現。每個完整 label 獨佔一列，列間空一行，點一次只將該項原封的 message 送回本串。底部 actions 亦同。","groups":groups,"items":items_all,"actions":footer,
             "selected":[OPTIONS[i][0] for i in selected],"round":state["round"],"revision":state["revision"]}
 
 def _quote04(work, state, context, source):

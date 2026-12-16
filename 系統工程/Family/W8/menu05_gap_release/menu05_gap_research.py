@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.11"
+RELEASE = "Family.Menu05.GapResearch.v1.1.12"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",

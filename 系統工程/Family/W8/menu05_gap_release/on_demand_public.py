@@ -76,31 +76,38 @@ def _fetch_or_handoff(fetcher,operation,query,max_items):
             "source":"TRUSTED_CHATGPT_ON_DEMAND_PUBLIC_SEARCH",
             "headlines":items,"trade_authorization":"NONE"}
 
-GROUPS = ('① 標的搜尋與配置缺口', '② 現有組合優化', '③ 市況、估值與產業機會', '④ 標的分析與產品比較')
+GROUPS = ('標的搜尋與配置缺口', '現有組合優化', '市況、估值與產業機會', '標的分析與產品比較')
+OPTION_ICONS = (
+    "🌍", "🗺️", "🔭", "🧩", "🔁",
+    "🌱", "🛡️", "⚖️", "🔗", "✂️",
+    "💎", "🌦️", "🧭", "🏭", "🔬",
+    "🔎", "🆚", "🧺", "📜", "💬",
+)
 OPTIONS = (
-    ('跨地區分散', '找能分散到多個國家或地區的 ETF。', 'fill_gap', '跨地區 ETF：已說全球、非美或其他範圍就直接查。列實際覆蓋市場、指數、集中風險和成本，不拿掛牌地當投資地區。'),
-    ('地區大盤', '找某個國家或地區的大盤 ETF。', 'fill_gap', '特定地區大盤：只在地區未提供時問地區。先驗真是大盤，再列可比候選；同區域單一產業、窄主題另列，不當成命中。'),
-    ('產業主題', '找某個產業或投資主題的股票或 ETF。', 'fill_gap', '產業／主題：用本人指定題目查相關股票與 ETF。先說是直接曝險還是只有部分成分，再列集中風險。沒指定主題只問哪一個。'),
-    ('配置缺口', '找能補足我指定資產類別或地區的標的。', 'fill_gap', '補資產或地區缺口：若家人已說缺哪塊，以該缺口找候選，不需讀帳。若是要系統找出「我缺什麼」，先釐清是對照本人持倉、核准目標，還是公開基準。三種基準清楚標示，不能互相頂替。'),
-    ('同用途替代', '找跟我指定標的用途相近的替代選項。', 'fill_gap', '同用途替代：先保留原用途、範圍與限制；家人說同指數才要求同指數。比較實際曝險、費用、流動性與追蹤。只有不同用途產品時明說，不湊候選。'),
-    ('成長補強', '用我已有的標的當起點，找可能提高長期報酬潛力的補充方向。', 'fill_gap', '提高長期報酬潛力：用本人提供的組合或按原規則以本戶正式持倉比較，找能補長期成長來源的方向。同時列額外波動、集中、匯率等代價；不拿過往報酬當預期或保證。'),
-    ('分散風險', '看看我目前的持倉，找可能降低波動或集中風險的做法。', 'fill_gap', '降波動或集中：先分清要降低全組合的價值波動，還是降低個別公司、產業或地區權重。已有指定就不問。只有成分資料時可以算集中，不可以聲稱已算出整戶波動。'),
-    ('成長與降風險', '比較兩種補強方案：一種偏成長，一種偏降低風險。', 'fill_gap', '成長方案對照降風險方案：同一組合、同截止、同幣別、同投入方式、同分母。逐欄列用途、已知曝險變化、代價與還缺什麼；新增資金與從原部位挪用分開算。只允許已說清楚的金額或比例作研究假設，不自行填定。'),
-    ('重疊曝險', '看加入新標的會不會跟原本的配置重疊，或讓某個部位更集中。', 'fill_gap', '新標的重複曝險：同口徑拆直接持股、ETF 間接持有及重複來源。涵蓋不全時列已知部分與未知項；缺權重，不報精確前後差。'),
-    ('簡化持倉', '看看哪些持倉功能太相似，有沒有更簡單或成本較低的替代。', 'fill_gap', '簡化／找較低成本替代：先對照現有標的用途及曝險，再比費用、交易成本與追蹤。費用較低但用途不同，分開說，不直接叫家人賣掉。現況與正式目標各用自己的原資料。'),
-    ('可能低估', '找目前可能被低估、值得進一步研究的標的。', 'understand', '可能低估：家人已指定市場或類型就照做；若範圍太大，問一次範圍。每個候選列估值口徑、日期、比較對象、折價可能有何原因、什麼證據會推翻。個股依產業挑適合的獲利或現金流指標；股票 ETF 看成分整體估值及覆蓋，不能以 ETF 單位價格當便宜；債券 ETF 看同信用與存續期間的殖利率、利差，不能套股票本益比。缺少足以比較的資料就不貼「低估」標籤。'),
-    ('市場環境', '了解目前市場處在什麼環境，哪些因素在影響它。', 'understand', '現在的市場環境：以 07／V70 已核、標日期的總經結果作背景；如有適用且已核的公開證據，可補公司獲利及市場廣度。分開寫讀到的事實、據此作的判斷，以及相反線索。看不到新資料就說最後可核日期，不把舊快照說成現在，也不在 05 重算 V70。'),
-    ('進攻防禦', '比較目前哪些產品偏進攻、哪些偏防禦，各有哪些風險。', 'compare', '進攻或防禦：05 直接說本輪較適合優先研究或增加哪一類曝險、哪一類先放慢，以及理由、失效條件和主要風險。比較兩類產品相對於同一個配置目的；市場線索衝突時，給可執行的條件式優先順序，不只陳列兩邊。若家人要這輪投入比例、金額或分批且正式 04 輸出可按原規則取得，留在本輪 05 引用並顯示正式結果，附適用條件與來源日期。不另造算法或金額。若正式金額未出，仍在 05 給研究與投入方向，明說哪些金額資料缺失，不只丟連結。'),
-    ('產業優先順序', '了解目前哪些產業值得優先研究，哪些反而要小心。', 'understand', '哪些產業先研究：先核市場範圍。把需求與獲利方向、估值、總經敏感度及風險放在同一比較口徑；有證據才排研究順序，反面證據一併列出。資料不齊可以並列，但不硬做市場全排行、不把短期漲幅當成推薦。'),
-    ('指定產業', '挑一個我關心的產業，比較它的估值、成長動力與下行風險。', 'understand', '分析指定產業：已給產業就直接做，沒給才問。答「目前估值、成長驅動、下行風險、什麼條件下改看法」，同日或標清楚不同資料日期。不套其他產業的評價標準。'),
-    ('單檔研究', '了解我指定的一檔股票或 ETF 投資什麼、主要風險是什麼。', 'understand', '單檔：先認本人指定的正式商品，列投資範圍、角色、主要風險與來源日期；名稱已可識別不再問代號。'),
-    ('多檔比較', '比較我指定的兩檔以上股票或 ETF。', 'compare', '多檔：以本人指定標的按同期間、幣別、成分口徑比較。哪一項不能同口徑就分開顯示，不硬比。'),
-    ('股票ETF類型', '比較不同類型的股票 ETF，例如大盤、高股息或價值型。', 'compare', '股票 ETF 類型：比較實際指數規則、底層公司／產業／地區、成本與類型風險；不把配息率當總報酬。'),
-    ('債券ETF類型', '比較不同類型的債券 ETF，看看投資範圍與風險差在哪。', 'compare', '債券 ETF 類型：以已核信用、存續期間、幣別及避險口徑比較，列利率風險、信用風險，不以配息率判高低。'),
-    ('還沒方向', '我還沒想好方向，先問我一個問題。', 'understand', '還沒方向：只問「想先找新標的、改善手上組合，還是看市場？」選完留在 05，已說清楚的方向不重問、不讀本戶。'),
+    ('跨地區分散', '找能分散到多個國家或地區的 ETF', 'fill_gap', '跨地區 ETF：已說全球、非美或其他範圍就直接查。列實際覆蓋市場、指數、集中風險和成本，不拿掛牌地當投資地區。'),
+    ('地區大盤', '找特定國家或地區的大盤 ETF', 'fill_gap', '特定地區大盤：只在地區未提供時問地區。先驗真是大盤，再列可比候選；同區域單一產業、窄主題另列，不當成命中。'),
+    ('產業主題', '找指定產業或投資主題的股票、ETF', 'fill_gap', '產業／主題：用本人指定題目查相關股票與 ETF。先說是直接曝險還是只有部分成分，再列集中風險。沒指定主題只問哪一個。'),
+    ('配置缺口', '找能補足指定資產類別或地區的標的', 'fill_gap', '補資產或地區缺口：若家人已說缺哪塊，以該缺口找候選，不需讀帳。若是要系統找出「我缺什麼」，先釐清是對照本人持倉、核准目標，還是公開基準。三種基準清楚標示，不能互相頂替。'),
+    ('同用途替代', '找與現有標的用途相近的替代選擇', 'fill_gap', '同用途替代：先保留原用途、範圍與限制；家人說同指數才要求同指數。比較實際曝險、費用、流動性與追蹤。只有不同用途產品時明說，不湊候選。'),
+    ('成長補強', '從現有持倉找提高長期報酬潛力的方向', 'fill_gap', '提高長期報酬潛力：用本人提供的組合或按原規則以本戶正式持倉比較，找能補長期成長來源的方向。同時列額外波動、集中、匯率等代價；不拿過往報酬當預期或保證。'),
+    ('分散風險', '找降低整體波動或集中風險的做法', 'fill_gap', '降波動或集中：先分清要降低全組合的價值波動，還是降低個別公司、產業或地區權重。已有指定就不問。只有成分資料時可以算集中，不可以聲稱已算出整戶波動。'),
+    ('成長與降風險', '比較偏成長和偏降低風險的兩種方案', 'fill_gap', '成長方案對照降風險方案：同一組合、同截止、同幣別、同投入方式、同分母。逐欄列用途、已知曝險變化、代價與還缺什麼；新增資金與從原部位挪用分開算。只允許已說清楚的金額或比例作研究假設，不自行填定。'),
+    ('重疊曝險', '看新增標的是否和現有持倉重疊、讓部位更集中', 'fill_gap', '新標的重複曝險：同口徑拆直接持股、ETF 間接持有及重複來源。涵蓋不全時列已知部分與未知項；缺權重，不報精確前後差。'),
+    ('簡化持倉', '找功能重複的持倉及成本較低的替代選擇', 'fill_gap', '簡化／找較低成本替代：先對照現有標的用途及曝險，再比費用、交易成本與追蹤。費用較低但用途不同，分開說，不直接叫家人賣掉。現況與正式目標各用自己的原資料。'),
+    ('可能低估', '找目前可能被低估、值得進一步研究的標的', 'understand', '可能低估：家人已指定市場或類型就照做；若範圍太大，問一次範圍。每個候選列估值口徑、日期、比較對象、折價可能有何原因、什麼證據會推翻。個股依產業挑適合的獲利或現金流指標；股票 ETF 看成分整體估值及覆蓋，不能以 ETF 單位價格當便宜；債券 ETF 看同信用與存續期間的殖利率、利差，不能套股票本益比。缺少足以比較的資料就不貼「低估」標籤。'),
+    ('市場環境', '了解目前的市場環境和主要影響因素', 'understand', '現在的市場環境：以 07／V70 已核、標日期的總經結果作背景；如有適用且已核的公開證據，可補公司獲利及市場廣度。分開寫讀到的事實、據此作的判斷，以及相反線索。看不到新資料就說最後可核日期，不把舊快照說成現在，也不在 05 重算 V70。'),
+    ('進攻防禦', '比較目前較偏進攻或防禦的產品及風險', 'compare', '進攻或防禦：05 直接說本輪較適合優先研究或增加哪一類曝險、哪一類先放慢，以及理由、失效條件和主要風險。比較兩類產品相對於同一個配置目的；市場線索衝突時，給可執行的條件式優先順序，不只陳列兩邊。若家人要這輪投入比例、金額或分批且正式 04 輸出可按原規則取得，留在本輪 05 引用並顯示正式結果，附適用條件與來源日期。不另造算法或金額。若正式金額未出，仍在 05 給研究與投入方向，明說哪些金額資料缺失，不只丟連結。'),
+    ('產業優先順序', '找值得優先研究、以及需要留意的產業', 'understand', '哪些產業先研究：先核市場範圍。把需求與獲利方向、估值、總經敏感度及風險放在同一比較口徑；有證據才排研究順序，反面證據一併列出。資料不齊可以並列，但不硬做市場全排行、不把短期漲幅當成推薦。'),
+    ('指定產業', '分析指定產業的估值、成長動力與下行風險', 'understand', '分析指定產業：已給產業就直接做，沒給才問。答「目前估值、成長驅動、下行風險、什麼條件下改看法」，同日或標清楚不同資料日期。不套其他產業的評價標準。'),
+    ('單檔研究', '看懂指定股票或 ETF 的投資內容與風險', 'understand', '單檔：先認本人指定的正式商品，列投資範圍、角色、主要風險與來源日期；名稱已可識別不再問代號。'),
+    ('多檔比較', '比較指定的兩檔以上股票或 ETF', 'compare', '多檔：以本人指定標的按同期間、幣別、成分口徑比較。哪一項不能同口徑就分開顯示，不硬比。'),
+    ('股票ETF類型', '比較不同類型的股票 ETF', 'compare', '股票 ETF 類型：比較實際指數規則、底層公司／產業／地區、成本與類型風險；不把配息率當總報酬。'),
+    ('債券ETF類型', '比較不同類型的債券 ETF', 'compare', '債券 ETF 類型：以已核信用、存續期間、幣別及避險口徑比較，列利率風險、信用風險，不以配息率判高低。'),
+    ('還沒方向', '還沒想好，先問我一個問題', 'understand', '還沒方向：只問「想先找新標的、改善手上組合，還是看市場？」選完留在 05，已說清楚的方向不重問、不讀本戶。'),
 )
 
-INTRO = "你想研究什麼？可以選一項或多項，選好按『開始研究』。不知道代號也可以，也可直接用自己的話說。"
+INTRO = ("你想了解哪些投資方向？下面都可以選，也可以同時選好幾項。\n\n"
+         "選好後按『開始研究』，活水 AI 就會依你選的方向，幫你找值得進一步了解的標的或產業、比較不同選擇，並說清楚為什麼值得看、有哪些風險，以及下一步可以查什麼。")
 DIRECTION = "想先找新標的、改善手上組合，還是看市場？"
 DELIVERY = ("留在 05，先給有證據支持的研究方向，再列基準、日期、來源、風險、翻轉條件與下一步。"
             "可回答的部分先回答，只問一個會改變結論的缺項。本人未明確要求使用本戶時只用公開資料或本人假設。"
@@ -108,24 +115,24 @@ DELIVERY = ("留在 05，先給有證據支持的研究方向，再列基準、�
 def _opening_page(state, note=None):
     selected = state["selected"]
     prefix = f"05｜{state['round']}｜{state['revision']}｜"
-    groups, items_all, text = [], [], ["🎇 05｜尋找新標的物", INTRO]
+    groups, items_all, text = [], [], ["🎇 尋找新標的物", INTRO]
     for g, heading in enumerate(GROUPS):
         text.append(heading)
         items = []
         for i in range(5*g, 5*g+5):
             name, label, _, _ = OPTIONS[i]
             checked = i in selected
-            item = {"label": ("☑ " if checked else "☐ ")+label,
+            item = {"label": f"{OPTION_ICONS[i]} {label}" + (" ✓" if checked else ""),
                     "message": prefix+name, "checked": checked}
             items.append(item)
             text.append(item["label"])
         groups.append({"title": heading, "items": items})
         items_all.extend(items)
     footer = [{"label": label, "message": prefix+label} for label in ("開始研究", "清除選擇")]
-    text.append(f"已選 {len(selected)} 項　開始研究　清除選擇")
+    text.extend(("開始研究", "清除選擇"))
     if note:
         text.append(note)
-    return {"status":"MENU05_OPENING","text":"\n".join(text),"title":text[0],"groups":groups,"items":items_all,"actions":footer,
+    return {"status":"MENU05_OPENING","text":"\n\n".join(text),"title":text[0],"presentation": "pressable", "instructions": "沿本戶 Menu 的原生可點選項，在同一則回覆本文逐組呈現。每個完整 label 獨佔一列，列間空一行，點一次只將該項原封的 message 送回本串。底部 actions 亦同。","groups":groups,"items":items_all,"actions":footer,
             "selected":[OPTIONS[i][0] for i in selected],"round":state["round"],"revision":state["revision"]}
 
 def _quote04(work, state, context, source):
@@ -197,6 +204,35 @@ def _research_answer(chosen, checked, quote, asks_amount):
     return "\n\n".join(sections)
 
 
+def _video_notes(rows, topics):
+    """Use only individual original videos checked by the local research reader."""
+    from urllib.parse import urlsplit
+
+    notes = []
+    seen = set()
+    for row in rows if isinstance(rows, list) else ():
+        if not isinstance(row, dict) or row.get("topic") not in topics:
+            continue
+        if row.get("verified_original") is not True or row.get("promotional") is not False:
+            continue
+        fields = ("title", "publisher", "url", "reason")
+        if not all(isinstance(row.get(k), str) and row[k].strip() for k in fields):
+            continue
+        url = row["url"]
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            continue
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+                or parsed.path.rstrip("/") in ("", "/search", "/results") or url in seen):
+            continue
+        seen.add(url)
+        notes.append(f"{row['title']}（{row['publisher']}）\n{url}\n為什麼給你這支：{row['reason']}")
+        if len(notes) == 3:
+            break
+    return notes
+
+
 def _submit(state, context, execute, source_reader, work):
     chosen = state["selected"]
     if not chosen or chosen == [19]:
@@ -223,7 +259,7 @@ def _submit(state, context, execute, source_reader, work):
             results.append({"status": "SOURCE_UNAVAILABLE", "reason": type(exc).__name__})
     checked, quote = {}, None
     asks_amount = context.get("include_menu04") is True
-    research_topics = [OPTIONS[i][0] for i in chosen if 10 <= i <= 14]
+    research_topics = [OPTIONS[i][0] for i in chosen if i != 19]
     if source_reader and (research_topics or asks_amount):
         # A local adapter on this Work reads already verified results; never accept a
         # receipt or analyst opinion embedded in the family's submission as verified.
@@ -231,7 +267,10 @@ def _submit(state, context, execute, source_reader, work):
         if asks_amount:
             quote = _quote04(work, state, context, checked.get("menu04"))
     answer = _research_answer(chosen, checked, quote, asks_amount)
-    return {"status":"MENU05_RESEARCH_REQUEST","results":results,"answer":answer,"round":state["round"],"questions":questions,
+    videos = _video_notes(checked.get("videos"), research_topics)
+    if videos and answer:
+        answer += "\n\n延伸觀看\n" + "\n\n".join(videos)
+    return {"status":"MENU05_RESEARCH_REQUEST","results":results,"supplemental_videos":videos if results and not answer else [],"answer":answer,"round":state["round"],"questions":questions,
             "context":context,"instructions":DELIVERY,"trade_authorization":"NONE"}
 
 def _opening(work, payload, execute, source_reader):
@@ -298,7 +337,7 @@ def _opening(work, payload, execute, source_reader):
             is_selection = re.fullmatch(r"[☑☐、，,；;。\s]*", remainder)
             selected = list(dict.fromkeys(matches[token] for token in tokens)) if is_selection else []
             if not selected:
-                if raw.isdecimal():
+                if re.fullmatch(r"(?:選擇?|勾選)?[\d、，,和與及\s]+", raw):
                     return _opening_page(state,"請用選項名稱複選，或直接說明需求。")
                 return {"status":"MENU05_DIRECT_REQUEST","text":raw,"instructions":DELIVERY,
                         "selected":[OPTIONS[i][3] for i in state["selected"]]}

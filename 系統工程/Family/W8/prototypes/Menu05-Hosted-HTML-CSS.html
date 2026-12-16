@@ -1,0 +1,67 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>05 尋找新標的物</title><style>:root{color-scheme:light dark;font-family:system-ui,"Noto Sans TC",sans-serif;line-height:1.55}*{box-sizing:border-box}body{margin:0;background:Canvas;color:CanvasText}main{max-width:650px;margin:auto;padding:clamp(16px,5vw,36px)}h1{font-size:1.55rem;margin:0 0 .25rem}fieldset{border:0;padding:0;margin:1rem 0}legend{font-size:1.2rem;font-weight:650;margin-bottom:1rem}.choices{display:grid;gap:.75rem}.choices button{display:block;text-align:left;width:100%;min-height:54px;padding:12px 16px;border:1px solid #3b8063;border-radius:12px;font:inherit;background:Canvas;color:CanvasText;cursor:pointer;touch-action:manipulation}.choices button:hover{border-width:2px;padding:11px 15px}.choices button:focus-visible,select:focus-visible{outline:3px solid #388af5;outline-offset:3px}.choices button[data-action="start"]{background:#146849;color:#fff}.choices button:disabled{opacity:.5;cursor:not-allowed}[hidden]{display:none!important}.note{font-size:.9rem}select{font:inherit;padding:.35rem}.result{border-left:4px solid #3b8063;padding-left:1rem}@media (prefers-color-scheme:dark){.choices button[data-action="start"]{background:#236644}}#answer{white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><main><h1>05｜尋找新標的物</h1><p class="note" id="mode">正在接回本輪。</p><p id="progress" aria-live="polite"></p><fieldset><legend id="question" tabindex="-1"></legend><div id="choices" class="choices" hidden><button type="button" data-action="yes">要</button><button type="button" data-action="no">不要</button><button type="button" data-action="start">不用再找，開始研究</button></div></fieldset><p id="status" role="status"></p><section id="answer" hidden aria-label="研究結果"></section><section class="result" aria-label="已選方向"><h2>已選方向</h2><ul id="selected"></ul></section></main><script>
+"use strict";
+const labels=Object.freeze(["要","不要","不用再找，開始研究"]);
+const codes=Object.freeze(["yes","no","start"]);
+const statuses=new Set(["MENU05_OPENING","MENU05_RESEARCH_PENDING","MENU05_RESEARCH_REQUEST","MENU05_ALREADY_SUBMITTED","MENU05_COMPLETE","NEEDS_INPUT"]);
+function checkedReply(r,previous){
+ if(!r||typeof r!=="object"||!statuses.has(r.status)) throw Error("INVALID_05_REPLY");
+ const opening=r.status==="MENU05_OPENING";
+ const text=typeof r.text==="string" ? r.text : "";
+ if((opening||r.delivered===true)&&!text.trim()) throw Error("EMPTY_05_REPLY");
+ const revision=Number.isSafeInteger(r.revision)?r.revision:(!opening&&previous?.round===r.round?previous.revision:null);
+ const binding=typeof r.round==="string"&&/^[a-z0-9_-]{8,64}$/i.test(r.round)&&Number.isSafeInteger(revision)&&revision>=0;
+ if(previous&&(!binding||previous.round!==r.round||revision<previous.revision)) throw Error("STALE_05_REPLY");
+ const choices=Array.isArray(r.choices)?r.choices:[];
+ if(r.status==="MENU05_OPENING"&&choices.length&&!binding) throw Error("INVALID_05_BINDING");
+ const found=new Map();
+ if(r.status==="MENU05_OPENING") for(const c of choices){
+   if(!c||!labels.includes(c.label)||found.has(c.label)||typeof c.message!=="string"||c.message.length>180) throw Error("INVALID_05_CHOICE");
+   const rest=c.message.slice(`05｜${r.round}｜${r.revision}｜`.length);
+   const prefix=c.message.startsWith(`05｜${r.round}｜${r.revision}｜`);
+   const yes=c.label==="要", no=c.label==="不要";
+   if(!prefix || ((yes||no) ? (!Number.isInteger(r.question_id)||r.question_id<0||r.question_id>=20||rest!==`答題:${r.question_id}:${c.label}`) : rest!=="開始研究")) throw Error("MISBOUND_05_CHOICE");
+   found.set(c.label,c.message);
+ }
+ return {status:r.status,text:text||"研究回件尚待正式交付。",round:binding?r.round:null,revision:binding?revision:null,
+  question_id:Number.isInteger(r.question_id)?r.question_id:null,selected:Array.isArray(r.selected)?r.selected.filter(x=>typeof x==="string").slice(0,20):[],
+  delivered:r.delivered===true,choices:found};
+}
+function actionFor(model, code){
+ const i=codes.indexOf(code), msg=i>=0 ? model.choices.get(labels[i]):null;
+ return model.status==="MENU05_OPENING"&&msg?{type:"action",message:msg,round:model.round,revision:model.revision}:null;
+}
+
+const $=id=>document.getElementById(id), mode=$("mode"), question=$("question"), progress=$("progress"), choices=$("choices"), status=$("status"), answer=$("answer"), selected=$("selected");
+const buttons=[...choices.querySelectorAll("button")];
+let model=null,busy=false;
+const request=typeof window.menu05Request==="function"?window.menu05Request.bind(window):null;
+function render(){
+ if(!model)return;
+ const opening=model.status==="MENU05_OPENING";
+ const pending=model.status==="MENU05_RESEARCH_PENDING";
+ mode.textContent=pending?"已停止出題，研究尚未交付。":"";
+ const verified=model.delivered&&["MENU05_COMPLETE","MENU05_RESEARCH_REQUEST","MENU05_ALREADY_SUBMITTED"].includes(model.status);
+ question.textContent=verified?"研究結果":model.text;
+ progress.textContent=opening&&model.question_id!==null?`第 ${model.question_id+1} 題，共 20 題`:"";
+ selected.replaceChildren(...model.selected.map(t=>{const n=document.createElement("li");n.textContent=t;return n;}));
+ choices.hidden=!opening||!model.choices.size;
+ for(const b of buttons){b.hidden=!actionFor(model,b.dataset.action);b.disabled=busy;}
+ answer.hidden=!verified;
+ answer.textContent=verified?model.text:"";
+ if(!opening&&!pending&&!verified) status.textContent="尚未收到正式完成回件。本輪未清除。";
+}
+async function send(e){
+ if(!request||busy)return;
+ busy=true;status.textContent="";render();
+ try{
+  const reply=await request(e);
+  model=checkedReply(reply,e.type==="action"?model:null);
+  render();question.focus();
+ }catch{status.textContent="這步沒有確認成功，保留本輪。不會自動重送。";}
+ finally{busy=false;render();}
+}
+choices.addEventListener("click",e=>{const b=e.target.closest("button[data-action]");if(!b||!choices.contains(b)||busy||!model)return;const action=actionFor(model,b.dataset.action);if(action)send(action);});
+if(request){send({type:"resume"});}
+else {mode.textContent="尚未接到正式 05。";question.textContent="本輪未開始";status.textContent="這個畫面沒有授權的 05 接收程式，不會寫檔、啟動研究或冒充可按。";}
+
+</script></body></html>

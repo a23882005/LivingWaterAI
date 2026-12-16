@@ -131,7 +131,7 @@ def _opening_page(state, note=None):
     text.extend(("開始研究", "清除選擇"))
     if note:
         text.append(note)
-    return {"status":"MENU05_OPENING","text":"\n\n".join(text),"title":text[0],"presentation": "pressable", "instructions": "輸入 05 直接顯示標題和選項，省略進度與研究預告。沿本戶 Menu 的原生可點選項，在同一則回覆本文逐組呈現。每個完整 label 獨佔一列，列間空一行，點一次只將該項原封的 message 送回本串。底部 actions 亦同。","groups":groups,"items":items_all,"actions":footer,
+    return {"status":"MENU05_OPENING","text":"\n\n".join(text),"title":text[0],"widget_tool": "open_family_menu05", "widget_args": {"round": state["round"], "revision": state["revision"], "selected": [OPTIONS[i][0] for i in selected]}, "presentation": "pressable", "instructions": "輸入 05 直接顯示標題和選項，省略進度與研究預告。沿本戶 Menu 的原生可點選項，在同一則回覆本文逐組呈現。每個完整 label 獨佔一列，列間空一行，點一次只將該項原封的 message 送回本串。底部 actions 亦同。","groups":groups,"items":items_all,"actions":footer,
             "selected":[OPTIONS[i][0] for i in selected],"round":state["round"],"revision":state["revision"]}
 
 def _quote04(work, state, context, source):
@@ -319,6 +319,13 @@ def _opening(work, payload, execute, source_reader):
                     cache[key] = _research_answer([], {}, quote, True)
                 return {"status":"MENU05_CONTINUE","request":state["submitted"],"answer":cache[key]}
             return {"status":"MENU05_CONTINUE","request":state["submitted"],"answer":raw}
+        if payload.get("text", "").startswith("05｜") and raw.startswith("開始研究："):
+            names = raw.removeprefix("開始研究：").split("、")
+            indices = {option[0]: i for i, option in enumerate(OPTIONS)}
+            if not all(name in indices for name in names) or len(names) != len(set(names)):
+                return _opening_page(state, "請重新勾選研究方向。")
+            state["selected"] = [indices[name] for name in names]
+            raw = "開始研究"
         if raw=="開始研究":
             result=_submit(state,payload.get("context",{}),execute,source_reader,work)
             if state["selected"]:

@@ -44,6 +44,20 @@ def verify(member):
             assert result["questions"][0]["topic"] == selected["selected"][0]
         assert tap(selected, 20)["status"] == "MENU05_ALREADY_SUBMITTED"
 
+    page = run("05")
+    args = page["widget_args"]
+    assert args["round"] == page["round"] and args["revision"] == 0 and not args["selected"]
+    message = page["actions"][0]["message"] + "：市場環境、跨地區分散"
+    calls = []
+    def submit_widget():
+        return work.run(work_dir=ROOT, load_runtime=lambda _: ROOT/"runtime/core/系統工程/Family",
+                        fetch_drive=reject, public_search=reject, payload=message,
+                        menu05_sources=lambda w, r, topics: calls.append(tuple(topics)) or {})
+    assert [q["topic"] for q in submit_widget()["questions"]] == ["市場環境", "跨地區分散"]
+    assert submit_widget()["status"] == "MENU05_ALREADY_SUBMITTED"
+    assert calls == [("市場環境", "跨地區分散")]
+    run("05")
+    assert run(message)["status"] == "MENU05_EXPIRED"
     page = run({})
     empty = tap(page, 20)
     assert "請先勾選" in empty["text"]

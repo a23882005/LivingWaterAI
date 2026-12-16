@@ -148,7 +148,8 @@ def _opening_page(state, note=None):
 
 def _attach_opening_controls(page, member):
     if page.get("status") == "MENU05_OPENING":
-        page["widget_tool"] = "open_family_menu05"
+        # The opening turn must not auto-launch an iframe before the native rows exist.
+        # Keep the same-round payload for a separately verified component integration.
         page["widget_args"] = {key: page[key] for key in ("round", "revision", "selected", "groups", "actions")}
         page["widget_args"]["member"] = member
         if page.get("notice"):
@@ -157,8 +158,8 @@ def _attach_opening_controls(page, member):
             "沿本串主選單已實按成功的訊息內原生 pressable，逐組呈現 groups 和 actions。"
             "每列顯示原 label，按一次將完整原 message 作為使用者訊息送回本串；"
             "收到後在同一個 work_dir 執行 Work.run，再以新回件重畫。"
-            "只有同一宿主已驗通操作卡時才以 widget_args 呼叫 widget_tool。"
-            "卡片開啟失敗即沿同輪原生按鍵；兩者均無法發訊時保留輪次並回報顯示錯誤。"
+            "這一則直接畫原生選項，不自動開卡片，不把文字或連結當按鍵。"
+            "若本串不能畫可發訊的原生選項，保留本輪並明說選項未顯示，不叫家人在上方勾選。"
         )
     return page
 

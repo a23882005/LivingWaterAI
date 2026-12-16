@@ -353,7 +353,9 @@ def _view(slot, s, options):
         message = slot.question(s["job_id"], s["step"])
     if phase == "RUNNING" and getattr(slot, "private_job_store", False):
         job = slot.outcome((s["job_id"], s["step"]), s["round_id"])
-        if job and job["status"] == "AWAITING_SOURCE":
+        if not job:
+            message = "尚未確認來源是否執行，只回查本輪，不重送。"
+        elif job["status"] == "AWAITING_SOURCE":
             message = "已建立研究工作，等待正式資料來源回件。"
         elif job and job["status"] in ("MENU05_RESEARCH_REQUEST", "RESEARCH_EVIDENCE"):
             message = "研究條件已保存，等待本輪完整證據與結論。"
@@ -405,6 +407,9 @@ def run_research_job(slot, record, options, submit, direction):
             if missing:
                 response.update(status="MENU05_RESEARCH_PENDING",
                                 text=missing.get("question") or missing.get("message"))
+            elif rows and all(r["status"] == "TOOL_FETCH_REQUIRED" for r in rows):
+                # The engine explicitly returned before dispatching any public query.
+                response["status"] = "NOT_EXECUTED"
             elif any(r["status"] in ("SOURCE_UNAVAILABLE", "TOOL_FETCH_REQUIRED") for r in rows):
                 response["status"] = "AWAITING_SOURCE"
             elif not response["requires_research_context"] and (
@@ -416,7 +421,7 @@ def run_research_job(slot, record, options, submit, direction):
         return record
     status = outcome["status"]
     if status == "NOT_EXECUTED":
-        return _save(slot, record, dict(s, phase="RETRY"), token_hex(16))[0]
+        return _save(slot, record, dict(s, phase="RETRY", step=s["step"]+1), token_hex(16))[0]
     if status in ("MENU05_RESEARCH_PENDING", "NEEDS_INPUT", "NEEDS_CRITERIA"):
         phase = "NEEDS_INPUT"
     elif status == "RESEARCH_EVIDENCE" and outcome.get("complete") is True:
@@ -760,12 +765,14 @@ class PrivateWork:
             return self.normalizer(key, topics, ref)
         # Safe public subset. Do not infer a ticker from a name or a personal allocation.
         requests, unresolved = [], []
+        constraints = [t["summary"] for t in topics if t["topic_id"] in ("risk", "overlap")
+                       and all("choice_ids" in c for c in t["conditions"])]
         for topic in topics:
             fields = {c["key"]: c for c in topic["conditions"]}
             market = fields.get("coverage", {}).get("market")
             if market:
                 requests.append(dict(intent="fill_gap", gap=dict(
-                    description=topic["summary"][:200], market=market, purpose="expand")))
+                    description="、".join([topic["summary"], *constraints])[:200], market=market, purpose="expand")))
             elif topic["topic_id"] in ("single_product", "compare_products"):
                 raw = (fields.get("instrument") or fields.get("instruments") or {}).get("value")
                 symbols = re.split(r"[、，, ]+", (raw or "").strip())
@@ -814,7 +821,8 @@ class PrivateWork:
         record = _read(self)
         _require(record and (record[2]["job_id"], record[2]["step"], record[2]["round_id"],
                              record[2]["phase"]) == (job, step, rid, "RUNNING"))
-        _require(self._load(self._job_name(key))["round_id"] == rid
+        stored = self._load(self._job_name(key))
+        _require(stored["round_id"] == rid and stored["status"] != "NOT_EXECUTED"
                  and isinstance(text, str) and text.strip())
         name = self._job_name(key) + ".result"
         value = dict(job_id=job, step=step, round_id=rid, text=text)
@@ -879,7 +887,7 @@ async def serve_stdio(handlers):
 
 def _work_slot(work, private_directory, conversation_binding, *, selection_only,
                delivery=None, normalizer=None):
-    _require(work.number == 5 and work.household == "MOU" and _id(conversation_binding))
+    _require(work.number == 5 and work.household == "Arthur" and _id(conversation_binding))
     work.require_login()
     session = work.menu05_session_key
     binding = sha256((session + "|" + conversation_binding).encode()).hexdigest()
@@ -888,13 +896,9 @@ def _work_slot(work, private_directory, conversation_binding, *, selection_only,
 
     slot.selection_only = selection_only
     if selection_only:
-        prior = _read(slot)
-        if prior:
-            state = prior[2]
-            _require(state["phase"] == "ANSWERING" and state["cursor"] == state["sub"] == 0
-                     and not state["answers"] and not state["job_id"] and not state.get("draft")
-                     and not state.get("previous_receipt"))
-        slot.trial_baseline = prior[:2] if prior else None
+        # This pilot has create-only authority, even an empty file belongs to the family.
+        _require(not slot._path(slot.filename).exists() and not slot._path(slot.filename).is_symlink())
+        slot.trial_baseline = None
         slot.trial_id = token_hex(16)
         slot.trial_enabled = True
     return slot
@@ -903,7 +907,11 @@ def _work_slot(work, private_directory, conversation_binding, *, selection_only,
 def bind_work(work, private_directory, conversation_binding, *, public_search=None,
               sources=None, normalizer=None, delivery=None, selection_only=True, attach=True):
     """Call inside one authenticated Work. Never accept these arguments from MCP."""
-    import on_demand_public as public
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("arthur_05_public",
+                                                Path(__file__).with_name("on_demand_public.py"))
+    public = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(public)
 
     slot = _work_slot(work, private_directory, conversation_binding,
                       selection_only=selection_only, delivery=delivery, normalizer=normalizer)
@@ -930,24 +938,22 @@ def bind_work(work, private_directory, conversation_binding, *, public_search=No
 class _TrialReadback:
     def receipt(self):
         """Read back from the authoritative directory. No trial click means no proof."""
-        _require(self.enabled and self.work.number == 5 and self.work.household == "MOU"
+        _require(self.enabled and self.work.number == 5 and self.work.household == "Arthur"
                  and self.work.menu05_session_key == self.session)
         self.work.require_login()
         slot = self.slot
         record = _read(slot)
         _require(record and record[2].get("trial_id") == slot.trial_id)
         fid, version, s = record
-        expected = slot.trial_baseline
-        _require((expected is None and version == 0) or
-                 (expected is not None and fid == expected[0] and version == expected[1]+1))
+        _require(version == 0 and slot.trial_baseline is None)
         _require(s["cursor"] == 1 and s["phase"] == "ANSWERING" and not s["job_id"]
                  and set(s["answers"]) == {"global_diversification"})
         ids = s["answers"]["global_diversification"]["coverage"]
         _require(len(ids) == 1 and ids[0] in {
             item["id"] for item in BANK["global_diversification"]["steps"][0]["allowed"]})
-        return dict(household="MOU", filename=slot.filename, version=version,
+        return dict(household="Arthur", filename=slot.filename, version=version,
                     revision=s["revision"], choice_id=ids[0], next_topic=_bank_current(s)[0]["id"],
-                    same_file=expected is not None, research_started=False, saved_at=s["updated_at"],
+                    same_file=False, research_started=False, saved_at=s["updated_at"],
                     event_digest=sha256(s["last_action_id"].encode()).hexdigest()[:16])
 
     def close(self):
@@ -966,7 +972,7 @@ class WorkMessageTrial(_TrialReadback):
 
     def dispatch(self, work, text, received, options):
         _require(self.enabled and work is self.work and work.number == 5
-                 and work.household == "MOU" and work.menu05_session_key == self.session)
+                 and work.household == "Arthur" and work.menu05_session_key == self.session)
         if text == "05":
             _require(received is None)
             event = dict(action="OPEN_OR_RESUME", action_id=token_hex(16))
@@ -1011,7 +1017,7 @@ class WorkMessageTrial(_TrialReadback):
         self.actions.clear()
 
 
-class MOUTrial(_TrialReadback):
+class ArthurTrial(_TrialReadback):
     """Private ASGI adapter, created once inside an already authenticated Work.
 
     The caller must resolve Work and thread on every request from server-side
@@ -1037,7 +1043,7 @@ class MOUTrial(_TrialReadback):
         from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
         from starlette.responses import Response
         if (not self.enabled or current_work is not self.work or current_thread != self.thread
-                or current_work.number != 5 or current_work.household != "MOU"
+                or current_work.number != 5 or current_work.household != "Arthur"
                 or current_work.menu05_session_key != self.session
                 or scope["type"] != "http" or scope["method"] != "POST"):
             return await Response(status_code=403)(scope, receive, send)
@@ -1054,7 +1060,7 @@ def isolated_handlers(directory):
 
     root = Path(directory)
     root.mkdir(mode=0o700, exist_ok=False)
-    slot = PrivateWork(root, "MOU", token_hex(32))
+    slot = PrivateWork(root, "Arthur", token_hex(32))
     engine = public._load_menu05()
 
     def submit(state, context):

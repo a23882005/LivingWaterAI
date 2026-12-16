@@ -140,13 +140,13 @@ class Check(unittest.TestCase):
     def test_work_message_first_answer(self):
         sys.path[:0] = [str(ROOT / "entries"), str(ROOT / "sources"),
                        str(ROOT.parent / "releases/menu01/v1.0.1")]
-        from mou_menu_entry import MOUWork
+        from arthur_menu_entry import ArthurWork
         from family_conversation_lease import RECEIPT_HEADER
-        from MOU_Menu05 import mount
-        key = "MOU20001208110000"
+        from Arthur_Menu05 import mount
+        key = "Arthur20001208110000"
         receipt = RECEIPT_HEADER + "\n" + key
         login = dict(encoding="utf-8", sha="fixture", content=f"Key {key}\nStatus 登入\n")
-        work = MOUWork(5, latest_receipt=receipt, github_login=login,
+        work = ArthurWork(5, latest_receipt=receipt, github_login=login,
                        files=SimpleNamespace(client_id="synthetic"))
         with tempfile.TemporaryDirectory() as folder:
             runtime = Path(folder)
@@ -183,6 +183,7 @@ class Check(unittest.TestCase):
             proof = saved["receipt"]
             self.assertEqual((proof["version"], proof["revision"], proof["choice_id"]),
                              (0, 1, row["choice_id"]))
+            self.assertEqual(proof["filename"], "Arthur_Menu05.json")
             self.assertFalse(proof["research_started"])
             self.assertEqual(run("05")["current_question"]["number"], 2)
             work.disable_menu05_messages()
@@ -190,6 +191,56 @@ class Check(unittest.TestCase):
                 run(marker, event)
             with self.assertRaises(ValueError):
                 enable()
+
+    def test_arthur_private_engine_retry(self):
+        work = SimpleNamespace(number=5, household="Arthur", current_snapshot=self.fail,
+                               require_login=lambda: "AR", menu05_session_key="fixture")
+        with tempfile.TemporaryDirectory() as folder:
+            import subprocess
+            import importlib.util
+            package = Path(folder) / "candidate"
+            subprocess.run(["sh", str(ROOT / "stage-menu05.sh"), str(package), "--in-work"],
+                           check=True)
+            w8 = package / "runtime/core/系統工程/Family/W8"
+            spec = importlib.util.spec_from_file_location("staged05", w8 / "menu05_work_bridge.py")
+            staged = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(staged)
+            private = Path(folder) / "private"
+            private.mkdir(mode=0o700)
+            def connect(fetch=None):
+                self.handlers, slot = staged.bind_work(
+                    work, private, "test-thread", public_search=fetch, selection_only=False, attach=False)
+                return slot
+            slot = connect()
+            self.tap("OPEN_OR_RESUME")
+            self.tap("ANSWER", choice_id="world_ex_us")
+            for _ in range(5):
+                self.tap("SKIP")
+            self.tap("SET_SELECTED", choice_id="sector", set_selected=True)
+            self.tap("NEXT")
+            self.tap("REVIEW")
+            self.tap("START")
+            start = self.event
+            self.assertEqual(self.call(start), self.view)
+            self.tap("GET_RESULT")
+            self.assertEqual(self.view["status"], "RETRY")
+            job = slot.read(slot.filename)[2]["job_id"]
+            previous = slot.outcome((job, 0), self.view["round_id"])
+            self.assertEqual(previous["status"], "NOT_EXECUTED")
+            request = previous["response"]["context"]["requests"][0]
+            self.assertIn("產業集中", request["gap"]["description"])
+            def fetch(op, query, limit):
+                self.queries.append((op, query["market"]))
+                raise TimeoutError
+            slot = connect(fetch)
+            self.tap("GET_RESULT")
+            self.assertEqual(self.view["status"], "RUNNING")
+            self.tap("GET_RESULT")
+            self.call(start)
+            self.assertEqual(self.queries, [("research_facts", "ex_us")])
+            self.assertEqual(slot.read(slot.filename)[2]["job_id"], job)
+            self.assertEqual(slot.outcome((job, 1), self.view["round_id"])["status"],
+                             "AWAITING_SOURCE")
 
     def test_resume_and_twenty(self):
         self.tap("OPEN_OR_RESUME")

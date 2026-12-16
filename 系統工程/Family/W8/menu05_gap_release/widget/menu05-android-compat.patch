@@ -1,0 +1,92 @@
+--- a/worker/index.js
++++ b/worker/index.js
+@@ -193,13 +193,17 @@
+     case "tools/list":
+       return result({ tools: [tool, familyTool, buttonTestTool, adoptTool, menu05Tool] });
+     case "resources/list":
+-      return result({ resources: [resource, familyResource, legacyResource, buttonTestResource, adoptResource, adoptLegacyResource, menu05Resource] });
++      return result({ resources: [resource, familyResource, legacyResource, buttonTestResource, adoptResource, adoptLegacyResource, menu05Resource, menu05LegacyResource] });
+     case "resources/templates/list":
+       return result({ resourceTemplates: [] });
+     case "resources/read": {
+       const uri = params?.uri;
+-      if (uri === menu05Resource.uri) return result({contents:[{uri,mimeType:uiMimeType,text:menu05Widget,
+-        _meta:{ui:{prefersBorder:false,csp:{connectDomains:[],resourceDomains:[]}},"openai/ui":{availableDisplayModes:["inline"]}}}]});
++      if ([menu05Resource.uri, menu05LegacyResource.uri, menu05PriorResourceUri].includes(uri)) {
++        const mimeType = uri === menu05LegacyResource.uri ? menu05LegacyResource.mimeType : menu05Resource.mimeType;
++        console.info("05 widget resource served", uri, mimeType);
++        return result({ contents: [{ uri, mimeType, text: menu05Widget,
++          _meta: { ...resourceMeta, "openai/widgetDescription": "在原對話選擇 05 的研究方向，每次只發送按下的項目。"} }] });
++      }
+       if ([adoptResource.uri, adoptLegacyResource.uri, "ui://arthur/menu03-adopt-v1.html"].includes(uri)) {
+         const mimeType = uri === adoptLegacyResource.uri ? legacyResource.mimeType : uiMimeType;
+         return result({ contents: [{
+--- a/worker/menu05-tool.js
++++ b/worker/menu05-tool.js
+@@ -1,4 +1,6 @@
+ const menu05Resource = { uri: "ui://arthur/menu05-backed-v2.html", name: "家人研究方向", mimeType: uiMimeType };
++const menu05LegacyResource = { ...menu05Resource, uri: "ui://arthur/menu05-chatgpt-v2.html", mimeType: "text/html+skybridge" };
++const menu05PriorResourceUri = "ui://arthur/menu05-checkbox-v1.html";
+ const menu05Keys = menu05Data.flatMap(group => group.items.map(item => item.key));
+ const stringSchema = { type: "string" };
+ const actionProperties = {label:stringSchema, message:stringSchema};
+@@ -22,7 +24,7 @@
+   name:"open_family_menu05", title:"尋找新標的物",
+   description:"顯示本戶 05 程式傳回的可按項目。以完整 widget_args 呼叫，點一列只送該列原 message 到原對話。",
+   annotations:tool.annotations, inputSchema:pageSchema, outputSchema:pageSchema,
+-  _meta:{ui:{resourceUri:menu05Resource.uri},"openai/outputTemplate":menu05Resource.uri}
++  _meta:{ui:{resourceUri:menu05Resource.uri},"openai/outputTemplate":menu05LegacyResource.uri}
+ };
+ function validMenu05Page(a) {
+   if (!a || Object.keys(a).some(k => !(k in pageSchema.properties)) ||
+--- a/worker/menu05.html
++++ b/worker/menu05.html
+@@ -3,6 +3,7 @@
+ :root{color-scheme:light dark;font:100%/1.55 system-ui}body{margin:0;padding:.6rem .4rem 1.5rem;color:CanvasText;background:Canvas}h1{font-size:1.3rem}h2{font-size:1.1rem}section{margin:1.5rem 0}button{box-sizing:border-box;display:flex;align-items:center;gap:.7rem;width:100%;min-height:48px;padding:.6rem .8rem;margin-bottom:1.55em;border:1px solid GrayText;border-radius:.6rem;cursor:pointer}button[aria-checked="true"]{background:Highlight;color:HighlightText}input{width:1.15rem;height:1.15rem;flex:none}button{font:inherit;text-align:start}#actions button{justify-content:center}#start{font-weight:700}#status:empty{display:none}
+ </style>
+ </head><body><main><h1>🎇 尋找新標的物</h1><div id="groups"></div><div id="actions"></div><p id="status" role="status"></p></main>
++<script type="application/json" id="menu05-fallback-data">/* MENU05_FALLBACK_DATA */</script>
+ <script>
+ const groups = document.querySelector("#groups");
+ const actions = document.querySelector("#actions");
+@@ -55,8 +56,27 @@
+   return b;
+ }
+ function bind(result) {
+-  const page = result?.structuredContent ?? result;
+-  if (!page || !Array.isArray(page.groups) || !Array.isArray(page.actions)) return;
++  let page = result?.structuredContent ?? result;
++  if (!page) return;
++  if (!Array.isArray(page.groups) || !Array.isArray(page.actions)) {
++    // Previously published card receipts carried only the round metadata.
++    // Reconstruct their fixed labels and exact action strings, never local selections.
++    if (!["Arthur","Joseph","MOU","Lilian"].includes(page.member) ||
++        !/^[a-f0-9]{16}$/.test(page.round) || !Number.isSafeInteger(page.revision) ||
++        page.revision < 0 || !Array.isArray(page.selected)) return;
++    const dataNode = document.querySelector("#menu05-fallback-data");
++    let specs;
++    try { specs = JSON.parse(dataNode?.textContent ?? "null"); } catch { return; }
++    if (!Array.isArray(specs) || specs.length !== 4) return;
++    const prefix = `05｜${page.round}｜${page.revision}｜`;
++    page = { ...page,
++      groups: specs.map(group => ({title: group.title, items: group.items.map(item => {
++        const checked = page.selected.includes(item.key);
++        return {checked, label: (checked ? "☑ " : "☐ ") + item.label, message: prefix + item.key};
++      })})),
++      actions: ["開始研究", "清除選擇"].map(label => ({label, message: prefix + label})),
++    };
++  }
+   if (current && (page.member !== current.member || page.round !== current.round ||
+       page.revision < current.revision ||
+       (page.revision === current.revision && pendingAction && !page.notice))) return;
+--- a/scripts/build.sh
++++ b/scripts/build.sh
+@@ -13,7 +13,7 @@
+ const root = join(process.argv[2], "worker");
+ const menuData = JSON.parse(readFileSync(join(root, "arthur-menu-data.json"), "utf8"));
+ const menu05Data = readFileSync(join(root,"menu05-options.json"), "utf8");
+-const menu05Widget = readFileSync(join(root,"menu05.html"), "utf8");
++const menu05Widget = readFileSync(join(root,"menu05.html"), "utf8").replace("/* MENU05_FALLBACK_DATA */", () => menu05Data.replaceAll("<", "\\u003c"));
+ process.stdout.write("const menu05Data = " + menu05Data + ";\n");
+ process.stdout.write("const menu05Widget = " + JSON.stringify(menu05Widget) + ";\n");
+ const widget = readFileSync(join(root, "widget.html"), "utf8");

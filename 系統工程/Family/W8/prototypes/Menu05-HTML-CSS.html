@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>05 尋找新標的物｜隔離原型</title><style>:root{color-scheme:light dark;font-family:system-ui,"Noto Sans TC",sans-serif;line-height:1.55}*{box-sizing:border-box}body{margin:0;background:Canvas;color:CanvasText}main{max-width:650px;margin:auto;padding:clamp(16px,5vw,36px)}h1{font-size:1.55rem;margin:0 0 .25rem}fieldset{border:0;padding:0;margin:1rem 0}legend{font-size:1.2rem;font-weight:650;margin-bottom:1rem}.choices{display:grid;gap:.75rem}.choices button{display:block;text-align:left;width:100%;min-height:54px;padding:12px 16px;border:1px solid #3b8063;border-radius:12px;font:inherit;background:Canvas;color:CanvasText;cursor:pointer;touch-action:manipulation}.choices button:hover{border-width:2px;padding:11px 15px}.choices button:focus-visible,select:focus-visible{outline:3px solid #388af5;outline-offset:3px}.choices button[data-action="start"]{background:#146849;color:#fff}.choices button:disabled{opacity:.5;cursor:not-allowed}[hidden]{display:none!important}.note{font-size:.9rem}select{font:inherit;padding:.35rem}.result{border-left:4px solid #3b8063;padding-left:1rem}@media (prefers-color-scheme:dark){.choices button[data-action="start"]{background:#236644}}</style></head><body><main><h1>05｜尋找新標的物</h1><p class="note">隔離原型：不讀帳本、不寫 Space、不執行正式研究。</p><label for="house">測試戶別</label> <select id="house"><option>Arthur</option><option>Joseph</option><option>MOU</option><option>Lilian</option></select><p class="note">固定檔名：<span id="filename"></span></p><p id="progress" aria-live="polite"></p><fieldset><legend id="question" tabindex="-1"></legend><div id="choices" class="choices"><button type="button" data-action="yes">要</button><button type="button" data-action="no">不要</button><button type="button" data-action="start">不用再找，開始研究</button></div></fieldset><p id="status" role="status"></p><section class="result" aria-label="已選方向"><h2>已選方向</h2><ul id="selected"></ul></section></main><script>const HOUSEHOLDS=Object.freeze(["Arthur","Joseph","MOU","Lilian"]);
+const TOPICS=Object.freeze([{"key":"跨地區分散","label":"找能分散到多個國家或地區的 ETF"},{"key":"地區大盤","label":"找特定國家或地區的大盤 ETF"},{"key":"產業主題","label":"找指定產業或投資主題的股票、ETF"},{"key":"配置缺口","label":"找能補足指定資產類別或地區的標的"},{"key":"同用途替代","label":"找與現有標的用途相近的替代選擇"},{"key":"成長補強","label":"從現有持倉找提高長期報酬潛力的方向"},{"key":"分散風險","label":"找降低整體波動或集中風險的做法"},{"key":"成長與降風險","label":"比較偏成長和偏降低風險的兩種方案"},{"key":"重疊曝險","label":"看新增標的是否和現有持倉重疊、讓部位更集中"},{"key":"簡化持倉","label":"找功能重複的持倉及成本較低的替代選擇"},{"key":"可能低估","label":"找目前可能被低估、值得進一步研究的標的"},{"key":"市場環境","label":"了解目前的市場環境和主要影響因素"},{"key":"進攻防禦","label":"比較目前較偏進攻或防禦的產品及風險"},{"key":"產業優先順序","label":"找值得優先研究、以及需要留意的產業"},{"key":"指定產業","label":"分析指定產業的估值、成長動力與下行風險"},{"key":"單檔研究","label":"看懂指定股票或 ETF 的投資內容與風險"},{"key":"多檔比較","label":"比較指定的兩檔以上股票或 ETF"},{"key":"股票ETF類型","label":"比較不同類型的股票 ETF"},{"key":"債券ETF類型","label":"比較不同類型的債券 ETF"},{"key":"還沒方向","label":"還沒想好，先問我一個問題"}]);
+function filename(h){if(!HOUSEHOLDS.includes(h))throw new Error("INVALID_HOUSEHOLD");return h+"_Menu05.json";}
+function create(h){return {schema:1,menu:"05",household:h,filename:filename(h),index:0,chosen:[],revision:0,phase:"question"};}
+function transition(s, action, expectedRevision=s.revision){
+ if(expectedRevision!==s.revision||s.phase!=="question")return s;
+ if(action==="start"){if(!s.chosen.length)return s;return {...s,phase:"ready",revision:s.revision+1};}
+ if((action!=="yes"&&action!=="no")||s.index>=TOPICS.length)return s;
+ const chosen=action==="yes"?[...s.chosen,TOPICS[s.index].key]:s.chosen.slice();
+ const index=s.index+1;
+ return {...s,chosen,index,revision:s.revision+1,phase:index===TOPICS.length&&!chosen.length?"no-selection":"question"};
+}
+
+const a=document.getElementById("house"), q=document.getElementById("question"), p=document.getElementById("progress"), f=document.getElementById("choices"), st=document.getElementById("status"), list=document.getElementById("selected"), name=document.getElementById("filename");
+let state=create(a.value);
+function render(){
+ name.textContent=state.filename;
+ q.textContent=state.phase==="ready"?"已選好研究方向":state.phase==="no-selection"?"本輪未選研究方向":state.index===TOPICS.length?"二十個方向都看完了":TOPICS[state.index].label+"，想研究這個方向嗎？";
+ p.textContent=state.phase==="question"&&state.index<TOPICS.length?"第 "+(state.index+1)+" 題，共 "+TOPICS.length+" 題":"";
+ list.replaceChildren(...state.chosen.map(k=>{const el=document.createElement("li");el.textContent=TOPICS.find(t=>t.key===k).label;return el;}));
+ f.hidden=state.phase!=="question";
+ for(const x of f.querySelectorAll("button")) x.hidden=state.index===TOPICS.length&&x.dataset.action!=="start";
+}
+a.addEventListener("change",()=>{state=create(a.value);st.textContent="已切到新的隔離預覽。";render();});
+f.addEventListener("click",e=>{
+ const button=e.target.closest("button[data-action]");if(!button||!f.contains(button))return;
+ const prev=state; state=transition(state,button.dataset.action,prev.revision);
+ if(state===prev){if(button.dataset.action==="start"&&prev.phase==="question")st.textContent="還沒選任何方向，請先選一項。";return;}
+ if(state.phase==="ready"){st.textContent="已停止出題。這是原型，只顯示已選方向，未啟動正式研究。";}
+ else if(state.phase==="no-selection"){st.textContent="沒有開始研究，也沒有寫入正式資料。";}
+ else{st.textContent=button.dataset.action==="yes"?"已選，接下一題。":"已略過，接下一題。";}
+ render();q.focus();
+});render();</script></body></html>

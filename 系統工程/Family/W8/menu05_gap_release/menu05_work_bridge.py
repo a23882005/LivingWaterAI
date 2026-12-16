@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from secrets import token_hex
 import re
+from pathlib import Path
+import json
 
 MEMBERS = ("Arthur", "Joseph", "MOU", "Lilian")
 TOPICS = tuple("""regions regional_index theme gap substitute growth risk balance
@@ -37,7 +39,7 @@ TOOL = {
                     "additionalProperties": False, "properties": {
                         **{key: {"type": "string"} for key in (
                             "action", "action_id", "round_id", "taxonomy_version",
-                            "topic_id", "answer", "text", "choice_id")},
+                            "topic_id", "key", "answer", "text", "choice_id")},
                         "set_selected": {"type": "boolean"},
                         "choice_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
                         "revision": {"type": "integer", "minimum": 0}}},
@@ -52,7 +54,6 @@ OPEN_TOOL = {
 
 
 def resource():
-    from pathlib import Path
     html = Path(__file__).with_name("widget") / "menu05-work.html"
     return dict(uri=RESOURCE, mimeType="text/html;profile=mcp-app", text=html.read_text("utf-8"))
 
@@ -77,13 +78,153 @@ DEFAULT = {"choices": {"yes": {"label": "要", "include": True},
                        "no": {"label": "不要", "include": False}}, "skip": True}
 
 
+# Static, public question data only. Never load preview state or executable HTML.
+_BANK_BYTES = (Path(__file__).with_name("widget") / "menu05-bank.json").read_bytes()
+BANK_VERSION = "bank-" + sha256(_BANK_BYTES).hexdigest()[:16]
+BANK = {t["id"]: t for t in json.loads(_BANK_BYTES)}
+ROUTES = {
+    "find": ("global_diversification", "regional_index", "sector_theme", "allocation_gap",
+             "substitute", "valuation", "sector_analysis", "single_product", "compare_products",
+             "equity_etf_types", "bond_etf_types"),
+    "improve": ("allocation_gap", "substitute", "growth", "risk", "growth_defense", "overlap", "simplify"),
+    "market": ("valuation", "market_environment", "offense_defense", "sector_priority", "sector_analysis"),
+}
+
+
+def _bank_current(s):
+    topic = BANK[s["path"][s["cursor"]]]
+    return topic, topic["steps"][s["sub"]]
+
+
+def _bank_fields(s, options):
+    """Reconstruct labels and normalized conditions exclusively from saved fields."""
+    _require(set(s["answers"]) <= set(BANK) and set(s["path"]) <= set(BANK))
+    result = []
+    for topic, option in zip(BANK.values(), options, strict=True):
+        name, _, intent, instructions = option
+        _require(topic["official_key"] == name)
+        values = s["answers"].get(topic["id"], {})
+        _require(set(values) <= {step["key"] for step in topic["steps"]})
+        labels, conditions = [], []
+        for step in topic["steps"]:
+            key = step["key"]
+            if key not in values:
+                continue
+            ids = values[key]
+            if step["kind"] == "input":
+                _require(ids is None or isinstance(ids, str) and 0 < len(ids) <= 100)
+                conditions.append(dict(key=key, value=ids))
+                labels.append(ids or "待指定")
+                continue
+            allowed = {o["id"]: o["label"] for o in step["allowed"]}
+            if step.get("min", 1) > 1 and ids == ["overview"]:
+                allowed["overview"] = "先看全體差異"
+            _require(isinstance(ids, list) and ids and ids == [k for k in allowed if k in ids]
+                     and (step["kind"] == "multi" or len(ids) == 1)
+                     and ("overview" not in ids or len(ids) == 1))
+            cond = dict(key=key, choice_ids=ids)
+            if key == "coverage" and ids[0] in ("world_ex_us", "developed_ex_us", "emerging"):
+                cond["market"] = "ex_us" if ids[0] == "world_ex_us" else ids[0]
+            conditions.append(cond)
+            labels.extend(allowed[i] for i in ids)
+        if conditions:
+            result.append(dict(topic_id=topic["id"], official_key=name, topic=name, intent=intent,
+                               instructions=instructions, conditions=conditions,
+                               summary=topic["label"] + "（" + "、".join(labels) + "）"))
+    return result
+
+
+def _bank_question(s):
+    topic, step = _bank_current(s)
+    kind, key = step["kind"], step["key"]
+    ids = s["answers"].get(topic["id"], {}).get(key, [])
+    actions = ["SKIP", "REVIEW"]
+    if kind == "multi":
+        actions.append("SET_SELECTED")
+        if len(ids) >= step["min"]:
+            actions.append("NEXT")
+        if step["min"] > 1:
+            actions.append("OVERVIEW")
+            if 0 < len(ids) < step["min"]:
+                actions.remove("REVIEW")
+    elif kind == "input":
+        actions.extend(["INPUT", "DEFER"])
+    else:
+        actions.append("ANSWER")
+    return dict(topic_id=topic["id"], official_key=topic["official_key"], key=key,
+                number=list(BANK).index(topic["id"])+1, total=len(BANK), text=step["label"],
+                multiple=kind == "multi", selected_ids=ids, hint=step.get("hint", ""),
+                choices=[dict(choice_id=o["id"], label=o["label"]) for o in step.get("allowed", [])]), actions
+
+
+def _bank_change(slot, s, event):
+    topic, step = _bank_current(s)
+    op, tid, key = event["action"], topic["id"], step["key"]
+    _require((event["topic_id"], event["key"]) == (tid, key))
+    data = dict(s["answers"].get(tid, {}))
+    answers = s["answers"].copy()
+    new = dict(s, answers=answers)
+    index = s["sub"] + 1
+    if op == "SKIP":
+        answers.pop(tid, None)
+    else:
+        if op in ("SET_SELECTED", "ANSWER"):
+            choices = {o["id"]: o for o in step["allowed"]}
+            spec = dict(multiple=step["kind"] == "multi",
+                        choices={k: {"include": True} for k in choices})
+            ids = _answer(spec, event)
+            if op == "SET_SELECTED":
+                _require(type(event["set_selected"]) is bool)
+                saved = set(data.get(key, []))
+                saved = saved | set(ids) if event["set_selected"] else saved - set(ids)
+                if saved:
+                    data[key] = [i for i in choices if i in saved]
+                else:
+                    data.pop(key, None)
+                if data:
+                    answers[tid] = data
+                else:
+                    answers.pop(tid, None)
+                return new
+            if tid == "help_me_choose":
+                path = [i for i in ROUTES[ids[0]] if i not in answers]
+                return dict(new, path=path, cursor=0, sub=0, phase="ANSWERING" if path else "REVIEW")
+            data[key] = ids
+            route = choices[ids[0]].get("next")
+            for following in topic["steps"][index:]:
+                field = following["key"]
+                if (field.endswith("_detail") and route != "custom") or (field == "gap" and route != "gap"):
+                    index += 1
+                else:
+                    break
+        elif op == "OVERVIEW":
+            data[key] = ["overview"]
+        elif op == "DEFER":
+            data[key] = None
+        elif op == "INPUT":
+            text = event["text"]
+            _require(isinstance(text, str) and 0 < len(text.strip()) <= 100)
+            value = slot.validate_field(s["round_id"], tid, key, text.strip())
+            _require(isinstance(value, str) and 0 < len(value.strip()) <= 100)
+            data[key] = value.strip()
+        else:
+            _require(op == "NEXT")
+        answers[tid] = data
+        if index < len(topic["steps"]):
+            return dict(new, sub=index)
+    new.update(cursor=s["cursor"]+1, sub=0)
+    if new["cursor"] == len(s["path"]):
+        new["phase"] = "REVIEW"
+    return new
+
+
 def _taxonomy(slot):
     # Only the verified host can add approved choices. Custom data requires
     # a distinct immutable version, pinned for the lifetime of the round.
     config = getattr(slot, "taxonomy", None)
     if config is None:
-        return TAXONOMY, {}
-    _require(config["version"] and config["version"] != TAXONOMY
+        return (BANK_VERSION if getattr(slot, "use_menu05_bank", True) else TAXONOMY), {}
+    _require(config["version"] and config["version"] not in (TAXONOMY, BANK_VERSION)
              and set(config["topics"]) <= set(TOPICS))
     return config["version"], config["topics"]
 
@@ -131,8 +272,11 @@ def _read(slot):
                  and s["schema_version"] == 1 and s["taxonomy_version"] == _taxonomy(slot)[0]
                  and _id(s["round_id"]) and s["phase"] in ACTIONS
                  and type(s["revision"]) is int and s["revision"] >= 0
-                 and 0 <= s["cursor"] <= len(TOPICS)
-                 and set(s["answers"]) == set(TOPICS[:s["cursor"]]))
+                 and 0 <= s["cursor"] <= len(TOPICS))
+        if s["taxonomy_version"] == BANK_VERSION:
+            _require(0 <= s["cursor"] <= len(s["path"]) and s["sub"] >= 0)
+            return record
+        _require(set(s["answers"]) == set(TOPICS[:s["cursor"]]))
         for t, ids in s["answers"].items():
             _choices(_taxonomy(slot)[1], t, ids)
         if s.get("draft"):
@@ -166,8 +310,9 @@ def _selected(s, config):
 def _view(slot, s, options):
     phase = s["phase"]
     version, config = _taxonomy(slot)
-    selected = _selected(s, config)
-    summary = []
+    bank = version == BANK_VERSION
+    selected = [] if bank else _selected(s, config)
+    summary = [t["summary"] for t in _bank_fields(s, options)] if bank else []
     answers = s["answers"].copy()
     if s.get("draft"):
         t = TOPICS[s["cursor"]]
@@ -180,7 +325,12 @@ def _view(slot, s, options):
     actions = list(ACTIONS[phase])
     question = None
     message = MESSAGES.get(phase)
-    if phase == "ANSWERING":
+    if phase == "ANSWERING" and bank:
+        question, actions = _bank_question(s)
+        message = question["hint"] or "請選擇本題方向。"
+        if "OVERVIEW" in actions:
+            message = "選兩類以上，或按「先看全體差異」。"
+    elif phase == "ANSWERING":
         i = s["cursor"]
         spec = config.get(TOPICS[i], DEFAULT)
         if spec.get("multiple"):
@@ -193,7 +343,7 @@ def _view(slot, s, options):
         question = dict(topic_id=TOPICS[i], number=i+1, total=len(options), text=options[i][1],
                         multiple=bool(spec.get("multiple")), selected_ids=s.get("draft", []),
                         choices=[dict(choice_id=k, label=c["label"]) for k,c in spec["choices"].items()])
-    if phase == "REVIEW" and not selected:
+    if phase == "REVIEW" and not summary:
         actions.remove("START")
         message = "還沒選方向，請回去重選。"
     if phase == "NEEDS_INPUT":
@@ -206,6 +356,8 @@ def _view(slot, s, options):
 
 
 def build_research_context(s, options, config):
+    if s["taxonomy_version"] == BANK_VERSION:
+        return _bank_fields(s, options)
     selected = _selected(s, config)
     return [dict(topic_id=t, topic=name, intent=intent, instructions=instructions,
                  choice_ids=s["answers"][t], conditions=[
@@ -230,7 +382,8 @@ def run_research_job(slot, record, options, submit, direction):
             # The same trusted normalizer as direct research supplies only
             # outstanding requests. Never forward raw supplement text to search.
             context = dict(slot.normalize(key, topics, s.get("supplement_ref")), topics=topics)
-            indices = [TOPICS.index(t["topic_id"]) for t in topics]
+            indices = [list(BANK).index(t["topic_id"]) if s["taxonomy_version"] == BANK_VERSION
+                       else TOPICS.index(t["topic_id"]) for t in topics]
             if not indices:
                 indices = [TOPICS.index(t) for t in context["resolved_topics"]]
                 _require(indices and 19 not in indices)
@@ -300,17 +453,23 @@ def handle_action(slot, event, options, submit, direction):
             s = dict(schema_version=1, taxonomy_version=_taxonomy(slot)[0], household=slot.household,
                      conversation_binding=slot.conversation_binding, round_id=token_hex(16),
                      cursor=0, answers={}, phase="ANSWERING", job_id=None, step=0)
+            if s["taxonomy_version"] == BANK_VERSION:
+                s.update(path=list(BANK), sub=0)
             record, _ = _save(slot, None, s, event["action_id"])
         return _view(slot, record[2], options)
 
     fields = {"action", "action_id", "round_id", "revision", "taxonomy_version"}
-    if op in ("ANSWER", "SKIP", "SET_SELECTED", "NEXT"):
+    bank = _taxonomy(slot)[0] == BANK_VERSION
+    step_actions = ("ANSWER", "SKIP", "SET_SELECTED", "NEXT", "INPUT", "DEFER", "OVERVIEW")
+    if op in step_actions:
         fields.add("topic_id")
+        if bank:
+            fields.add("key")
     if op == "SET_SELECTED":
         fields.add("set_selected")
     if op in ("ANSWER", "SET_SELECTED"):
         fields.update(set(event) & {"answer", "choice_id", "choice_ids"})
-    if op == "SUPPLEMENT":
+    if op in ("SUPPLEMENT", "INPUT"):
         fields.add("text")
     _require(set(event) == fields and _id(event["action_id"]) and _id(event["round_id"])
              and type(event["revision"]) is int and event["taxonomy_version"] == _taxonomy(slot)[0])
@@ -326,7 +485,9 @@ def handle_action(slot, event, options, submit, direction):
         return view
     _require(op in view["available_actions"])
     new = s.copy()
-    if op in ("ANSWER", "SKIP", "SET_SELECTED", "NEXT"):
+    if bank and op in step_actions:
+        new = _bank_change(slot, s, event)
+    elif op in ("ANSWER", "SKIP", "SET_SELECTED", "NEXT"):
         topic = TOPICS[s["cursor"]]
         _require(event["topic_id"] == topic)
         spec = _taxonomy(slot)[1].get(topic, DEFAULT)
@@ -353,6 +514,8 @@ def handle_action(slot, event, options, submit, direction):
         new["phase"] = "REVIEW"
     elif op == "RESELECT":
         new.update(phase="ANSWERING", cursor=0, answers={})
+        if bank:
+            new.update(path=list(BANK), sub=0)
     elif op == "START":
         key = (slot.household, slot.conversation_binding, s["round_id"], s["revision"])
         new.update(phase="QUEUED", job_id=sha256(repr(key).encode()).hexdigest())

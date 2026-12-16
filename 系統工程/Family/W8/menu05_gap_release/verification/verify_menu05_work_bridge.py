@@ -16,6 +16,7 @@ import on_demand_public as public
 
 
 class Slot:
+    use_menu05_bank = False
     household = "MOU"
     directory_id = "synthetic"
     conversation_binding = "thread-a"
@@ -44,7 +45,17 @@ class Slot:
             self.timeout = False
             raise TimeoutError
 
+    def validate_field(self, rid, tid, key, text):
+        assert rid == self.record[2]["round_id"] and text in ("台灣", "VT", "VT、VOO")
+        return text
+
     def normalize(self, key, topics, ref):
+        if self.use_menu05_bank:
+            assert topics[0]["topic_id"] == "global_diversification"
+            assert topics[0]["conditions"][0]["choice_ids"] == ["world_ex_us"]
+            assert topics[1]["conditions"] == [{"key": "focus", "choice_ids": ["sector"]}]
+            return dict(requests=[dict(intent="fill_gap", gap=dict(description="非美大盤",
+                         market=topics[0]["conditions"][0]["market"]))])
         assert [t["topic_id"] for t in topics] == ["regions", "overlap"]
         gap = dict(description="廣泛非美大盤，降低重疊，不要單一產業",
                    **topics[0]["conditions"][0])
@@ -97,7 +108,9 @@ class Check(unittest.TestCase):
         if action != "OPEN_OR_RESUME":
             for k in ("revision", "taxonomy_version", "round_id"):
                 event[k] = self.view[k]
-            if action in ("ANSWER", "SKIP", "SET_SELECTED", "NEXT"):
+            if action in ("ANSWER", "SKIP", "SET_SELECTED", "NEXT", "INPUT", "DEFER", "OVERVIEW"):
+                if "key" in self.view["current_question"]:
+                    event.setdefault("key", self.view["current_question"]["key"])
                 event["topic_id"] = self.view["current_question"]["topic_id"]
         self.event = event
         self.view = self.call(event)
@@ -116,6 +129,7 @@ class Check(unittest.TestCase):
                        github_login=dict(encoding="utf-8", sha="fixture",
                                          content=f"Key {key}\nStatus 登入\n"),
                        files=SimpleNamespace(client_id="synthetic"))
+        self.slot.use_menu05_bank = True
         work.menu05_host = self.slot
         with tempfile.TemporaryDirectory() as folder:
             runtime = Path(folder)
@@ -125,7 +139,7 @@ class Check(unittest.TestCase):
                                 fetch_drive=self.fail, payload=payload)
             self.view = run("05")
             self.handlers = {"research_candidates": run}
-            self.tap("ANSWER", answer="yes")
+            self.tap("ANSWER", choice_id="world_ex_us")
             self.assertEqual((self.view["current_question"]["number"], self.slot.record[1]), (2, 1))
             self.assertEqual(run("05"), self.view)
             self.assertFalse((runtime / ".menu05").exists())
@@ -198,17 +212,7 @@ class Check(unittest.TestCase):
         self.tap("START")
         start = self.event
         self.assertEqual(self.call(start), self.view)
-        # Assemble the existing runtime dependencies in a temporary package.
-        with tempfile.TemporaryDirectory() as folder:
-            folder = Path(folder)
-            for name in ("official_news.py", "VALU_product_identity.json"):
-                shutil.copy(ROOT.parent / name, folder)
-            for name in ("menu05_gap_research.py", "menu05_work_bridge.py"):
-                shutil.copy(ROOT / name, folder)
-            from unittest.mock import patch
-            with patch.object(public, "__file__", str(folder / "on_demand_public.py")), \
-                 patch.object(public, "_STOCK", folder / "official_news.py"):
-                self.tap("GET_RESULT")
+        self.run_job()
         self.assertEqual(self.queries[0]["market"], "ex_us")
         self.assertEqual(self.slot.response["context"]["topics"][1]["topic_id"], "overlap")
         self.assertEqual(self.view["status"], "READY")
@@ -226,6 +230,79 @@ class Check(unittest.TestCase):
             self.slot.finish("MOU_Menu05.json", saved[:2], self.slot.receipt)
         self.assertEqual(new, self.slot.record)
         self.assertEqual((self.slot.calls, len(self.queries)), (1, 1))
+
+    def run_job(self):
+        # Assemble the existing runtime dependencies in a temporary package.
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            for name in ("official_news.py", "VALU_product_identity.json"):
+                shutil.copy(ROOT.parent / name, folder)
+            (folder / "widget").symlink_to(ROOT / "widget")
+            for name in ("menu05_gap_research.py", "menu05_work_bridge.py"):
+                shutil.copy(ROOT / name, folder)
+            from unittest.mock import patch
+            with patch.object(public, "__file__", str(folder / "on_demand_public.py")), \
+                 patch.object(public, "_STOCK", folder / "official_news.py"):
+                self.tap("GET_RESULT")
+
+    def test_bank_fields_and_research(self):
+        self.slot.use_menu05_bank = True
+        self.tap("OPEN_OR_RESUME")
+        with self.assertRaises(ValueError):
+            self.tap("ANSWER", key="market", choice_id="world_ex_us")
+        self.tap("ANSWER", choice_id="world_ex_us")
+        self.assertIn("全球不含美國", self.view["selected"][0])
+        for _ in range(5):
+            self.tap("SKIP")
+        self.tap("SET_SELECTED", choice_id="issuer", set_selected=True)
+        self.tap("SET_SELECTED", choice_id="sector", set_selected=True)
+        self.tap("SET_SELECTED", choice_id="issuer", set_selected=False)
+        cancel = self.event
+        self.tap("OPEN_OR_RESUME")
+        self.assertEqual(self.call(cancel), self.view)
+        self.assertEqual(self.view["current_question"]["selected_ids"], ["sector"])
+        self.tap("NEXT")
+        self.tap("REVIEW")
+        self.assertIn("產業集中", self.view["selected"][1])
+        self.assertFalse(self.queries)
+        self.tap("START")
+        self.run_job()
+        self.assertEqual(self.queries[0]["market"], "ex_us")
+        self.assertEqual(self.slot.response["questions"][1]["topic"], "分散風險")
+        self.assertEqual(self.view["status"], "READY")
+
+    def test_bank_routes_and_minimum(self):
+        self.slot.use_menu05_bank = True
+        self.tap("OPEN_OR_RESUME")
+        self.tap("SKIP")
+        self.tap("ANSWER", choice_id="other")
+        self.tap("OPEN_OR_RESUME")
+        self.assertEqual(self.view["current_question"]["key"], "market_detail")
+        self.tap("INPUT", text="台灣")
+        self.tap("ANSWER", choice_id="tech")
+        self.tap("ANSWER", choice_id="named")
+        self.assertEqual(self.view["current_question"]["key"], "gap")
+        self.tap("ANSWER", choice_id="bonds")
+        self.tap("ANSWER", choice_id="same_index")
+        self.tap("DEFER")
+        for _ in range(5):
+            self.tap("SKIP")
+        self.tap("ANSWER", choice_id="us")
+        self.assertEqual(self.view["current_question"]["key"], "products")
+        self.tap("ANSWER", choice_id="both")
+        for _ in range(6):
+            self.tap("SKIP")
+        self.tap("SET_SELECTED", choice_id="broad", set_selected=True)
+        self.assertNotIn("NEXT", self.view["available_actions"])
+        self.tap("SET_SELECTED", choice_id="growth", set_selected=True)
+        self.tap("NEXT")
+        self.tap("OVERVIEW")
+        self.tap("ANSWER", choice_id="market")
+        self.assertEqual(self.view["current_question"]["topic_id"], "market_environment")
+        self.tap("REVIEW")
+        self.assertIn("台灣", self.view["selected"][0])
+        self.assertIn("先看全體差異", self.view["selected"][-1])
+        self.assertFalse(self.queries)
 
 
 if __name__ == "__main__":

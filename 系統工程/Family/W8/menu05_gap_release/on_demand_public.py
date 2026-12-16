@@ -110,28 +110,54 @@ DIRECTION = "想先找新標的、改善手上組合，還是看市場？"
 DELIVERY = ("留在 05，先給有證據支持的研究方向，再列基準、日期、來源、風險、翻轉條件與下一步。"
             "可回答的部分先回答，只問一個會改變結論的缺項。本人未明確要求使用本戶時只用公開資料或本人假設。"
             "可合併的地區、曝險與風險條件全部保留。不同問題分開交付。")
-def _opening_page(state, note=None):
-    selected = [OPTIONS[i][0] for i in state["selected"]]
+def _question_choices(state):
     cursor = state.get("cursor", 0)
     prefix = f"05｜{state['round']}｜{state['revision']}｜"
+    return [
+        {"label": "要", "message": prefix + f"答題:{cursor}:要"},
+        {"label": "不要", "message": prefix + f"答題:{cursor}:不要"},
+        {"label": "不用再找，開始研究", "message": prefix + "開始研究"},
+    ]
+
+
+def _pending_page(state, supplement=None):
+    chosen = [{"topic": OPTIONS[i][0], "intent": OPTIONS[i][2], "instructions": OPTIONS[i][3]}
+              for i in state["selected"] if i != 19]
+    return {
+        "status": "MENU05_RESEARCH_PENDING",
+        "round": state["round"], "revision": state["revision"],
+        "selected": [OPTIONS[i][0] for i in state["selected"]], "questions": chosen,
+        "text": "已停止出題，保留本輪已選方向。" + ("" if chosen else DIRECTION),
+        "resume_message": _question_choices(state)[2]["message"],
+        **({"supplement": supplement} if supplement else {}),
+        "instructions": (
+            "留在本輪研究，不顯示下一題。沿 resume_message 和同一 work_dir 補齊真實 context 再執行；"
+            "只補問一個會改變結論的缺項；不自動重試失敗來源。不顯示選單直到本輪完成。"
+        ),
+    }
+
+
+def _opening_page(state, note=None):
+    if state.get("research_pending"):
+        return _pending_page(state)
+    selected = [OPTIONS[i][0] for i in state["selected"]]
+    cursor = state.get("cursor", 0)
     page = {"status": "MENU05_OPENING", "presentation": "one_question",
             "round": state["round"], "revision": state["revision"], "selected": selected}
+    choices = _question_choices(state)
     if cursor < len(OPTIONS):
         question = f"要研究這個方向嗎？{OPTIONS[cursor][1]}。"
         if cursor in state["selected"]:
             question += "（已選入本輪）"
         page["question_id"] = cursor
-        page["reply_tokens"] = {
-            reply: prefix + f"答題:{cursor}:{reply}" for reply in ("要", "不要")
-        }
-        hint = "回「要」或「不要」。已選好可直接說「開始研究」，也可以直接說想研究什麼。"
+        page["choices"] = choices
+        page["reply_tokens"] = {choice["label"]: choice["message"] for choice in choices}
     elif selected:
         question = "這輪選了：" + "、".join(selected) + "。"
-        hint = "回「開始研究」，或說「清除選擇」重新選。"
+        page["choices"] = choices[-1:]
     else:
-        question = "這輪還沒有選研究方向。"
-        hint = "直接說想研究什麼，或說「清除選擇」重新選。"
-    page["text"] = "\n".join(x for x in (note, question, hint) if x)
+        question = "這輪沒有選任何研究方向，未開始研究。"
+    page["text"] = "\n".join(x for x in (note, question) if x)
     if note:
         page["notice"] = note
     return page
@@ -140,9 +166,10 @@ def _opening_page(state, note=None):
 def _attach_opening_controls(page, member):
     if page.get("status") == "MENU05_OPENING":
         page["instructions"] = (
-            "直接顯示 text，只問這一題，不開卡片、不列題庫、不查資料。"
-            "沿本串同一 work_dir 把要／不要或其他實際訊息交 Work.run。"
-            "能取得本次題目對應的 reply_tokens 時才原樣送出；不把舊回件的作答套給新題。"
+            "顯示 text；沿同一對話主選單的一點即送原生列，choices 每個 label 獨立一列，"
+            "點選後映射原 message，送回同一 work_dir。只顯示本回件選項，不開外掛卡片、"
+            "不用還要再按傳送的問卷，不顯示數字、控制訊息或 Markdown 假按鍵，也不叫家人手打。此步不查資料。"
+            "若無原生選項能力，說明按鍵未顯示並保留本題，不用文字冒充按鍵。"
         )
     return page
 
@@ -250,7 +277,7 @@ def _submit(state, context, execute, source_reader, work):
     if not chosen or chosen == [19]:
         if chosen:
             return {"status":"NEEDS_INPUT","round":state["round"],"text":DIRECTION}
-        return _opening_page(state,"先選一個研究方向，或直接說你想研究什麼。")
+        return _opening_page(state,"還沒選任何方向，這次沒有開始研究。可以繼續這一題。")
     questions = [{"topic":OPTIONS[i][0],"intent":OPTIONS[i][2],"instructions":OPTIONS[i][3]}
                  for i in chosen if i != 19]
     # The host provides the same normalized research payload it uses for direct input.
@@ -312,6 +339,8 @@ def _opening(work, payload, execute, source_reader):
         if not isinstance(raw,str):
             raise ValueError("INVALID_MENU05_TEXT")
         raw = raw.strip()
+        if raw == "不用再找，開始研究":
+            raw = "開始研究"
         state = getattr(work,"_menu05_round",None)
         if action in ("open", "new_round") or (action=="text" and raw=="05"):
             # During an unsubmitted 05 round, re-opening a broken display is
@@ -360,6 +389,8 @@ def _opening(work, payload, execute, source_reader):
                     cache[key] = _research_answer([], {}, quote, True)
                 return {"status":"MENU05_CONTINUE","request":state["submitted"],"answer":cache[key]}
             return {"status":"MENU05_CONTINUE","request":state["submitted"],"answer":raw}
+        if state.get("research_pending") and raw != "開始研究":
+            return _pending_page(state, None if question_match or raw in ("要", "不要") else raw)
         if question_match or raw in ("要", "不要"):
             cursor = state.get("cursor", 0)
             if cursor >= len(OPTIONS) or question_match and int(question_match[1]) != cursor:
@@ -381,8 +412,13 @@ def _opening(work, payload, execute, source_reader):
             raw = "開始研究"
         if raw=="開始研究":
             result=_submit(state,payload.get("context",{}),execute,source_reader,work)
-            if state["selected"] and not result.get("requires_research_context", False):
-                state["submitted"]=result
+            if state["selected"]:
+                if result.get("requires_research_context") or result["status"] == "NEEDS_INPUT":
+                    state["research_pending"] = True
+                    result["resume_message"] = _question_choices(state)[2]["message"]
+                else:
+                    state["submitted"] = result
+                    state["research_pending"] = False
             return result
         if raw=="清除選擇":
             state["selected"].clear()
@@ -428,6 +464,7 @@ def _resume_opening(work, payload, execute, source_reader, folder):
                 return
             fields = {key: state[key] for key in ("round", "revision", "selected")}
             fields["cursor"] = state.get("cursor", 0)
+            fields["research_pending"] = state.get("research_pending", False)
             fields["consumed"] = consumed
             with NamedTemporaryFile("w", dir=folder, delete=False) as tmp:
                 json.dump(fields, tmp)
@@ -437,10 +474,12 @@ def _resume_opening(work, payload, execute, source_reader, folder):
             saved = json.loads(path.read_text())
             previous = getattr(work, "_menu05_round", None) or {}
             saved.setdefault("cursor", 0)
-            if any(previous.get(k) != saved[k] for k in ("round", "revision", "selected", "cursor")) or (
+            saved.setdefault("research_pending", False)
+            keys = ("round", "revision", "selected", "cursor", "research_pending")
+            if any(previous.get(k) != saved[k] for k in keys) or (
                 saved["consumed"] != (previous.get("submitted") is not None)
             ):
-                state = {k: saved[k] for k in ("round", "revision", "selected", "cursor")}
+                state = {k: saved[k] for k in keys}
                 state["submitted"] = ({"status":"MENU05_ALREADY_SUBMITTED","round":state["round"],
                                        "selected":[OPTIONS[i][0] for i in state["selected"]]}
                                       if saved["consumed"] else None)

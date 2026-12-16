@@ -1,0 +1,423 @@
+"""03 · MOU. Read-only view adapter for the authenticated v1.0.42 Work.
+
+Run inside the approved W8 environment. render_work() receives the existing
+bound menu and its own progress history, never a member ID or data from a
+browser. The generic HTML source never contains an account. Avoid sharing a
+rendered Work response, which may contain the member's private target.
+"""
+from pathlib import Path
+import json
+from decimal import Decimal
+
+from hashlib import sha256
+import family03_plans as plans
+import family03_guide as guide
+import family03_prices as prices
+import family03_household_stress as stress
+import family03_target as target
+import equity_sleeve as calc
+
+BASE = Path(__file__).parent
+HTML = "MOU-Menu03-Front-v6.html"
+SLOT = '<script id="work" type="application/json">{}</script>'
+VERSION = "MOU.Menu03.6.0"
+ROLES = list(plans.ROLES)
+
+def safe_json(v):
+    return json.dumps(v, ensure_ascii=False, separators=(",",":"), allow_nan=False).replace("<","\\u003c")
+
+def inputs(pool, bench, archive=None):
+    catalog = plans.pool_rows(Path(pool))
+    meta = calc.target_workbook(Path(bench))[0]
+    by_ticker = {k: {"name":v["名稱"],"why":v["理由"],"risk":v["注意"],"role":r}
+                 for r in ROLES for k,v in catalog[r].items()}
+    def stock(k):
+        return target.stress_position(dict(ticker=k,instrument_type="STOCK"),10**6,
+                                      meta,prices.LISTINGS,prices.lookup_symbol)
+    parts = {k:stock(k) for k in by_ticker}
+    supplemental = prices.reader(Path(archive))(list(parts),with_evidence=True) if archive else {}
+    return by_ticker, meta, parts, supplemental
+
+def case_data(case, parts, supplemental):
+    packaged = stress.public_history()["cases"][case["id"]]
+    calendars = dict(prices._comparison_calendars())
+    for k,v in packaged["calendars"].items():
+        calendars[k]=(v["from"],v["through"],set(v["sessions"]))
+    dates = stress.days_for(case, calendars)
+    data = {"assets": dict(packaged["assets"]), "fx":dict(packaged["fx"])}
+    extras = {}
+    for k,part in parts.items():
+        record = supplemental.get(part["ticker"],{})
+        if not part["verified"] or not record.get("series") or part["calendar"] not in calendars:
+            continue
+        listing, currency = part["listing"],part["currency"]
+        if record.get("basis") != (listing, currency, "Adj Close", prices.PROVIDER):
+            continue
+        rows={d:p for d,p in record["series"][1].items() if packaged["from"]<=d<=case["end"]}
+        if rows:
+            extras[stress.asset_key(part)] = dict(rows=rows,calendar=part["calendar"],
+                listing=listing,currency=currency,basis="total_return",source=prices.PROVIDER)
+    stress.merge_asset_history(data["assets"],extras,calendars,case)
+    return dates, calendars, data
+
+def curves(parts, supplemental):
+    """Build the USD/TWD and session-aligned legs with the published Python.
+    Each leg starts at one. The UI weights these same daily values at selection.
+    """
+    out=[]
+    for case in stress.cases()["cases"]:
+        dates,calendars,data=case_data(case,parts,supplemental)
+        row=dict(id=case["id"],name=case["name"],start=dates[0],end=dates[-1],dates=dates,legs={})
+        cache={}
+        for k,part in parts.items():
+            values,details,gaps,basis=stress.leg_value(dict(part,units=1000000),dates,case,calendars,data,cache)
+            leg={"basis":basis,"source":details.get("價源")}
+            if gaps:
+                leg["issue"]=str(gaps[0].get("日期",""))+" "+gaps[0]["原因"]
+            if values and dates[-1] in values:
+                leg["v"]=[round(values[d]*Decimal(10**5)) if d in values else None for d in dates]
+            row["legs"][k]=leg
+        out.append(row)
+    return out
+
+def year(supp,archive):
+    # Use the same observation dates on all cards. Missing FX or a late
+    # listing never turns into a fabricated return.
+    a,b='2025-11-20','2026-11-20'
+    common=set.intersection(*(set(supp[k]["series"][1]) for k in ('VT','0050','VWRA')))
+    days=sorted(d for d in common if a<=d<=b)
+    fx=prices.reader(Path(archive))(['USDTWD'],with_evidence=True)['USDTWD']
+    if (days[0]!=a or days[-1]!=b or len(days)<200 or not fx.get('basis') or
+            fx['series'][0]!='TWD_PER_USD' or not set(days)<=fx['series'][1].keys()):
+        raise ValueError("共同比較日或匯率待核")
+    legs={}
+    for s,d in supp.items():
+        if not d or not d.get('basis') or not d.get('series'): continue
+        currency,series=d['series']
+        if currency not in ('USD','TWD') or not set(days)<=series.keys():
+            legs[s]={'issue':'缺同期間完整行情，略過這一案'};continue
+        v=[series[t]*(fx['series'][1][t] if currency=='USD' else 1) for t in days]
+        legs[s]={'source':prices.PROVIDER,'basis':'total_return','v':[round(10**11*n/v[0]) for n in v]}
+    return dict(year=True,id='year-20261120',name='一年績效與風險',dates=days,start=a,end=b,legs=legs)
+
+
+def build(template, pool, bench, archive, output):
+    catalog,meta,parts,supp=inputs(pool,bench,archive)
+    data=dict(version=VERSION,questions={k:v[:2] for k,v in guide.QUESTIONS.items() if k in ("goal","returns","loss","fund","amount","replace")},
+              roles=ROLES,slots=plans.SLOTS,bands=plans.BANDS,themes=plans.THEMES,catalog=catalog,
+              cases=curves(parts,supp)+[year(supp,archive)],scale=10**11,caption=stress.CAPTION)
+    doc=Path(template).read_text()
+    assert doc.count("__MARKET__")==1 and doc.count(SLOT)==1
+    Path(output).write_text(doc.replace("__MARKET__",safe_json(data)),encoding="utf-8")
+
+def _select(menu, payload):
+    if getattr(menu,"login_account","").upper()!="MOU":
+        raise PermissionError("MOU 原對話限定")
+    wrapper=menu.select(3,payload=payload)
+    if not isinstance(wrapper,dict) or wrapper.get("status")=="LOGIN_REQUIRED":
+        raise PermissionError("請沿本戶現行已登入對話")
+    result=wrapper.get("result",wrapper)
+    if not isinstance(result,dict) or result.get("status")!=wrapper.get("status"):
+        raise ValueError("03 回件格式不符")
+    if not isinstance(result,dict) or not result.get("status","").startswith("FAMILY03_"):
+        raise ValueError("請沿本戶的原 03 登入入口取得已核回件")
+    return result
+
+def compare_saved(menu):
+    """Read-only exact seven-group response from the original saved plans."""
+    cases=_select(menu,{"action":"household_stress"})
+    if cases["status"]!="FAMILY03_STRESS_CASES":
+        return cases
+    results=[]
+    for c in cases["案例"]:
+        r=_select(menu,{"action":"household_stress","case":c["id"]})
+        if r["status"]!="FAMILY03_STRESS_RESULT" or r.get("唯讀") is not True:
+            return r
+        if [x["代碼"] for x in r["七組"]]!=["official","plan1","plan2","plan3","QQQ","VT","VOO"]:
+            raise ValueError("整戶七案回件待核")
+        results.append(r)
+    return results
+
+def _view_plan(p):
+    return {"prefs":{k:v for k,v in p["prefs"].items() if k in ("goal","returns","loss","fund","amount","replace")},
+            "layers":p["layers"],"targets":p["targets"]}
+
+def _original(menu):
+    o=_select(menu,{"action":"view_official_target"})
+    if (o.get("status")!="FAMILY03_OFFICIAL_VIEW" or o.get("唯讀") is not True
+        or o.get("目標組","MAIN")!="MAIN"):
+        raise ValueError("本輪 03 未取得 MAIN 正式配置")
+    return o
+
+def bind_target(o, bench, archive=None):
+    """Return only this Work's verified target lines and time-aligned history."""
+    bound={"status":o["狀態"],"date":o.get("生效時間") or o.get("文件可用時間") or "",
+           "version":o.get("版號")}
+    if o["狀態"]!="已生效":
+        return bound
+    meta=calc.target_workbook(Path(bench))[0]
+    kinds={"股票":"STOCK","債券":"BOND","現金":"CASH"}
+    parts={}
+    lines=[]
+    for line in o["原配置"]:
+        u=line["每百萬單位"]
+        if type(u)!=int or u<0: raise ValueError("目標比例待核")
+        if not u: continue
+        key="@"+str(len(parts))
+        kind=kinds[line["分類"]]
+        ticker=line["標的"]
+        part=target.stress_position(dict(ticker=ticker,instrument_type=kind,
+                exchange_code=line["掛牌"],quote_currency=line["幣別"]),u,meta,prices.LISTINGS,prices.lookup_symbol)
+        if part["kind"]!=kind:
+            return {**bound,"status":"正式目標分類待核"}
+        parts[key]=part
+        lines.append(dict(key=key,symbol=ticker,kind=kind,units=u))
+    if sum(v["units"] for v in lines)!=10**6:
+        raise ValueError("目標配置合計待核")
+    symbols=[p["ticker"] for p in parts.values() if p["ticker"] in prices.LISTINGS]
+    quotes=prices.reader(Path(archive))(symbols,with_evidence=True) if archive else {}
+    bound.update(lines=lines,legs={c["id"]:c["legs"] for c in curves(parts,quotes)})
+    return bound
+
+def render_work(menu, progress_path=None, bench=None, *, template=None, archive=None):
+    """MOU original logged-in Work only. Embed return value in the same reply.
+    Supply the MOU progress workbook, approved benchmark and public price archive
+    in the private Work. Never replace the source template with a bound copy.
+    """
+    official=_original(menu)
+    if bench is None and progress_path is not None:
+        bench=Path(progress_path).with_name("標的績效基準資料.xlsx")
+    bound=bind_target(official,bench,archive)
+    bound["revision"]=plans.digest([bound["date"],bound["version"],bound.get("lines")])
+    if progress_path and Path(progress_path).is_file():
+        home=_select(menu,{})
+        rev,history=plans.read_progress(Path(progress_path),"mou",calc.reader_module())
+        if home.get("revision")!=rev or home.get("key")!="home":
+            raise ValueError("本輪 03 進度版本已更動")
+        state=plans.initial(history)
+        bound["revision"]=plans.digest([rev,bound["revision"]])
+        bound["excel"]=from_book(progress_path,rev)
+        bound["plans"]=[_view_plan(p) for p in state["plans"]]
+        bound["history"]=[dict(label=v["當時方案"],date=v["時間"],plan=_view_plan(v["配置"]))
+                         for v in plans.old_versions(history)]
+        if state.get("final"):
+            bound["previousChoice"]={"label":state["final"]["方案"],"plan":_view_plan(state["final"]["配置"])}
+        if state.get("step")=="replace":
+            rq=_select(menu,{"action":"start_plans"})
+            if rq.get("key")=="replace" and rq.get("revision")==rev:
+                bound["holdings"]=list(dict.fromkeys([*rq.get("已勾選",[]),
+                    *(x for x in rq["選項"] if x not in ("保留全部","完成換出選擇","暫存並回三方案"))]))
+        if all(plans.complete(p) for p in state["plans"]):
+            results=compare_saved(menu)
+            if isinstance(results,list):
+                bound["saved"]={r["代碼"]:[{k:v for k,v in row.items() if k in (
+                    "代碼","名稱","期末報酬百分比","最大回撤百分比","期末金額","高點日期","低點日期",
+                    "狀態","報酬口徑","主要缺項")} for row in r["七組"]] for r in results}
+        if _select(menu,{}).get("revision")!=rev:
+            raise ValueError("本輪 03 進度更新，請重新取得原件")
+    if _original(menu)!=official:
+        raise ValueError("正式配置更新，請重新讀取")
+    text=Path(template or BASE/HTML).read_text(encoding="utf-8")
+    if text.count(SLOT)!=1 or VERSION not in text:
+        raise ValueError("請使用未帶入任何戶別資料的 v6 原始頁面")
+    return text.replace(SLOT,SLOT.replace("{}",safe_json(bound)))
+
+def formal_preview(menu):
+    """Forward the original verified preview, including its native adoption
+    option and exposure breakdown. Never accept an adoption command here."""
+    return _select(menu,{"action":"account_preview"})
+
+# Dedicated append-only archive inside the single original progress workbook.
+# Never run a broker / adoption operation or write an interactive answer to MAIN.
+import os, re, uuid, subprocess, tempfile, math, statistics
+from datetime import datetime,date,timezone,timedelta
+from copy import deepcopy
+TW=timezone(timedelta(hours=8))
+FILE_ID=None  # Restore from the original private binding before use.
+TABLE='方案紀錄'
+WRITER='import fs from \'node:fs/promises\';\nimport {createRequire} from \'node:module\';\nimport path from \'node:path\';\nimport {pathToFileURL} from \'node:url\';\nconst require=createRequire(path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES,\'../package.json\'));\nconst {FileBlob,SpreadsheetFile}=await import(pathToFileURL(require.resolve(\'@oai/artifact-tool\')).href);\nconst a=JSON.parse(await fs.readFile(process.argv[2],\'utf8\'));\nconst wb=await SpreadsheetFile.importXlsx(await FileBlob.load(a.input));\nif(wb.worksheets.getItem(\'選擇進度\').getRange(\'B1\').values[0][0]!==\'mou\')throw Error(\'非本戶原簿\');\nconst def={\n \'方案紀錄\':[[\'台灣日期\',\'方案\',\'紀錄性質\',\'投資目標\',\'期望年化報酬\',\'能承受的跌幅\',\'資金來源\',\'新增金額\',\'擬換出\',\'主軸\',\'衛星\',\'繁星\',\'已配置比例\',\'本次指定草稿\',\'資料來源\',\'保存時間（台灣）\',\'版本識別\',\'叫回內容\',\'原紀錄識別\'],[130,105,235,365,180,165,245,195,290,370,370,370,140,160,325,235,245,400,255]],\n \'作答明細\':[[\'臺灣時間\',\'方案\',\'當時步驟\',\'本次選擇\',\'紀錄識別\'],[236,110,180,422,260]],\n \'比較紀錄\':[[\'保存時間（台灣）\',\'方案\',\'情境\',\'起日\',\'迄日\',\'範圍\',\'期末報酬\',\'最大跌幅\',\'日波動\',\'最差單日\',\'回本漲幅\',\'年化波動\',\'夏普\',\'索提諾\',\'卡瑪\',\'資料狀態\',\'版本識別\'],[230,126,222,130,130,230,135,130,130,136,137,122,95,95,95,340,250]]\n};\nfor(const [name,vals] of Object.entries(a.tables)){\n if(!vals.length)continue;\n const [heads,width]=def[name];\n let t=wb.worksheets.items.find(s=>s.name===name);\n if(!t){\n t=wb.worksheets.add(name);t.showGridLines=false;\n let r=t.getRangeByIndexes(0,0,1,heads.length);r.values=[heads];\n r.format.fill=\'#175950\';r.format.font={bold:true,color:\'#FFFFFF\',size:11};r.format.rowHeight=25;\n r.format.verticalAlignment=\'center\';r.format.horizontalAlignment=\'center\';\n width.forEach((w,i)=>t.getCell(0,i).format.columnWidthPx=w);\n t.freezePanes.freezeRows(1);\n }else if(JSON.stringify(t.getRangeByIndexes(0,0,1,heads.length).values[0])!==JSON.stringify(heads))throw Error(\'表頭不同，保留原檔\');\n const pos=t.getUsedRange().rowCount;\n const r=t.getRangeByIndexes(pos,0,vals.length,heads.length);\n if(vals.some(v=>v.length!==heads.length||v.some(c=>typeof c===\'string\'&&(c.length>32000||c.startsWith(\'=\')))))throw Error(\'紀錄內容不符\');\n r.values=vals;r.format.rowHeight=30;r.format.verticalAlignment=\'center\';r.format.font.size=11;\n if(name===\'方案紀錄\'){\n  t.getRangeByIndexes(pos,0,vals.length,1).setNumberFormat(\'yyyy-mm-dd\');\n  t.getRangeByIndexes(pos,12,vals.length,1).setNumberFormat(\'0%\');\n  for(let j=0;j<vals.length;j++){\n   const v=vals[j],k=Math.max(...[8,9,10,11].map(i=>Math.ceil((v[i]||\'\').length/25)));\n   const row=t.getRangeByIndexes(pos+j,0,1,heads.length);\n   if((pos+j)%2===1)row.format.fill=\'#E6F4EF\';\n   t.getRangeByIndexes(pos+j,8,1,4).format.wrapText=true;\n   row.format.rowHeight=Math.max(34,19*k+8)\n  }\n }\n if(name===\'比較紀錄\'){\n  t.getRangeByIndexes(pos,6,vals.length,6).setNumberFormat(\'0.00%\');t.getRangeByIndexes(pos,12,vals.length,3).setNumberFormat(\'0.00\');\n }\n}\nwb.recalculate();\nconst errors=await wb.inspect({kind:\'match\',searchTerm:\'#REF!|#DIV/0!|#VALUE!|#NAME\\\\?|#N/A|#NUM!|#NULL!|#SPILL!|#CALC!\',options:{useRegex:true,maxResults:10}});\nif(errors.ndjson.includes(\'"kind":"match"\'))throw Error(\'活頁簿有計算錯誤\');\nawait (await SpreadsheetFile.exportXlsx(wb)).save(a.output);\n'
+def _bookpath(p):
+    return Path(p).resolve()
+def _digest(p):
+    return sha256(Path(p).read_bytes()).hexdigest()
+def _json(d):
+    return json.dumps(d,ensure_ascii=False,allow_nan=False,separators=(',',':'))
+def _rows(book,name):
+    return book.sheets[name].rows if name in book.sheets else []
+def from_book(path,revision):
+    path=_bookpath(path)
+    if _digest(path)!=revision: raise ValueError('進度簿已更新')
+    reader=calc.reader_module()
+    plans.read_progress(path,'mou',reader)
+    wb=reader.read_xlsx(path)
+    result={'revision':revision,'records':[],'plans':[None,None,None],'draft':None}
+    for r in _rows(wb,TABLE):
+        v=json.loads(r['叫回內容'])
+        if v['label'] not in plans.SLOTS or v['id']!=r['版本識別']:raise ValueError('歷史方案待核對')
+        result['records'].append(v)
+        if not v.get('partial') and not v.get('past'):
+            idx=plans.SLOTS.index(v['label'])
+            result['plans'][idx]=v['plan']
+            if v.get('target') is not None:result['draft']=v['target'] if v['target']!=-1 else None
+    result['records'].reverse()
+    return result
+
+def _plain(x,n=150):
+    if type(x)!=str or not x or x[0] in '=+@-' or len(x)>n or any(ord(c)<32 for c in x):
+        raise ValueError("欄位格式待核對")
+    return x
+def _int(x,a,b):
+    if type(x)!=int or not a<=x<=b:raise ValueError('數值超出範圍')
+    return x
+def _checked(q,m):
+    if type(q)!=dict or set(q)-set('prefs targets layers step role symbol range theme n round_id restored stamp prefsFromPhoto'.split()): raise ValueError('只接受本案條件')
+    layers=q['layers'];prefs=q['prefs'];targets=q['targets']
+    if q['step'] not in ('goal','returns','loss','band','exact','theme','symbol','weightBand','weight','fund','amount','replace','result'):raise ValueError('步驟不符')
+    if any(type(v)!=dict for v in (layers,prefs,targets)) or set(layers)!=set(ROLES) or set(targets)-set(ROLES):raise ValueError('方案欄位不符')
+    if sum(_int(n,0,100) for n in targets.values())>100:raise ValueError('超出100%')
+    for r in ROLES:
+        if type(layers[r])!=dict or sum(_int(n,1,100) for n in layers[r].values())>targets.get(r,0):raise ValueError('標的比重錯誤')
+        if any(m['catalog'].get(k,{}).get('role')!=r for k in layers[r]):raise ValueError('候選標的不符')
+    for k,v in prefs.items():
+        if k=='replace':
+            if type(v)!=list or len(v)>120 or len(set(v))!=len(v):raise ValueError('換出資料待核')
+            for line in v:_plain(line,200)
+        elif k not in ('goal','returns','loss','fund','amount') or v not in m['questions'][k][1]: raise ValueError('答案不在選項中')
+    if q['step']=='result':
+        if not plans.complete(q) or set(('goal','returns','loss','fund'))-set(prefs):raise ValueError('完成條件不足')
+        f=m['questions']['fund'][1].index(prefs['fund'])
+        if ('replace' in prefs)!=(f in (2,3)) or ('amount' in prefs)!=(f in (1,3)):raise ValueError('資金安排缺漏')
+    if q.get('role',ROLES[0]) not in ROLES or q.get('symbol') and m['catalog'].get(q['symbol'],{}).get('role')!=q.get('role'):raise ValueError('層級或標的不符')
+    if 'theme' in q and q['theme']!='看全部' and q['theme'] not in m['themes']:raise ValueError('主題不符')
+    if 'range' in q:
+        a,b=q['range'];_int(a,0,100);_int(b,a,100)
+    if q['step'] in ('weight','weightBand','exact') and ('range' not in q or (q['step']!='exact' and not q.get('symbol'))):raise ValueError('分配範圍缺漏')
+    if q['step'] in ('band','exact','theme','symbol','weight','weightBand') and q.get('role') not in ROLES:raise ValueError('缺層級')
+    if 'n' in q:_int(q['n'],0,99999)
+    for k in ('round_id','restored','stamp'):
+        if k in q:_plain(q[k])
+    if 'stamp' in q:
+        ts=datetime.fromisoformat(q['stamp'])
+        if ts.utcoffset()!=timedelta(hours=8):raise ValueError('作答時間應為台灣時間')
+    if 'prefsFromPhoto' in q and type(q['prefsFromPhoto'])!=bool:raise ValueError('條件來源錯誤')
+    return q
+
+def _local_text(iso):
+    return datetime.fromisoformat(iso).astimezone(TW).strftime('%Y年%m月%d日 %H:%M:%S')
+def _metrics(stamp,title,q,record,m):
+    w=plans.weights(q)
+    if not plans.complete(q):return []
+    out=[]
+    for c in m['cases']:
+        base=[_local_text(stamp),title,c['name'],c['start'],c['end'],'股票部位（新台幣）']
+        legs={k:c['legs'].get(k,{}) for k in w}
+        gaps=[k for k,l in legs.items() if l.get('issue') or not l.get('v') or None in l['v']]
+        if gaps:
+            out.append(base+[None]*9+['缺完整資料 '+ '、'.join(gaps),record]);continue
+        vv=[sum(w[k]/100*l['v'][j]/m['scale'] for k,l in legs.items()) for j in range(len(c['dates']))]
+        r=[b/a-1 for a,b in zip(vv,vv[1:])]
+        high=0;dd=0
+        for x in vv:
+            high=max(x,high);dd=min(dd,x/high-1)
+        annual=[None]*4
+        if c.get('year'):
+            ans=calc.simulate({'mix':100},{'mix':('TWD',dict(zip(c['dates'],vv)))})
+            annual=[ans.get(s) for s in ('年化波動率','Sharpe','Sortino','Calmar')]
+        basis='、'.join(sorted(set('價格報酬' if l.get('basis')=='price' else '還原行情' for l in legs.values())))
+        out.append(base+[vv[-1]/vv[0]-1,dd,statistics.stdev(r),min(r),1/(1+dd)-1]+annual+[basis,record])
+    return out
+def _record(v,stamp,origin):
+    p=v['plan'];pref=p['prefs']
+    parts=['、'.join(k+' '+str(n)+'%' for k,n in p['layers'][r].items()) or ('尚待補齊' if v.get('partial') else '0%' if r in p['targets'] and not p['targets'][r] else '待選') for r in ROLES]
+    d=(date.fromisoformat(v['date'][:10])-date(1899,12,30)).days
+    return [d,v['label'],v['status'],*[pref.get(k) for k in ('goal','returns','loss','fund','amount')],('、'.join(pref['replace']) or '保留全部') if 'replace' in pref else None,*parts,None if v.get('partial') else sum(plans.weights(p).values())/100,'是' if v.get('target')==plans.SLOTS.index(v['label']) else None,origin,_local_text(stamp),v['id'],_json(v),p.get('restored')]
+def _append(path,rows,changes,metrics,folder):
+    path=Path(path).resolve()
+    expected=_digest(path)
+    reader=calc.reader_module()
+    plans.read_progress(path,'mou',reader)
+    src=reader.read_xlsx(path)
+    dest=Path(folder).resolve()/('mou03-'+uuid.uuid4().hex+'.xlsx')
+    tables={TABLE:rows,'作答明細':changes,'比較紀錄':metrics}
+    with tempfile.TemporaryDirectory() as tmp:
+        script=Path(tmp)/'append.mjs';script.write_text(WRITER,encoding='utf-8')
+        cfg=Path(tmp)/'batch.json';cfg.write_text(_json(dict(input=str(path),output=str(dest),tables=tables)),encoding='utf-8')
+        sub=subprocess.run([os.environ.get('CODEX_PRIMARY_RUNTIME_NODE','node'),str(script),str(cfg)],capture_output=True)
+        if sub.returncode:raise RuntimeError(sub.stderr.decode(errors='replace')[-560:])
+    if expected!=_digest(path):raise ValueError('來源已變更，請重讀')
+    check=reader.read_xlsx(dest)
+    for name,t in src.sheets.items():
+        rr=check.sheets[name]
+        if (t.headers!=rr.headers or t.rows!=rr.rows[:len(t.rows)]):raise ValueError('既有內容待核 '+name)
+    for name,content in tables.items():
+        if len(_rows(check,name))!=len(_rows(src,name))+len(content):raise ValueError('筆數待核 '+name)
+    verified=from_book(dest,_digest(dest))
+    if [r['id'] for r in verified['records'][:len(rows)]]!=[r[16] for r in rows[::-1]]:raise ValueError('版本讀回不一致')
+    return dict(status='BACKUP_REQUIRED',file_id=FILE_ID,source=expected,output=str(dest),sha256=_digest(dest),ids=[r[16] for r in rows],changes=len(changes),comparisons=len(metrics))
+def _authorized(menu,path,file_id):
+    if file_id!=FILE_ID:raise PermissionError('請取 MOU 原進度簿')
+    h=_select(menu,{})
+    if h.get('key')!='home' or h.get('revision')!=_digest(path):raise ValueError('原串進度與檔案不一致')
+    return from_book(path,h['revision'])
+def prepare_excel(menu,path,file_id,message,*,template=None,folder=None):
+    prev=_authorized(menu,path,file_id)
+    if not message.startswith('03 存入Excel ') or len(message)>500000:raise ValueError('請用 03 完整存檔內容')
+    doc=json.loads(message.split(' ',2)[2])
+    if set(doc)!={'v','base','plans','log','draft','period'} or doc['v']!=6:raise ValueError('版本不符')
+    if doc['draft'] is not None:_int(doc['draft'],0,2)
+    html=Path(template or BASE/HTML).read_text()
+    m=json.loads(html.split('<script id="market" type="application/json">')[1].split('</script>')[0])
+    if m['version']!=VERSION or doc['period'] not in [c['id'] for c in m['cases']]:raise ValueError('試算來源錯誤')
+    stamp=datetime.now(TW).isoformat(timespec='seconds')
+    existing={r['id'] for r in prev['records']}
+    rows=[];metrics=[];changes=[];seen=set()
+    for i,q,prior in doc['plans']:
+        _int(i,0,2);_checked(q,m)
+        if type(prior)!=bool or (not prior and i in seen):raise ValueError('方案編號重複')
+        if not prior:seen.add(i)
+        idx=plans.digest(['mou',i,q,doc['draft'] if not prior else None])
+        if idx in existing:continue
+        existing.add(idx)
+        v=dict(id=idx,label=plans.SLOTS[i],date=q.get('stamp') or stamp,status=('已完成' if q['step']=='result' else '續做中'),past=prior,plan=q,target=-1 if prior or doc['draft'] is None else doc['draft'])
+        if prior:v['status']='歷史草稿'
+        rows.append(_record(v,stamp,'MOU 原對話 03'))
+        metrics.extend(_metrics(stamp,v['label'],q,idx,m))
+    if not doc['plans']:raise ValueError('尚無作答')
+    if not rows:return dict(status='ALREADY_IN_EXCEL',revision=prev['revision'])
+    if doc['base'] and doc['base']!=prev['revision']:return dict(status='REFRESH_REQUIRED',revision=prev['revision'])
+    if not doc['base'] and any(prev['plans']):
+        for row in rows:
+            v=json.loads(row[17]);v['past']=True;v['status']='匯入留存（可叫回）';row[2]=v['status'];row[17]=_json(v)
+    if _digest(path)!=prev['revision']:raise ValueError('請重新讀取')
+    ids={r['紀錄識別'] for r in _rows(calc.reader_module().read_xlsx(path),'作答明細')}
+    for j,(d,i,k,v) in enumerate(doc['log']):
+        _int(i,0,2);_plain(k);_plain(v,160)
+        if datetime.fromisoformat(d).utcoffset()!=timedelta(hours=8):raise ValueError('時間待核')
+        idx=plans.digest([d,i,k,v,j])
+        if idx in ids:continue
+        changes.append([_local_text(d),plans.SLOTS[i],dict(goal='目標',returns='年化期望',loss='可承受跌幅',band='配置比例範圍',exact='配置比例',symbol='標的',theme='衛星方向',weightBand='單檔比例範圍',weight='單檔比例',fund='資金來源',amount='新增金額',replace='換出選擇').get(k,k),v,idx])
+    return _append(path,rows,changes,metrics,folder or Path(path).parent)
+def authorize_excel(menu,staged,live,live_id,backup,backup_id):
+    current=_authorized(menu,live,live_id)
+    if staged.get('status')!='BACKUP_REQUIRED' or staged['file_id']!=FILE_ID or not staged['ids']:raise ValueError('待存內容無效')
+    if set(staged['ids'])<={r['id'] for r in current['records']}:return {'status':'ALREADY_IN_EXCEL'}
+    if current['revision']!=staged['source'] or not backup_id or backup_id==FILE_ID or _digest(backup)!=staged['source'] or _digest(staged['output'])!=staged['sha256']:raise ValueError('來源、備份或待存內容不符')
+    return {'fileId':FILE_ID,'file_uri':staged['output'],'mime_type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
+def verify_excel(menu,staged,path,file_id):
+    found=_authorized(menu,path,file_id)
+    if not set(staged['ids'])<={r['id'] for r in found['records']}:raise ValueError('進度檔未讀到本次紀錄')
+    return dict(status='EXCEL_VERIFIED',revision=found['revision'],receipts=staged['ids'],file_id=FILE_ID)
+
+
+def render_archive(menu,path,file_id,*,template=None):
+    # Only the existing authenticated Work may supply a bound workbook.
+    book=_authorized(menu,path,file_id)
+    origin=Path(template or BASE/HTML).read_text(encoding="utf8")
+    if origin.count(SLOT)!=1 or VERSION not in origin:raise ValueError('需原版 03 畫面')
+    bound=dict(revision=book['revision'],excel=book,status='僅帶入原進度簿')
+    return origin.replace(SLOT,SLOT.replace("{}",safe_json(bound)))
+
+
+if __name__=="__main__":
+    import sys
+    build(*sys.argv[1:])

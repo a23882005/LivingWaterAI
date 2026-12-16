@@ -101,7 +101,7 @@ async function main() {
       assert.equal(sent.length,1);
       assert.equal(old.attrs["aria-checked"],"false");
       assert.equal(old.disabled,false);
-      assert.match(view.areas["#status"].textContent,/原選擇已保留/);
+      assert.match(view.areas["#status"].textContent,/還沒收到結果，可以再按一次。/);
       await click(0);
       await click(11);
       assert.deepEqual(state.selected,["跨地區分散","市場環境"]);

@@ -24,7 +24,7 @@ function checkedReply(r,previous){
  }
  return {status:r.status,text:text||"研究回件尚待正式交付。",round:binding?r.round:null,revision:binding?revision:null,
   question_id:Number.isInteger(r.question_id)?r.question_id:null,selected:Array.isArray(r.selected)?r.selected.filter(x=>typeof x==="string").slice(0,20):[],
-  delivered:r.delivered===true,choices:found};
+  delivered:r.delivered===true,notice:typeof r.notice==="string"?r.notice:"",choices:found};
 }
 function actionFor(model, code){
  const i=codes.indexOf(code), msg=i>=0 ? model.choices.get(labels[i]):null;
@@ -48,6 +48,7 @@ function render(){
  for(const b of buttons){b.hidden=!actionFor(model,b.dataset.action);b.disabled=busy;}
  answer.hidden=!verified;
  answer.textContent=verified?model.text:"";
+ if(model.notice)status.textContent=model.notice;
  if(!opening&&!pending&&!verified) status.textContent="尚未收到正式完成回件。本輪未清除。";
 }
 async function send(e){

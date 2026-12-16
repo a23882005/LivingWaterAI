@@ -46,7 +46,10 @@ def verify(member):
 
     page = run("05")
     args = page["widget_args"]
-    assert args["round"] == page["round"] and args["revision"] == 0 and not args["selected"]
+    assert page["widget_tool"] == "open_family_menu05"
+    assert args == {"member": member, "round": page["round"], "revision": 0, "selected": []}
+    assert "直接以 widget_args 呼叫" in page["instructions"]
+    assert run({"menu05_action":"resume"})["widget_args"] == args
     message = page["actions"][0]["message"] + "：市場環境、跨地區分散"
     calls = []
     def submit_widget():

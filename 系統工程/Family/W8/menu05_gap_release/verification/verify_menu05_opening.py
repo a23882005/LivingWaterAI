@@ -30,10 +30,13 @@ def verify(member):
         assert [len(group["items"]) for group in page["groups"]] == [5]*4
         assert page["selected"] == []
         labels = [item["label"] for item in page["items"]]
-        assert len({label.split()[0] for label in labels}) == 20
+        assert all(label.startswith("☐ ") for label in labels)
+        assert len({label.split()[1] for label in labels}) == 20
+        assert page["text"].split("\n\n")[1] == page["groups"][0]["title"]
         assert all(label in page["text"].split("\n\n") for label in labels)
         selected = tap(page, index)
         assert len(selected["selected"]) == 1 and selected["items"][index]["checked"]
+        assert selected["items"][index]["label"] == "☑" + labels[index][1:]
         result = tap(selected, 20)
         if index == 19:
             assert result["status"] == "NEEDS_INPUT" and "看市場" in result["text"]

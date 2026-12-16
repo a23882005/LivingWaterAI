@@ -133,6 +133,7 @@ def _opening_page(state, note=None):
         text.append(note)
     return {
         "status": "MENU05_OPENING",
+        **({"notice": note} if note else {}),
         "title": text[0],
         "text": "\n\n".join(text),
         "selected": [OPTIONS[i][0] for i in selected],
@@ -148,13 +149,16 @@ def _opening_page(state, note=None):
 def _attach_opening_controls(page, member):
     if page.get("status") == "MENU05_OPENING":
         page["widget_tool"] = "open_family_menu05"
-        page["widget_args"] = {key: page[key] for key in ("round", "revision", "selected")}
+        page["widget_args"] = {key: page[key] for key in ("round", "revision", "selected", "groups", "actions")}
         page["widget_args"]["member"] = member
+        if page.get("notice"):
+            page["widget_args"]["notice"] = page["notice"]
         page["instructions"] = (
-            "直接以 widget_args 呼叫 widget_tool，顯示勾選卡。首頁從標題開始。"
-            "卡片開啟失敗時，沿本戶主選單同款原生按鈕呈現 groups 和 actions。"
-            "每列顯示完整 label，點擊送出該列原 message，依本次回件重新顯示所有勾選。"
-            "獨立的開始研究鍵才送出研究。兩種介面皆使用同一輪。"
+            "沿本串主選單已實按成功的訊息內原生 pressable，逐組呈現 groups 和 actions。"
+            "每列顯示原 label，按一次將完整原 message 作為使用者訊息送回本串；"
+            "收到後在同一個 work_dir 執行 Work.run，再以新回件重畫。"
+            "只有同一宿主已驗通操作卡時才以 widget_args 呼叫 widget_tool。"
+            "卡片開啟失敗即沿同輪原生按鍵；兩者均無法發訊時保留輪次並回報顯示錯誤。"
         )
     return page
 
@@ -295,7 +299,7 @@ def _submit(state, context, execute, source_reader, work):
     if videos and answer:
         answer += "\n\n延伸觀看\n" + "\n\n".join(videos)
     return {"status":"MENU05_RESEARCH_REQUEST","results":results,"supplemental_videos":videos if results and not answer else [],"answer":answer,"round":state["round"],"questions":questions,
-            "context":context,"instructions":DELIVERY,"trade_authorization":"NONE"}
+            "context":context,"instructions":DELIVERY + " 本輪全部研究答完後，才附同串可按的「☰ Menu」（訊息 Menu）；補問或研究中不附。","trade_authorization":"NONE"}
 
 def _opening(work, payload, execute, source_reader):
     # Work is already bound to one conversation. No household ledger state is used.
@@ -322,9 +326,13 @@ def _opening(work, payload, execute, source_reader):
             if not state or token!=state["round"]:
                 return {"status":"MENU05_EXPIRED","text":"這輪已結束，請沿目前畫面操作。"}
             if state["submitted"] is not None and raw=="開始研究":
-                return {"status":"MENU05_ALREADY_SUBMITTED","round":token}
+                return {"status":"MENU05_ALREADY_SUBMITTED","round":token,"progress":state["submitted"]}
             if int(revision)!=state["revision"]:
                 return _opening_page(state,"請沿目前畫面操作。") if state["submitted"] is None else {"status":"MENU05_ALREADY_SUBMITTED","round":token}
+            known = {name for name, *_ in OPTIONS} | {"清除選擇", "開始研究"}
+            # Previously issued cards can still submit a list using the legacy format below.
+            if raw not in known and not raw.startswith("開始研究："):
+                return _opening_page(state, "這個按鍵沒有對應到本輪動作，請沿目前畫面操作。")
         elif action not in ("text","open"):
             raise ValueError("INVALID_MENU05_ACTION")
         if raw=="不知道" and not (state and set(state["selected"]) - {19}):

@@ -1,0 +1,56 @@
+diff --git a/scripts/build.sh b/scripts/build.sh
+index 74acac5..3c66ba8 100755
+--- a/scripts/build.sh
++++ b/scripts/build.sh
+@@ -13,7 +13,7 @@ import { join } from "node:path";
+ const root = join(process.argv[2], "worker");
+ const menuData = JSON.parse(readFileSync(join(root, "arthur-menu-data.json"), "utf8"));
+ const menu05Data = readFileSync(join(root,"menu05-options.json"), "utf8");
+-const menu05Widget = readFileSync(join(root,"menu05.html"), "utf8").replace("/* MENU05_DATA */", () => menu05Data);
++const menu05Widget = readFileSync(join(root,"menu05.html"), "utf8");
+ process.stdout.write("const menu05Data = " + menu05Data + ";\n");
+ process.stdout.write("const menu05Widget = " + JSON.stringify(menu05Widget) + ";\n");
+ const widget = readFileSync(join(root, "widget.html"), "utf8");
+@@ -23,7 +23,8 @@ const html = widget.replace("/* ARTHUR_R54_MENU_DATA */", () => safeJson);
+ process.stdout.write(`const widget = ${JSON.stringify(html)};\n`);
+ process.stdout.write(`const menuData = ${JSON.stringify(menuData)};\n`);
+ process.stdout.write(`const buttonTestWidget = ${JSON.stringify(buttonTestWidget)};\n`);
+-process.stdout.write(readFileSync(join(root, "index.js"), "utf8"));
++const menu05Tool = readFileSync(join(root,"menu05-tool.js"), "utf8");
++process.stdout.write(readFileSync(join(root, "index.js"), "utf8").replace("/* MENU05_TOOL */", () => menu05Tool));
+ JS
+ cp "$project_root/.openai/hosting.json" "$dist_root/.openai/hosting.json"
+ 
+diff --git a/worker/index.js b/worker/index.js
+index d6dc148..9f8aa03 100644
+--- a/worker/index.js
++++ b/worker/index.js
+@@ -87,16 +87,7 @@ const familyTool = {
+   annotations: tool.annotations,
+   _meta: { ui: { resourceUri: familyResource.uri }, "openai/outputTemplate": familyResource.uri },
+ };
+-const menu05Resource = { uri: "ui://arthur/menu05-checkbox-v1.html", name: "家人研究方向", mimeType: uiMimeType };
+-const menu05Keys = menu05Data.flatMap(group => group.items.map(item => item.key));
+-const menu05Tool = {
+-  name: "open_family_menu05", title: "尋找新標的物",
+-  description: "四戶在自己的原對話只輸入 05 時，直接顯示四組二十個可按方框。傳入本戶及本輪 05 Work.run 回件的 round、revision 與 selected。研究只在家人點開始後執行。",
+-  annotations: tool.annotations,
+-  inputSchema: {type:"object", additionalProperties:false, required:["member","round","revision","selected"],
+-    properties:{member:{type:"string",enum:members},round:{type:"string",pattern:"^[a-f0-9]{16}$"},revision:{type:"integer",minimum:0},selected:{type:"array",items:{type:"string",enum:menu05Keys},uniqueItems:true,maxItems:20}}},
+-  _meta: {ui:{resourceUri:menu05Resource.uri},"openai/outputTemplate":menu05Resource.uri}
+-};
++/* MENU05_TOOL */
+ const adoptResource = {
+   ...resource,
+   uri: "ui://arthur/menu03-adopt-v2.html",
+@@ -242,9 +233,7 @@ function handleRpc(rpc, protocolVersion) {
+     case "tools/call": {
+       if (params?.name === menu05Tool.name) {
+         const a = params.arguments ?? {};
+-        if (Object.keys(a).length !== 4 || !members.includes(a.member) || typeof a.round !== "string" || !/^[a-f0-9]{16}$/.test(a.round)
+-          || !Number.isSafeInteger(a.revision) || a.revision < 0 || !Array.isArray(a.selected) || a.selected.length > 20
+-          || new Set(a.selected).size !== a.selected.length || !a.selected.every(key => menu05Keys.includes(key))) return error(-32602,"Invalid 05 round");
++        if (!validMenu05Page(a)) return error(-32602,"Invalid 05 controls; resume this Work for its current page.");
+         return result({content:[{type:"text",text:"尋找新標的物"}],structuredContent:a});
+       }
+       if (params?.name === buttonTestTool.name) {

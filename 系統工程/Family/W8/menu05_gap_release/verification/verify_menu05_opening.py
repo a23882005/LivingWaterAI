@@ -47,8 +47,24 @@ def verify(member):
     page = run("05")
     args = page["widget_args"]
     assert page["widget_tool"] == "open_family_menu05"
-    assert args == {"member": member, "round": page["round"], "revision": 0, "selected": []}
-    assert "直接以 widget_args 呼叫" in page["instructions"]
+    assert args == {key:page[key] for key in ("round", "revision", "selected", "groups", "actions")} | {"member": member}
+    assert "原生 pressable" in page["instructions"]
+    wrong = f"05｜{page['round']}｜0｜f"
+    invalid = run(wrong)["widget_args"]
+    assert invalid.pop("notice") and invalid == args
+    first, market = page["items"][0], page["items"][11]
+    one = run(first["message"])
+    replay = run(first["message"])["widget_args"]
+    assert replay.pop("notice") and replay == one["widget_args"]
+    assert run(market["message"])["selected"] == one["selected"]
+    two = run(one["items"][11]["message"])
+    assert two["selected"] == ["跨地區分散","市場環境"]
+    only_market = run(two["items"][0]["message"])
+    assert only_market["selected"] == ["市場環境"]
+    assert run({"menu05_action":"resume"})["widget_args"] == only_market["widget_args"]
+    assert run(only_market["actions"][1]["message"])["selected"] == []
+    page = run("05")
+    args = page["widget_args"]
     assert run({"menu05_action":"resume"})["widget_args"] == args
     message = page["actions"][0]["message"] + "：市場環境、跨地區分散"
     calls = []

@@ -1,53 +1,101 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{color-scheme:light dark;font:100%/1.55 system-ui}body{margin:0;padding:.6rem .4rem 1.5rem;color:CanvasText;background:Canvas}h1{font-size:1.3rem}h2{font-size:1.1rem}section{margin:1.5rem 0}label,button{box-sizing:border-box;display:flex;align-items:center;gap:.7rem;width:100%;min-height:48px;padding:.6rem .8rem;margin-bottom:1.55em;border:1px solid GrayText;border-radius:.6rem;cursor:pointer}label:has(:checked){background:Highlight;color:HighlightText}input{width:1.15rem;height:1.15rem;flex:none}button{justify-content:center;font:inherit}#start{font-weight:700}#status:empty{display:none}
-</style></head><body><main><h1>🎇 尋找新標的物</h1><form id="form"><div id="groups"></div><button id="start" type="submit" disabled>開始研究</button><button id="clear" type="button">清除選擇</button><p id="status" role="status"></p></form></main>
-<script type="application/json" id="data">/* MENU05_DATA */</script><script>
-const groups=JSON.parse(document.querySelector('#data').textContent);
-const form=document.querySelector('#form'), start=document.querySelector('#start'), clear=document.querySelector('#clear'), statusLine=document.querySelector('#status');
-const boxes=new Map();let state=null, sent=false, sending=false, initialized=false, nextId=0;
-const pending=new Map();
-function call(method,params){
- const id=++nextId;
- return new Promise((resolve,reject)=>{
-  const timer=setTimeout(()=>{pending.delete(id);reject(Error('timeout'))},7000);
-  pending.set(id,{resolve,reject,timer});parent.postMessage({jsonrpc:'2.0',id,method,params},'*');
- });
+:root{color-scheme:light dark;font:100%/1.55 system-ui}body{margin:0;padding:.6rem .4rem 1.5rem;color:CanvasText;background:Canvas}h1{font-size:1.3rem}h2{font-size:1.1rem}section{margin:1.5rem 0}button{box-sizing:border-box;display:flex;align-items:center;gap:.7rem;width:100%;min-height:48px;padding:.6rem .8rem;margin-bottom:1.55em;border:1px solid GrayText;border-radius:.6rem;cursor:pointer}button[aria-checked="true"]{background:Highlight;color:HighlightText}input{width:1.15rem;height:1.15rem;flex:none}button{font:inherit;text-align:start}#actions button{justify-content:center}#start{font-weight:700}#status:empty{display:none}
+</style>
+</head><body><main><h1>🎇 尋找新標的物</h1><div id="groups"></div><div id="actions"></div><p id="status" role="status"></p></main>
+<script>
+const groups = document.querySelector("#groups");
+const actions = document.querySelector("#actions");
+const statusLine = document.querySelector("#status");
+let current, pendingAction = false, hostMessages = false, nextId = 0;
+const pending = new Map();
+function rpc(method, params) {
+  const id = ++nextId;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {pending.delete(id); reject(Error("timeout"));}, 8000);
+    pending.set(id, {resolve, reject, timer});
+    parent.postMessage({jsonrpc:"2.0", id, method, params}, "*");
+  });
 }
-function notify(method,params){parent.postMessage({jsonrpc:'2.0',method,params},'*')}
-function choices(){return [...boxes].filter(([,box])=>box.checked).map(([key])=>key)}
-function persist(){if(state)try{window.openai?.setWidgetState?.({round:state.round,selected:choices(),sent})}catch{}}
-function sync(){for(const b of boxes.values())b.disabled=!state||sent||sending;clear.disabled=!state||sent||sending;start.disabled=!state||sent||sending}
-function bind(raw){
- const v=raw?.structuredContent??raw;
- if(!v||!Array.isArray(v.selected)||!/^[a-f0-9]{16}$/.test(v.round)||!Number.isSafeInteger(v.revision))return;
- if(state?.round===v.round&&state.revision===v.revision)return;
- const prior=window.openai?.widgetState;state=v;
- const restored=prior?.round===v.round&&Array.isArray(prior.selected);
- sent=restored&&prior.sent===true;
- const selected=restored?prior.selected:v.selected;
- for(const [k,b] of boxes)b.checked=selected.includes(k);
- sync();
+function notify(method, params) { parent.postMessage({jsonrpc:"2.0", method, params}, "*"); }
+function hasBridge() { return typeof window.openai?.sendFollowUpMessage === "function" || hostMessages; }
+function setEnabled() {
+  for (const b of document.querySelectorAll("button")) b.disabled = pendingAction || !hasBridge();
 }
-for(const group of groups){const section=document.createElement('section'),title=document.createElement('h2');title.textContent=group.title;section.append(title);
- for(const item of group.items){const row=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.disabled=true;boxes.set(item.key,box);row.append(box,document.createTextNode(item.label));section.append(row)}
- document.querySelector('#groups').append(section);
+async function send(page, action) {
+  if (page !== current || pendingAction || !hasBridge()) return;
+  pendingAction = true;
+  setEnabled();
+  statusLine.textContent = "";
+  try {
+    let receipt;
+    if (typeof window.openai?.sendFollowUpMessage === "function") {
+      receipt = await window.openai.sendFollowUpMessage({prompt:action.message});
+    } else {
+      receipt = await rpc("ui/message", {role:"user",content:[{type:"text",text:action.message}]});
+    }
+    if (receipt?.isError || receipt?.error) throw Error("host rejected the message");
+    // Only a fresh Work.run reply supplies new labels and checked states.
+  } catch {
+    if (page !== current) return;
+    pendingAction = false;
+    setEnabled();
+    statusLine.textContent = "送出尚未確認，原選擇已保留。";
+  }
 }
-form.addEventListener('change',()=>{statusLine.textContent='';persist()});
-clear.onclick=()=>{for(const b of boxes.values())b.checked=false;statusLine.textContent='';persist()};
-form.onsubmit=async e=>{e.preventDefault();if(!state||sent||sending)return;const keys=choices();if(!keys.length){statusLine.textContent='請先勾選一項研究方向。';return}
- const prompt='05｜'+state.round+'｜'+state.revision+'｜開始研究：'+keys.join('、');sending=true;sync();
- try{if(typeof window.openai?.sendFollowUpMessage==='function')await window.openai.sendFollowUpMessage({prompt});
- else if(initialized){const r=await call('ui/message',{role:'user',content:[{type:'text',text:prompt}]});if(r?.isError)throw Error('send')}
- else throw Error('bridge');sent=true;persist();statusLine.textContent='已送出。'}
- catch{statusLine.textContent='送出尚未確認，勾選已保留。'}finally{sending=false;sync()}
-};
-window.addEventListener('openai:set_globals',e=>bind(e.detail?.globals?.toolOutput));
-window.addEventListener('message',e=>{if(e.source!==parent||e.data?.jsonrpc!=='2.0')return;const m=e.data,p=pending.get(m.id);
- if(p){clearTimeout(p.timer);pending.delete(m.id);m.error?p.reject(Error('host')):p.resolve(m.result)}
- else if(m.method==='ui/notifications/tool-result')bind(m.params);
+function control(page, action) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = action.label;
+  if ("checked" in action) {
+    b.setAttribute("role","checkbox");
+    b.setAttribute("aria-checked",String(action.checked));
+  }
+  b.addEventListener("click",() => send(page,action));
+  return b;
+}
+function bind(result) {
+  const page = result?.structuredContent ?? result;
+  if (!page || !Array.isArray(page.groups) || !Array.isArray(page.actions)) return;
+  if (current && (page.member !== current.member || page.round !== current.round ||
+      page.revision < current.revision ||
+      (page.revision === current.revision && pendingAction && !page.notice))) return;
+  current = page;
+  pendingAction = false;
+  statusLine.textContent = "";
+  statusLine.textContent = page.notice || "";
+  groups.replaceChildren();
+  actions.replaceChildren();
+  for (const group of page.groups) {
+    const section = document.createElement("section"), title = document.createElement("h2");
+    title.textContent = group.title;
+    section.append(title, ...group.items.map(row => control(page,row)));
+    groups.append(section);
+  }
+  actions.append(...page.actions.map(action => control(page,action)));
+  setEnabled();
+}
+window.addEventListener("openai:set_globals",e => {bind(e.detail?.globals?.toolOutput);setEnabled()});
+window.addEventListener("message",e => {
+  if (e.source !== parent || e.data?.jsonrpc !== "2.0") return;
+  const m = e.data, p = pending.get(m.id);
+  if (p) {
+    clearTimeout(p.timer);
+    pending.delete(m.id);
+    if (m.error) p.reject(Error("host")); else p.resolve(m.result);
+  } else if (m.method === "ui/notifications/tool-result") bind(m.params);
 });
-function resize(){const height=Math.ceil(document.body.scrollHeight);if(initialized)notify('ui/notifications/size-changed',{height});else window.openai?.notifyIntrinsicHeight?.(height)}
-bind(window.openai?.toolOutput);sync();if(typeof ResizeObserver==='function')new ResizeObserver(resize).observe(document.querySelector('main'));
-call('ui/initialize',{appInfo:{name:'family-menu05',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(()=>{initialized=true;notify('ui/notifications/initialized',{});resize()}).catch(()=>{});
+function resize() {
+  const height = Math.ceil(document.body.scrollHeight);
+  if (hostMessages) notify("ui/notifications/size-changed",{height});
+  else window.openai?.notifyIntrinsicHeight?.(height);
+}
+bind(window.openai?.toolOutput);
+if (typeof ResizeObserver === "function") new ResizeObserver(resize).observe(document.querySelector("main"));
+rpc("ui/initialize",{appInfo:{name:"family-menu05",version:"2.0.0"},appCapabilities:{},protocolVersion:"2026-01-26"})
+  .then(info => {
+    hostMessages = Boolean(info?.hostCapabilities?.message?.text);
+    notify("ui/notifications/initialized",{});
+    setEnabled(); resize();
+  }).catch(() => {setEnabled()});
 </script></body></html>

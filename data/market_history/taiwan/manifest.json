@@ -1,32 +1,30 @@
 {
   "region": "taiwan",
-  "generated_utc": "2026-12-16T17:28:03.573146+00:00",
+  "generated_utc": "2026-12-17T13:37:21.927652+00:00",
   "universe_source": "config/ib_taiwan_symbols.txt",
   "data_source": "Yahoo Finance via yfinance",
   "items": {
     "0050.TW": {
       "exchange_code": "TAI",
-      "expected_session": "2026-12-16",
-      "next_close_utc": "2026-12-17T05:33:00+00:00",
-      "status": "STALE",
-      "latest_observation": "2026-12-15",
-      "rows": 4394,
-      "last_verified_utc": "2026-12-16T17:28:03.573146+00:00",
-      "csv_sha256": "b877209468e65c6cf8740896a71b7d44fbfd7e1948f245cbdf81505a67abe801",
-      "previous_session": "2026-12-14",
-      "error": "awaiting completed source bar"
+      "expected_session": "2026-12-17",
+      "next_close_utc": "2026-12-18T05:33:00+00:00",
+      "status": "OK",
+      "latest_observation": "2026-12-17",
+      "rows": 4396,
+      "last_verified_utc": "2026-12-17T13:37:21.927652+00:00",
+      "csv_sha256": "a3485b651bb4460efd7b710b124e23b03088d957b7ec31da8dbdc672b83f4db1",
+      "previous_session": "2026-12-16"
     },
     "2330.TW": {
       "exchange_code": "TAI",
-      "expected_session": "2026-12-16",
-      "next_close_utc": "2026-12-17T05:33:00+00:00",
-      "status": "STALE",
-      "latest_observation": "2026-12-15",
-      "rows": 6700,
-      "last_verified_utc": "2026-12-16T17:28:03.573146+00:00",
-      "csv_sha256": "678bbe1c5550f7b2cfc9238959eb303047b206630adf65b6edb3f0f09d8d694a",
-      "previous_session": "2026-12-14",
-      "error": "awaiting completed source bar"
+      "expected_session": "2026-12-17",
+      "next_close_utc": "2026-12-18T05:33:00+00:00",
+      "status": "OK",
+      "latest_observation": "2026-12-17",
+      "rows": 6702,
+      "last_verified_utc": "2026-12-17T13:37:21.927652+00:00",
+      "csv_sha256": "6a40db54efb676c15a0af622dbaaf3e74481ee06b779803cf055bc85e21c51e1",
+      "previous_session": "2026-12-16"
     },
     "00679B.TW": {
       "status": "MISSING",

@@ -1,0 +1,43 @@
+name: Family03 annual public history
+on:
+  push:
+    branches: [family03-annual-611]
+    paths: ['.github/workflows/family03-annual-611.yml']
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    steps:
+      - run: pip install yfinance exchange-calendars
+      - shell: python
+        run: |
+          import json, time, random, datetime as dt, yfinance as yf, exchange_calendars as xc
+          from pathlib import Path
+          out=Path('annual')
+          out.mkdir()
+          end=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()-dt.timedelta(days=1)
+          symbols='SGOV SPSB BNDW 00859B.TWO 00860B.TWO TWD=X VT QQQ VOO 0050.TW VWRA.L NATO.L VALU.L 2454.TW SOXX PPH VDC VTI VXUS SMH CPAI DYNF XLV XLF XLI ZTS ADBE AVGO GOOG IBKR DRAM MDT MSFT NVDA 00956.TW BRK-B 2330.TW PAWZ AVGV'.split()
+          for i in range(0,len(symbols),5):
+              group=symbols[i:i+5]
+              for attempt in range(3):
+                  try:
+                      data=yf.download(group,start='2019-12-01',end=str(end),auto_adjust=False,threads=2,progress=False,ignore_tz=True)
+                      for ticker in group:
+                          field='Close' if ticker=='TWD=X' else 'Adj Close'
+                          prices=data[field][ticker].dropna()
+                          rows=[[str(k.date()),float(v)] for k,v in prices.items() if v>0 and k.date()<end]
+                          if rows:(out/(ticker+'.json')).write_text(json.dumps(dict(listing=ticker,field=field,rows=rows,source='Yahoo Finance via yfinance')))
+                      if not data.empty:break
+                  except Exception as e:print(str(e)[:120])
+                  time.sleep(4*2**attempt)
+              time.sleep(1+random.random())
+          print([(p.name,p.stat().st_size) for p in out.iterdir()])
+          for code in ['XTAI','XNYS','XLON']:
+              cal=xc.get_calendar(code,start='2019-12-01',end='2027-12-31')
+              (out/(code+'.json')).write_text(json.dumps([str(d.date()) for d in cal.sessions]))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: annual03
+          path: annual/

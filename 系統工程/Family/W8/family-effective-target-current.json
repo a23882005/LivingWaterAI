@@ -3,8 +3,16 @@
   "decision": "Use the confirmed target revision effective at the trusted evaluation time for the same member and purpose.",
   "menus": {
     "12": {
-      "release": "Family.Menu12.R7.6",
+      "release": "Family.Menu12.R7.7",
       "pack": {
+        "url": "https://drive.google.com/file/d/19ArpPbTNhR4mj9tVMFTa-WI5g8bZ9hKm/view",
+        "commit": "c64d60a74831f59b90926b829c6fa91899bbd04b",
+        "sha256": "093b6e12c71a8cfe41d3d4df82cdbf47d64d2fb28ee351ca5443c2a644b972f3",
+        "manifest_sha256": "3cd6df2993da2c0779d496d1719af2bbf660eeeea43c34e68d20f4df71fddbc6",
+        "files": 662,
+        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
+      },
+      "rollback": {
         "url": "https://drive.google.com/file/d/1GS3lKW6J4_R3z8W0MmgjDGM8YfM9H-cb/view",
         "commit": "4f40f499fcae581be4537cbe002d004b5be750d9",
         "sha256": "035f7622db369c1e48148c44329c1218d0c1781b2f8c64f62fb78ab83d8d7518",
@@ -12,19 +20,11 @@
         "files": 661,
         "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
       },
-      "rollback": {
-        "url": "https://drive.google.com/file/d/1hfhjgaZQW0u7Wu-ocYKbr_SdG0c91tmq/view",
-        "commit": "8ab04ac768b5629f94991d695ccbda27a379166d",
-        "sha256": "b5819b85093b6bb2905399f83f38f8a1e22bf270ca2f50f185978ad5865a4c70",
-        "manifest_sha256": "5964daaa9b6097046c96bee62bf395aef2bcf46e0e094222445ca34190a9109a",
-        "files": 660,
-        "entry": "系統工程/Family/W8/on_demand_project.py:build_project_menu"
-      },
       "household_exposure": {
         "worksheet": "12 重複曝險",
-        "source": "W8/menu12-r76",
+        "source": "W8/menu12-r77",
         "live_writeback": "Docs revision-conditional coordinator, locked backup, same-ID Excel update, independent readback",
-        "tests_passed": 181,
+        "tests_passed": 226,
         "legacy_isolated": "https://drive.google.com/file/d/1EtrLIOp0S2ReoJuMxDHTyFanYJmFdayv/view",
         "official_workbooks_verified": 4,
         "dated_market_receipt": "https://drive.google.com/file/d/18FiyFOcrhMguPpw98JQjRV-ud3480DeK/view",
@@ -35,7 +35,8 @@
             "R7.3",
             "R7.4",
             "R7.5",
-            "R7.6"
+            "R7.6",
+            "R7.7"
           ],
           "isolated_households": 4,
           "isolated_cases": 24,
@@ -49,6 +50,11 @@
         "complete_roster_comparison": {
           "previous_regressions": 65,
           "new_cases": 5
+        },
+        "bond_etf_history": {
+          "isolated_cases": 40,
+          "households": 4,
+          "live_workbooks_accessed": 0
         }
       }
     },

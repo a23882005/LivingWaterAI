@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-RELEASE = "Family.Menu05.GapResearch.v1.1.19"
+RELEASE = "Family.Menu05.GapResearch.v1.1.20"
 ROLES = {"core": "主軸", "satellite": "衛星", "small": "零星"}
 CONCLUSIONS = {
     "WORTH_COMPARING": "值得比較",
@@ -121,6 +121,23 @@ def _listing(ticker, venue, currency):
     return ticker, venue, currency
 
 
+_DENOM_GAP = "缺整檔基金占比，不能判斷整戶升降"
+
+
+def _denominator(raw):
+    # Legacy research_facts uses portfolio by default. Never infer a whole
+    # fund from an explicit sleeve, even when its weights sum to one.
+    value = _text(raw.get("denominator", "portfolio"))
+    if value.casefold() in {"portfolio", "fund", "whole_fund", "total_fund", "total_portfolio",
+                            "fund_total", "entire_fund", "full_fund", "整檔基金", "整檔", "全基金"}:
+        return "portfolio"
+    return value or "unknown"
+
+
+def _whole(metric):
+    return bool(metric) and metric.get("denominator", "portfolio") == "portfolio"
+
+
 def _composition(raw, today, *, issuer):
     if not isinstance(raw, dict) or raw.get("coverage") not in {"complete", "partial"}:
         return None
@@ -138,7 +155,7 @@ def _composition(raw, today, *, issuer):
     if total > ONE or (raw["coverage"] == "complete" and total != ONE):
         return None
     return {"source": source, "coverage": raw["coverage"],
-            "denominator": _text(raw.get("denominator")) or "portfolio",
+            "denominator": _denominator(raw),
             "scheme": raw["scheme"], "weights": values}
 
 
@@ -278,6 +295,12 @@ def _reconcile(rows, preferred):
         if not profiles:
             continue
         selected = _profile(preferred, axis) or profiles[0]
+        # Keep same-date whole-fund evidence when a second source reports a sleeve.
+        if not _whole(selected):
+            selected = next((m for m in profiles if _whole(m)
+                             and m["scheme"] == selected["scheme"]
+                             and m["source"]["as_of"] == selected["source"]["as_of"]
+                             and m["coverage"] == "complete"), selected)
         comparable = [m for m in profiles if _like(m, selected)]
         complete = any(m["coverage"] == "complete" for m in comparable)
         comparable.sort(key=lambda m: (m["coverage"] != "complete", json.dumps(m["source"], sort_keys=True)))
@@ -420,6 +443,8 @@ def _baseline_exposure(basis, peers, dimension, code):
     if len(by_listing) != len(peers):
         return None  # An alias in a supplied basis is not a second holding.
     metrics = [_profile(product, dimension) for _, product in peers]
+    if basis["scope"] == "household" and not all(map(_whole, metrics)):
+        return None
     reference = next((metric for metric, (_, p) in zip(metrics, peers)
                       if metric and (dimension != "issuer" or p["kind"] != "stock")), metrics[0])
     if (not reference or not all(_dated_profile(reference, m, p, dimension)
@@ -436,6 +461,9 @@ def _baseline_exposure(basis, peers, dimension, code):
 def _scenario(basis, peers, candidate, dimension, code, scenario, baseline):
     if not scenario or scenario.get("weight") is None:
         return None, None
+    if basis["scope"] == "household" and any(
+            not _whole(_profile(p, dimension)) for p in [candidate, *(p for _, p in peers)]):
+        return None, _DENOM_GAP
     if not baseline:
         return None, "完整同日期、同分類及同分母的基準成分與權重"
     before_info, weights, existing, reference = baseline
@@ -560,7 +588,9 @@ def _assessment(candidate, basis, products, gap, scenario, role):
     quantitative, needed = _scenario(basis, peers, candidate, dim, code, scenario, baseline) if dim and code else (None, None)
     cp = _profile(candidate, dim)
     own = [_profile(p, dim) for _, p in peers]
-    comparable = bool(cp and own and len(own) == len(basis["positions"]) and all(_like(cp, p) for p in own))
+    pending = bool(dim and code and basis["scope"] == "household"
+                   and not all(map(_whole, [cp, *own])))
+    comparable = not pending and bool(cp and own and len(own) == len(basis["positions"]) and all(_like(cp, p) for p in own))
     base_levels = [_known(p, code) for p in own] if comparable else []
     if dim != "issuer" and comparable and any(p["coverage"] != "complete" for p in [cp, *own]):
         comparable = False
@@ -606,6 +636,8 @@ def _assessment(candidate, basis, products, gap, scenario, role):
                            + f"，相差 {conflict['difference_pp']} 個百分點")
         added = "；".join(reports)
         next_step = added
+    elif pending:
+        state, added, next_step = "INSUFFICIENT", _DENOM_GAP, _DENOM_GAP
     elif "SAME_LISTING" in comparisons:
         state, added, next_step = "NO_ADDITION", "同一掛牌，既有曝險；也可單純研究這檔。", None
     elif "SAME_FUND_DIFFERENT_LISTING" in comparisons:
@@ -634,7 +666,14 @@ def _assessment(candidate, basis, products, gap, scenario, role):
             next_step = "先說希望改善的曝險或功能"
         elif not next_step:
             next_step = "說明權重或資金來源，確定曝險變化方向"
-    return {"basis": basis["origin"], "basis_label": basis["label"], "scope": basis["scope"],
+    reported = []
+    if pending:
+        for asset, metric in zip([candidate, *(p for _, p in peers)], [cp, *own]):
+            if metric and code in metric["weights"]:
+                reported.append(dict(ticker=asset["ticker"], source=metric["source"],
+                                     denominator=metric.get("denominator", "portfolio"),
+                                     key=code, weight=str(metric["weights"][code])))
+    return {**({"reported_exposures": reported} if pending else {}), "basis": basis["origin"], "basis_label": basis["label"], "scope": basis["scope"],
             "source_conflicts": conflicts, "overlap": pairs, "adds": added, "replacement_candidate": "SAME_INDEX" in comparisons, "conclusion": state,
             "conclusion_text": CONCLUSIONS[state], "next_evidence": next_step,
             "qualitative_exposure": direction, "calculation": quantitative,
@@ -977,6 +1016,8 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
             public_assessment = next(a for a in assessments if a["basis"] == baseline["origin"])
             if public_assessment["source_conflicts"]:
                 public_assessment["benchmark_gap"] = public_assessment["adds"]
+            elif public_assessment.get("next_evidence") == _DENOM_GAP:
+                public_assessment["benchmark_gap"] = _DENOM_GAP
             elif not public_assessment["calculation"]:
                 needs = [_benchmark_gap(symbol, _resolve(products, symbol), candidate,
                                         gap.get("dimension"), gap.get("key")) for symbol in sorted(public_symbols)]
@@ -1019,7 +1060,7 @@ def run(payload, *, fetcher, read_snapshot, identity, target_reader=None):
             "strategy": candidate["strategy"],
             "market_scope": candidate["market_scope"],
             "exposures": {axis: {"source": profile["source"], "coverage": profile["coverage"],
-                                 "scheme": profile["scheme"], "source_conflicts": profile.get("conflicts", {}),
+                                 "scheme": profile["scheme"], "denominator": profile["denominator"], "source_conflicts": profile.get("conflicts", {}),
                                  "weights": {k: str(v) for k, v in profile["weights"].items()}}
                           for axis, profile in candidate["exposures"].items()},
             "role": ROLES.get(role), "role_is_contextual": True,

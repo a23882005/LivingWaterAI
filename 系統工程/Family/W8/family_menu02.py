@@ -219,7 +219,7 @@ def _project_positions(snapshot):
 
 def read_menu02(*, account, client_id, official_file_id, downloaded_file_id,
                 db_path, drive_sha256, latest_receipt=None, github_login=None,
-                payload=None, now=None, verified_work=None):
+                payload=None, now=None, verified_work=None, cash_aliases=None):
     """Read the materialized official file after the conversation's current login check.
 
     Binding parameters and the receipt come from the project's private trusted
@@ -250,19 +250,21 @@ def read_menu02(*, account, client_id, official_file_id, downloaded_file_id,
     if snapshot["source_sha256"] != drive_sha256 or snapshot["client_id"] != client_id:
         raise PermissionError("OFFICIAL_CLIENT_SNAPSHOT_MISMATCH")
     # Match against the original history before projection drops closed positions.
-    accounts, screen = account_view(snapshot["tables"])
+    subtotals = {}
+    accounts, screen = account_view(snapshot["tables"],
+        cash_aliases=(cash_aliases or {}).get(client_id, {}), subtotals=subtotals)
     snapshot = _project_positions(snapshot)
-    return {"version": RELEASE, "accounts": accounts, "screen": screen,
+    return {"version": RELEASE, "cash_subtotals": subtotals, "accounts": accounts, "screen": screen,
             "account_display": {k: a["label"] for k,a in accounts.items()},
             "button": {"label": "☰ Menu", "send": "Menu"},
             "status": "OK", "data_provenance": "SOURCE_BACKED",
             "source_sha256": snapshot["source_sha256"], "client_id": snapshot["client_id"],
             "snapshot": snapshot, "trade_authorization": "NONE"}
 
-RELEASE = "Family.Menu02.v1.0.3"
+RELEASE = "Family.Menu02.v1.0.4"
 
 
-def account_view(tables):
+def account_view(tables, *, cash_aliases=None, subtotals=None):
     """Build the complete screen from one household snapshot, without writes."""
     accounts = {}
     for row in tables["portfolio_account"]:
@@ -339,16 +341,50 @@ def account_view(tables):
             bucket["positions"].append((symbol, qty))
 
     digits = {r["currency_code"]: r["minor_digits"] for r in tables["currency_registry"]}
-    for row in tables["cash_account_scope"]:
-        accounts[row["account_key"]]["cash"].setdefault(row["currency_code"], None)
-    for row in sorted(tables["cash_balance_snapshot"], key=lambda r:(r["as_of_utc"],r["version"])):
+    # Only trusted, tenant-scoped Sources supply currency -> old key -> official key.
+    # Retain the most recent recorded amount per raw key before choosing a source.
+    raw = {(r["account_key"], r["currency_code"]): None for r in tables["cash_account_scope"]}
+    for row in sorted(tables["cash_balance_snapshot"], key=lambda r:(r["as_of_utc"], r["version"])):
         minor = row.get("reported_cash_minor")
         if minor is None:
             minor = row.get("normalized_settled_minor")
-        currency = row["currency_code"]
         if minor is not None:
-            value = Decimal(minor).scaleb(-digits[currency])
-            accounts[row["account_key"]]["cash"][currency] = (format(value, ",f") if value else "0", row["as_of_utc"][:10])
+            raw[row["account_key"], row["currency_code"]] = (minor, row["as_of_utc"], row["version"])
+
+    selected = {}
+    hidden = set()
+    for (key, currency), balance in raw.items():
+        target = (cash_aliases or {}).get(currency, {}).get(key, key)
+        if target not in accounts:
+            target = key
+        if target != key:
+            hidden.add(key)
+        pair = target, currency
+        # A recorded canonical amount always wins, including zero. Among fallback
+        # sources use the newest record, preserving its original date.
+        rank = (balance is not None, key == target, balance[1:] if balance else (), key)
+        if pair not in selected or rank > selected[pair][0]:
+            selected[pair] = rank, balance
+
+    totals = {}
+    for (key, currency), (_, balance) in selected.items():
+        cash = accounts[key]["cash"]
+        if balance is None:
+            cash[currency] = None
+            continue
+        minor, when, _ = balance
+        value = Decimal(minor).scaleb(-digits[currency])
+        cash[currency] = (format(value, ",f") if value else "0", when[:10])
+        totals[currency] = totals.get(currency, 0) + minor
+    # Hide only an alias-only section. Preserve securities and other currencies.
+    broker_keys = {r["account_key"] for r in tables.get("account_broker_link", [])
+                   if r.get("link_state") == "ACTIVE"}
+    for key in hidden - broker_keys:
+        if not accounts[key]["positions"] and not accounts[key]["cash"]:
+            del accounts[key]
+    if subtotals is not None:
+        subtotals.update({c: format(Decimal(n).scaleb(-digits[c]), "f") if n else "0"
+                          for c, n in totals.items()})
     lines = []
     for key, a in accounts.items():
         title = a["label"] if key == a["label"] else f'{a["label"]}（{key}）'

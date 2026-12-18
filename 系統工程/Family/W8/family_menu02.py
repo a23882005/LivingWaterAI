@@ -126,7 +126,7 @@ def read_snapshot(db_path, *, expected_client_id, include_reviews=True, reviews_
 
 DOMAIN = "W8_POST_TRADE_POSITION"
 
-def effective_positions(tables):
+def effective_positions(tables, *, include_zero=False):
     """Zero-inclusive sealed owner snapshots overlay immutable position history."""
     current={}
     for row in tables.get("portfolio_position",[]):
@@ -146,7 +146,7 @@ def effective_positions(tables):
             current[key]=(when,1,x["value_text"],dict(x))
     result=[]
     for (acct,inst),(when,priority,qty,row) in sorted(current.items()):
-        if qty is not None and Decimal(qty) == 0:
+        if not include_zero and qty is not None and Decimal(qty) == 0:
             continue
         data=dict(row)
         data.update(account_key=acct,instrument_key=inst,as_of_utc=when,quantity_decimal=qty)
@@ -249,8 +249,9 @@ def read_menu02(*, account, client_id, official_file_id, downloaded_file_id,
     snapshot = read_snapshot(original["path"], expected_client_id=client_id)
     if snapshot["source_sha256"] != drive_sha256 or snapshot["client_id"] != client_id:
         raise PermissionError("OFFICIAL_CLIENT_SNAPSHOT_MISMATCH")
-    snapshot = _project_positions(snapshot)
+    # Match against the original history before projection drops closed positions.
     accounts, screen = account_view(snapshot["tables"])
+    snapshot = _project_positions(snapshot)
     return {"version": RELEASE, "accounts": accounts, "screen": screen,
             "account_display": {k: a["label"] for k,a in accounts.items()},
             "button": {"label": "☰ Menu", "send": "Menu"},
@@ -258,7 +259,7 @@ def read_menu02(*, account, client_id, official_file_id, downloaded_file_id,
             "source_sha256": snapshot["source_sha256"], "client_id": snapshot["client_id"],
             "snapshot": snapshot, "trade_authorization": "NONE"}
 
-RELEASE = "Family.Menu02.v1.0.2"
+RELEASE = "Family.Menu02.v1.0.3"
 
 
 def account_view(tables):
@@ -269,8 +270,15 @@ def account_view(tables):
         label = (row.get("account_label") or key).split(" (source category)")[0]
         accounts[key] = dict(label=label, positions=[], cash={})
     instruments = {r["instrument_key"]: r for r in tables["portfolio_instrument"]}
-    for row in effective_positions(tables):
+    by_symbol = {}
+    for inst, info in instruments.items():
+        by_symbol.setdefault(info.get("ticker") or inst, set()).add(inst)
+    occupied = set()
+    for row in effective_positions(tables, include_zero=True):
         key, inst = row["account_key"], row["instrument_key"]
+        occupied.add((key, inst))
+        if row["quantity_decimal"] is not None and Decimal(row["quantity_decimal"]) == 0:
+            continue
         info = instruments.get(inst, {})
         symbol = info.get("ticker") or info.get("instrument_label") or inst
         accounts.setdefault(key, dict(label=key, positions=[], cash={}))["positions"].append(
@@ -292,30 +300,42 @@ def account_view(tables):
     detail = records.get(latest, {})
     corrections = detail.get("owner_correction_json", {})
     for item in detail.get("accepted_W6_broker_holdings_json", []):
-        symbol, label, qty = item.get("symbol"), item.get("broker_label"), item.get("quantity")
-        if not symbol or not label or qty is None or symbol.endswith("_CASH"):
+        label = item.get("broker_label")
+        key = item.get("account_key")
+        inst = item.get("instrument_key")
+        symbol = item.get("symbol") or instruments.get(inst, {}).get("ticker") or inst
+        qty = item.get("quantity", item.get("quantity_decimal"))
+        if not symbol or qty is None or symbol.endswith("_CASH"):
             continue
-        correction = corrections.get(symbol + "_correction", {})
-        extra = correction.get("other_broker_quantity")
-        if extra is None or Decimal(str(qty)) != Decimal(str(extra)):
+        if not key:
+            if not label:
+                continue
+            matches = [k for k, a in accounts.items() if a["label"] == label]
+            if len(matches) > 1:
+                continue
+            if matches:
+                key = matches[0]
+            elif label in accounts:
+                key = label
+            else:
+                # Legacy imports use named broker roles without account IDs.
+                # Never use a quantity to infer which account owns a holding.
+                split = corrections.get(symbol + "_correction", {})
+                if not (item.get("broker_role") == "other" or
+                        (label.startswith("另一") and "other_broker_quantity" in split)):
+                    continue
+                key = label
+        if not inst:
+            candidates = by_symbol.get(symbol, set())
+            if len(candidates) > 1:
+                continue
+            inst = next(iter(candidates), symbol)
+        pair = (key, inst)
+        if pair in occupied:
             continue
-        # Match by the owner's split. Equal legs also need a distinct broker role.
-        if (str(extra) == str(correction.get("screenshot_broker_quantity"))
-                and not label.startswith("另一") and item.get("broker_role") != "other"):
-            continue
-        key = item.get("account_key") or label
-        if any(k == key or a["label"] == label for k,a in accounts.items()
-               if not a.get("supplement")):
-            continue
-        represented = [q for a in accounts.values() for s,q in a["positions"] if s == symbol]
-        if any(q is not None and Decimal(str(q)) == Decimal(str(extra)) for q in represented) and (
-                len(represented) > 1 or str(extra) != str(correction.get("screenshot_broker_quantity"))):
-            continue
-        if any(q is not None and Decimal(str(q)) == Decimal(str(correction["total_quantity"]))
-               for q in represented if correction.get("total_quantity") is not None):
-            continue
-        bucket = accounts.setdefault(key, dict(label=label, positions=[], cash={}, supplement=True))
-        if (symbol, qty) not in bucket["positions"]:
+        occupied.add(pair)
+        bucket = accounts.setdefault(key, dict(label=label or key, positions=[], cash={}, supplement=True))
+        if Decimal(str(qty)) != 0:
             bucket["positions"].append((symbol, qty))
 
     digits = {r["currency_code"]: r["minor_digits"] for r in tables["currency_registry"]}

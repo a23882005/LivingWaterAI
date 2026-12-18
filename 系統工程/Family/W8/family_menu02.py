@@ -250,6 +250,96 @@ def read_menu02(*, account, client_id, official_file_id, downloaded_file_id,
     if snapshot["source_sha256"] != drive_sha256 or snapshot["client_id"] != client_id:
         raise PermissionError("OFFICIAL_CLIENT_SNAPSHOT_MISMATCH")
     snapshot = _project_positions(snapshot)
-    return {"status": "OK", "data_provenance": "SOURCE_BACKED",
+    accounts, screen = account_view(snapshot["tables"])
+    return {"version": RELEASE, "accounts": accounts, "screen": screen,
+            "account_display": {k: a["label"] for k,a in accounts.items()},
+            "button": {"label": "☰ Menu", "send": "Menu"},
+            "status": "OK", "data_provenance": "SOURCE_BACKED",
             "source_sha256": snapshot["source_sha256"], "client_id": snapshot["client_id"],
             "snapshot": snapshot, "trade_authorization": "NONE"}
+
+RELEASE = "Family.Menu02.v1.0.2"
+
+
+def account_view(tables):
+    """Build the complete screen from one household snapshot, without writes."""
+    accounts = {}
+    for row in tables["portfolio_account"]:
+        key = row["account_key"]
+        label = (row.get("account_label") or key).split(" (source category)")[0]
+        accounts[key] = dict(label=label, positions=[], cash={})
+    instruments = {r["instrument_key"]: r for r in tables["portfolio_instrument"]}
+    for row in effective_positions(tables):
+        key, inst = row["account_key"], row["instrument_key"]
+        info = instruments.get(inst, {})
+        symbol = info.get("ticker") or info.get("instrument_label") or inst
+        accounts.setdefault(key, dict(label=key, positions=[], cash={}))["positions"].append(
+            (symbol, row["quantity_decimal"]))
+
+    # Older imports can have a second broker only in the accepted breakdown.
+    # Take one sealed run, never append every historical copy or the total.
+    runs = {r["run_id"]: (r["as_of_utc"], r["version_no"], r["run_id"])
+            for r in tables["portfolio_snapshot_run"] if r["run_state"] == "SEALED"}
+    records = {}
+    for row in tables["portfolio_snapshot_item"]:
+        run = row["run_id"]
+        if (run in runs and row["domain_code"] == "W6_ACCEPTED_SOURCE"
+                and row["field_key"] in ("accepted_W6_broker_holdings_json", "owner_correction_json")
+                and row.get("value_text")):
+            records.setdefault(run, {})[row["field_key"]] = json.loads(row["value_text"])
+    latest = max((k for k in records if "accepted_W6_broker_holdings_json" in records[k]),
+                 key=runs.get, default=None)
+    detail = records.get(latest, {})
+    corrections = detail.get("owner_correction_json", {})
+    for item in detail.get("accepted_W6_broker_holdings_json", []):
+        symbol, label, qty = item.get("symbol"), item.get("broker_label"), item.get("quantity")
+        if not symbol or not label or qty is None or symbol.endswith("_CASH"):
+            continue
+        correction = corrections.get(symbol + "_correction", {})
+        extra = correction.get("other_broker_quantity")
+        if extra is None or Decimal(str(qty)) != Decimal(str(extra)):
+            continue
+        # Match by the owner's split. Equal legs also need a distinct broker role.
+        if (str(extra) == str(correction.get("screenshot_broker_quantity"))
+                and not label.startswith("另一") and item.get("broker_role") != "other"):
+            continue
+        key = item.get("account_key") or label
+        if any(k == key or a["label"] == label for k,a in accounts.items()
+               if not a.get("supplement")):
+            continue
+        represented = [q for a in accounts.values() for s,q in a["positions"] if s == symbol]
+        if any(q is not None and Decimal(str(q)) == Decimal(str(extra)) for q in represented) and (
+                len(represented) > 1 or str(extra) != str(correction.get("screenshot_broker_quantity"))):
+            continue
+        if any(q is not None and Decimal(str(q)) == Decimal(str(correction["total_quantity"]))
+               for q in represented if correction.get("total_quantity") is not None):
+            continue
+        bucket = accounts.setdefault(key, dict(label=label, positions=[], cash={}, supplement=True))
+        if (symbol, qty) not in bucket["positions"]:
+            bucket["positions"].append((symbol, qty))
+
+    digits = {r["currency_code"]: r["minor_digits"] for r in tables["currency_registry"]}
+    for row in tables["cash_account_scope"]:
+        accounts[row["account_key"]]["cash"].setdefault(row["currency_code"], None)
+    for row in sorted(tables["cash_balance_snapshot"], key=lambda r:(r["as_of_utc"],r["version"])):
+        minor = row.get("reported_cash_minor")
+        if minor is None:
+            minor = row.get("normalized_settled_minor")
+        currency = row["currency_code"]
+        if minor is not None:
+            value = Decimal(minor).scaleb(-digits[currency])
+            accounts[row["account_key"]]["cash"][currency] = (format(value, ",f") if value else "0", row["as_of_utc"][:10])
+    lines = []
+    for key, a in accounts.items():
+        title = a["label"] if key == a["label"] else f'{a["label"]}（{key}）'
+        lines.append("### " + title)
+        for symbol, quantity in a["positions"]:
+            value = "未記錄" if quantity is None else f"{Decimal(str(quantity)):,f} 股"
+            lines.append(f"- {symbol}　{value}")
+        if not a["positions"]:
+            lines.append("- 無持倉")
+        for currency, balance in a["cash"].items():
+            lines.append(f"- 現金 {currency} " + (f"{balance[0]}（{balance[1]}）" if balance else "未記錄"))
+        if not a["cash"]:
+            lines.append("- 現金 未記錄")
+    return accounts, "\n".join(lines)

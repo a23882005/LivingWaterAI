@@ -1,0 +1,25 @@
+name: Family03 backup verification
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/family03-backup-verify.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests beautifulsoup4
+      - working-directory: 系統工程/Family/W8/Family03/market/
+        run: |
+          python -u - <<'PY'
+          import requests,bs4,time
+          for u in ['https://stockanalysis.com/etf/voo/history/','https://stockanalysis.com/quote/tpex/00679B/history/','https://stockanalysis.com/quote/lon/VWRA/history/','https://stockanalysis.com/quote/tpe/2454/history/','https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock?code=00679B&date=2026/12/01&response=json','https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=00679B&start_date=2026-12-14','https://www.cbc.gov.tw/public/data/foreign/FXRATE.TXT','https://www.taifex.com.tw/cht/3/dailyFXRate','https://api.stock.naver.com/chart/foreign/item/VOO.K/day?startDateTime=20261214000000&endDateTime=20261219000000','https://api.nasdaq.com/api/quote/VOO/historical?assetclass=etf&limit=10']:
+           try:
+            r=requests.get(u,timeout=10,headers={'User-Agent':'Mozilla/5.0'})
+            h=bs4.BeautifulSoup(r.content,'html.parser');print('RESULT',u.split('/')[2:5],r.status_code,r.url.split('?')[0],(' '.join(h.table.stripped_strings) if h.table else r.text)[:200])
+           except Exception as e:print('RESULT',str(e)[:120])
+           time.sleep(.6)
+          PY

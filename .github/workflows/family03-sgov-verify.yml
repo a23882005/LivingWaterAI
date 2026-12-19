@@ -1,5 +1,6 @@
 name: Family03 SGOV verify
 on:
+  workflow_dispatch:
   push:
     paths: ['.github/workflows/family03-sgov-verify.yml']
 permissions:
@@ -11,11 +12,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python -m pip install -q requests
-      - run: |
+      - name: Replay regular session and ex-dividend fallback without writing any official data
+        working-directory: 系統工程/Family/W8/Family03/market
+        run: |
           python - <<'PY'
-          import sys,json
-          sys.path.insert(0,'系統工程/Family/W8/Family03/market')
           from sgov import collect
-          s=collect('2026-12-18')
-          print('RESULT',json.dumps({k:{d:v for d,v in s[k].items() if d>='2026-12-14'} for k in ['ft','naver','div']}))
+          from sync import sgov_fallback
+          from copy import deepcopy
+          end='2026-12-18'
+          b=collect(end)
+          def run(data,expected):
+              rec=dict(listing='SGOV',source='Yahoo Finance via yfinance',field='Adj Close',rows=[['2026-12-16',100.58]])
+              added=[]
+              gaps,errors=sgov_fallback(rec,dict(asof=end,sgov_backup=data),['2026-12-17',end],added)
+              assert len(added)==expected and len(gaps)==len(errors)==2-expected
+              if expected==2:
+                  assert rec['rows'][1][1]==100.58 and abs(rec['rows'][2][1]-100.58*100.29/(100.58-.334192))<1e-8
+                  print("RESULT",rec['rows'],added)
+              else:assert rec['rows'][-1][0]=='2026-12-17'
+          run(b,2)
+          for k,v in [('ft',[100.30,123]),('naver',[100.29,0]),('div',None)]:
+              bad=deepcopy(b)
+              if v is None:del bad[k][end]
+              else:bad[k][end]=v
+              run(bad,1)
+          print("RESULT verified mismatch, volume and missing distribution guards")
           PY

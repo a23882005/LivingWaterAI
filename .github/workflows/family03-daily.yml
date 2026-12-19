@@ -1,5 +1,8 @@
 name: Family03 daily prices
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/family03-daily.yml']
   schedule:
     - cron: '35 23,10 * * *'
   workflow_dispatch:
@@ -19,6 +22,17 @@ jobs:
           python-version: '3.12'
       - run: pip install -q 'yfinance>=0.2.65,<2'
       - run: python 系統工程/Family/W8/Family03/market/fetch.py
+      - name: Verify initial SGOV release
+        if: github.event_name == 'push'
+        run: |
+          python - <<'PY'
+          import json
+          f=json.load(open('data/family03/latest.json'))
+          assert len(f['quotes'])==41 and not f['errors'],f['errors']
+          b=f['sgov_backup']
+          assert abs(b['ft']['2026-12-18'][0]-b['naver']['2026-12-18'][0])<.005 and b['div']['2026-12-18']>0
+          print('RESULT',f['run'],f['asof'],b['naver']['2026-12-18'],b['div']['2026-12-18'])
+          PY
       - name: Publish daily observations
         run: |
           git config user.name 'github-actions[bot]'

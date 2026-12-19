@@ -68,6 +68,41 @@ def update(s,record,fresh,ib,required):
     record["rows"]=sorted(old.items())
     return added,sorted(required-old.keys())
 
+def sgov_fallback(record,feed,gaps,added):
+    """Fill only missing US sessions. Chain adjusted prices using the ex-date distribution."""
+    if not gaps:return [],{}
+    data=feed.get('sgov_backup') or {}
+    old=series(record['rows'])
+    failures={}
+    for day in gaps:
+        try:
+            require(record['listing']=='SGOV' and record['field']=='Adj Close' and
+                    record['source']=='Yahoo Finance via yfinance','wrong SGOV base')
+            require(data.get('listing')=='SGOV' and data.get('currency')=='USD' and
+                    data.get('zone')=='America/New_York' and day<=data['asof']==feed['asof'],
+                    feed.get('sgov_backup_error','missing or stale SGOV backup'))
+            prev=max(d for d in CAL['US'] if d<day)
+            require(prev in old,'missing prior US session '+prev)
+            def close(d):
+                ft,v1=data['ft'][d]
+                nv,v2=data['naver'][d]
+                require(all(type(x) in (int,float) and math.isfinite(x) and x>0 for x in (ft,nv,v1,v2)),'invalid price or volume')
+                require(abs(ft-nv)<=0.00500001,'FT and NAVER disagree '+d)
+                return nv
+            p,c=close(prev),close(day)
+            div=data['div'][day]
+            require(type(div) in (float,int) and 0<=div<p*.03,'invalid distribution')
+            value=old[prev]*c/(p-div)
+            require(math.isfinite(value) and abs(value/old[prev]-1)<.03,'SGOV return outlier')
+            src=f'FT 597886577 + NAVER SGOV.K USD {c}; prior {prev} {p}; iShares ex {div}'
+            old[day]=value
+            record.setdefault('supplemental_sources',[]).append(['SGOV',day,src,value])
+            added.append(['SGOV',day,src])
+        except (KeyError,TypeError,ValueError,IndexError,ArithmeticError,AttributeError) as exc:
+            failures[day]=str(exc)
+    record['rows']=sorted(old.items())
+    return sorted(failures),failures
+
 def main(path,feed,ib,today):
     candidate=Path("candidate.zip")
     require(not candidate.exists(),"use a clean folder")
@@ -80,21 +115,30 @@ def main(path,feed,ib,today):
         require(z.testzip() is None and len(z.namelist())==len(set(z.namelist())),"archive error")
         files={n:z.read(n) for n in z.namelist()}
     require({n[:-5] for n in files if n.endswith(".json") and "rows" in json.loads(files[n])}==set(SYMBOLS),"universe changed")
-    changes=[]; issues={}
+    changes=[]; issues={}; backup_issues={}
     for s in SYMBOLS:
         name=s+".json"
         required={d for k in (CAL if s=="TWD=X" else [market(s)]) for d in CAL[k] if "2026-12-17"<d<=end}
         try:
             rec=json.loads(files[name])
-            more,gaps=update(s,rec,feed["quotes"][s],ib,required)
+            if s=='SGOV':
+                more=[];gaps=sorted(required-series(rec['rows']).keys())
+                if gaps and s not in feed['errors'] and s in feed['quotes']:
+                    try:
+                        more,gaps=update(s,rec,feed['quotes'][s],ib,required)
+                    except (KeyError,ValueError,TypeError,IndexError,ArithmeticError) as exc:
+                        feed['errors'][s]=str(exc)
+                gaps,backup_issues=sgov_fallback(rec,feed,gaps,more)
+            else:
+                more,gaps=update(s,rec,feed["quotes"][s],ib,required)
             if more:
                 files[name]=json.dumps(rec,allow_nan=False).encode()
                 changes.extend(more)
             if gaps:issues[s]=gaps
         except (KeyError,ValueError,TypeError,IndexError) as exc:issues[s]=[str(exc)]
-    report=dict(version="03-daily-1.0.0",today=str(today),target=end,comparison_cutoff=need,
+    report=dict(version="03-daily-1.1.0",today=str(today),target=end,comparison_cutoff=need,
                 run=feed["run"],base=hashlib.sha256(Path(path).read_bytes()).hexdigest(),
-                changes=changes,missing=issues,provider_errors=feed["errors"])
+                changes=changes,missing=issues,sgov_backup_issues=backup_issues,provider_errors=feed["errors"])
     if changes:
         files["03-daily.json"]=json.dumps(report).encode()
         with zipfile.ZipFile(candidate,"x",zipfile.ZIP_DEFLATED) as z:

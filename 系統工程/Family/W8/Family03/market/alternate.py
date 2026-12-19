@@ -1,5 +1,5 @@
 """Public observations independent of Yahoo. No private data."""
-import datetime as dt, time, random, re
+import datetime as dt, time, random
 from sgov import get
 
 def num(x):
@@ -39,23 +39,11 @@ def taiwan(s,cut):
     if not days:raise ValueError('no matched dates')
     return days
 
-def fx(cut):
-    import html
-    page=get('https://www.taifex.com.tw/cht/3/dailyFXRate').content.decode('utf8')
-    if '美元／新台幣' not in page:raise ValueError('FX columns')
-    rows={}
-    for tr in re.findall(r'<tr\b.*?</tr>',page,re.S|re.I):
-        line=' '.join(html.unescape(re.sub('<[^>]*>',' ',tr)).split())
-        m=re.match(r'(\d{4}/\d\d/\d\d)\s+([\d.]+)\s',line)
-        if m and m[1].replace('/','-')<=cut:rows[m[1].replace('/','-')]=float(m[2])
-    if not rows:raise ValueError('FX unavailable')
-    return rows
-
 def collect(symbols,cut):
     data={'asof':cut,'rows':{},'errors':{}}
     for s in symbols:
-        if s.endswith(('.TW','.TWO')) or s=='TWD=X':
-            try:data['rows'][s]=fx(cut) if s=='TWD=X' else taiwan(s,cut)
+        if s.endswith(('.TW','.TWO')):
+            try:data['rows'][s]=taiwan(s,cut)
             except Exception as e:data['errors'][s]=str(e)[:120]
             time.sleep(1+random.random())
     return data

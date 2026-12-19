@@ -1,0 +1,48 @@
+name: Family03 market history verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/family03-market-repair.yml']
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q yfinance
+      - name: Verify listings and fetch adjusted daily prices
+        run: |
+          python - <<'PY'
+          import yfinance as yf, time, random, json, math, pathlib
+          out=pathlib.Path('quotes')
+          out.mkdir()
+          for symbol,venue,currency,zone in [('2454.TW','TAI','TWD','Asia/Taipei'),('VWRA.L','LSE','USD','Europe/London'),('00719B.TWO','TWO','TWD','Asia/Taipei'),('00679B.TWO','TWO','TWD','Asia/Taipei')]:
+              for i in range(3):
+                  time.sleep(2**i+random.random())
+                  try:
+                      t=yf.Ticker(symbol)
+                      df=t.history(start='2019-12-01',auto_adjust=False,actions=True,raise_errors=True)
+                      meta=t.history_metadata
+                      print(symbol,meta.get('exchangeName'),meta.get('currency'),df.index.tz,len(df))
+                      assert meta['symbol']==symbol and meta['exchangeName']==venue and meta['currency']==currency and str(df.index.tz)==zone
+                      assert df.index.is_unique and df.index.is_monotonic_increasing
+                      rows=[[d.date().isoformat(),float(v)] for d,v in df['Adj Close'].items() if math.isfinite(v) and v>0]
+                      df.to_csv(out/(symbol+'.csv'))
+                      (out/(symbol+'.json')).write_text(json.dumps(dict(listing=symbol,field='Adj Close',source='Yahoo Finance via yfinance',rows=rows)))
+                      print(rows[-2:], [x for x in rows if x[0] in ['2025-08-01','2025-10-24','2021-04-06']])
+                      break
+                  except Exception as e:
+                      print(type(e).__name__,str(e)[:200])
+                      if i==2 and 'rate' in str(e).lower(): raise
+          assert len(list(out.glob('*.json')))==4
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: market-history
+          path: quotes/

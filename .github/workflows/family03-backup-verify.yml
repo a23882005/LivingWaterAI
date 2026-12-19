@@ -38,4 +38,15 @@ jobs:
                   info['bars'][1][-1]=0
               test(0)
           print('RESULT',len(SYMBOLS),'replay + reject PASS')
+          import tempfile,os
+          with tempfile.TemporaryDirectory() as tmp:
+              os.chdir(tmp)
+              with zipfile.ZipFile('base.zip','w') as z:
+                  for symbol in SYMBOLS:
+                      rows=[[p,100.]] if symbol=='VWRA.L' else [[p,100.],[d,101.]]
+                      z.writestr(symbol+'.json',json.dumps(dict(listing=symbol,source='Yahoo Finance via yfinance',field='Close' if symbol=='TWD=X' else 'Adj Close',rows=rows,supplemental_sources=[[symbol,d,'old',101.]])))
+              main('base.zip',dict(asof=d,quotes={},errors={},run='test'),{'VWRA.L':dict(contract=IB['VWRA.L'],currency='USD',exchange='LSEETF',bars=[[p,100,99,101,1],[d,101,100,102,1]])},dt.date(2026,12,19))
+              with zipfile.ZipFile('candidate.zip') as z:
+                  assert len(json.loads(z.read('VWRA.L.json'))['supplemental_sources'])==1
+                  print('RESULT restored source unique')
           PY

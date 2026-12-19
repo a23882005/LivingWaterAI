@@ -38,6 +38,36 @@ jobs:
                   info['bars'][1][-1]=0
               test(0)
           print('RESULT',len(SYMBOLS),'replay + reject PASS')
+          from sync import *
+          import copy
+          d='2026-12-18';p='2026-12-17'
+          for s,price,close,cash in [('VT',148.04,148.24,1.1642),('AVGV',80.01,80.34,.42)]:
+              dates=[k for k in CAL['US'] if k<=p][-9:]
+              future=[k for k in CAL['US'] if k>d][:8]
+              base=dict(listing=s,field='Adj Close',source='Yahoo Finance via yfinance',rows=[[k,price] for k in dates])
+              q=dict(ticker=s,currency='USD',source='Massive',adjusted=False,bars=[[p,price,price,price,10],[d,close,close,close,10]],events={d:[cash,1]})
+              for lag in (0,1,3,6,99):
+                  rec=copy.deepcopy(base)
+                  a=dict(rows=copy.deepcopy(base['rows'])+[[d,close]],zone='America/New_York',currency='USD',field='Adj Close')
+                  f=dict(quotes={s:a},errors={})
+                  assert supplement(s,rec,f,{},[d])[1]==[d] and rec==base
+                  for j,k in enumerate([d]+future[:7]):
+                      if lag==j:
+                          for row in a['rows']:
+                              if row[0]<d:row[1]*=(price-cash)/price
+                      if j:
+                          a['rows'].append([k,a['rows'][-1][1]*1.01])
+                          q['events'][k]=[0,1]
+                      added,gaps,problems=supplement(s,rec,f,{s:q},[k])
+                      assert len(added)==1 and not gaps and not problems,(s,lag,k,problems)
+                      assert abs(rec['rows'][-1][1]-price*close/(price-cash)*1.01**j)<1e-7
+                      assert not supplement(s,rec,f,{s:q},[k])[0]
+                  assert len(rec['supplemental_sources'])==1
+                  a['rows'][-2][1]*=1.1
+                  a['rows'].append([future[7],close])
+                  q['events'][future[7]]=[0,1]
+                  assert supplement(s,rec,f,{s:q},[future[7]])[1]==[future[7]]
+          print('RESULT 10 delayed action scenarios, duplicate and conflict checks PASS')
           import tempfile,os
           with tempfile.TemporaryDirectory() as tmp:
               os.chdir(tmp)

@@ -2,8 +2,6 @@ name: Family03 daily prices
 on:
   schedule:
     - cron: '35 23,10 * * *'
-  push:
-    paths: ['.github/workflows/family03-daily.yml']
   workflow_dispatch:
 permissions:
   contents: write

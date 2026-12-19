@@ -8,50 +8,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: python -m pip install -q requests
+      - run: python -m pip install -q requests yfinance
       - run: |
           python - <<'PY'
-          import requests,datetime,concurrent.futures,re,json,html
-          urls={
-          'ftny':'https://markets.ft.com/data/etfs/tearsheet/historical?s=SGOV:NYQ:USD',
-          'cboe':'https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/SGOV.json',
-          'chart':'https://chartexchange.com/symbol/nyse-sgov/historical/?page=5',
-          'finra':'https://cdn.finra.org/equity/regsho/monthly/FNSQsh202005.zip',
-          'div':'https://stockanalysis.com/etf/sgov/dividend/',
-          'etf':'https://www.etfchannel.com/chart/?symbol=SGOV',
-          'quotemedia':'https://www.statmuse.com/money/ask/sgov-stock-price-may-2020',
-          'chart5':'https://chartexchange.com/symbol/nyse-sgov/historical/?p=5',
-          'naver':'https://api.stock.naver.com/chart/foreign/item/SGOV/day?startDateTime=202005270000&endDateTime=202006060000',
-          'korea':'https://api.stock.naver.com/chart/foreign/item/SGOV.K/day?startDateTime=202005270000&endDateTime=202006060000',
-          'finviz':'https://api.stockanalysis.com/api/symbol/e/SGOV/chart?range=Max',
-          'divchart':'https://www.dividendchannel.com/symbol/sgov/',
-          }
-          def get(item):
-           k,u=item
-           try:
-            r=requests.get(u,headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36','Accept':'*/*'},timeout=40)
-            if k=='finra':
-             import io,zipfile
-             print('RESULT finra',r.status_code,len(r.content))
-             if r.content[:2]==b'PK':
-              z=zipfile.ZipFile(io.BytesIO(r.content))
-              for name in z.namelist():
-               with z.open(name) as f:print('RESULT finra',name,[x[:150] for x in f if b'|SGOV|' in x][:20])
-             return
-            t=html.unescape(r.text)
-            if k.startswith('ft'):
-             ids=re.findall(r'"(?:symbol|symbolId|xid)"\s*:\s*"?(\d+)',t)
-             print("RESULT",k,re.findall(r'.{0,30}(?:[Ss]ymbol[\\w]*"\\s*:\\s*"?\\d+|historical-prices" data|issueId).{0,40}',t)[:8])
-             for ii in set(ids):
-              y=requests.get('https://markets.ft.com/data/equities/ajax/get-historical-prices?startDate=2020%2F05%2F27&endDate=2020%2F06%2F04&symbol='+ii,timeout=12).json()['html']
-              print('RESULT',ii,re.sub('<[^>]*>',' ',y)[:900])
-             return
-            if k=='shares':t=str(re.findall(r'.{0,45}(?:2020-05-2[89]|2020052[89]|15906[01]1200000|1590710400000|premiumDiscountData).{0,90}',t)[:12])
-            if k.startswith('chart'):
-             print('RESULT chart links',re.findall(r'href="([^"]*historical/\?[^"]+)"',t)[-12:])
-             t=' '.join(re.sub('<[^>]*>',' ',t[t.find('<table'):t.rfind('</table>')]).split())
-            if len(t)>3100:t=t[:140]+str(re.findall(r'.{0,10}2020-0[56]-(?:28|29|01|02).{0,245}',t)[:6])+t[-220:]
-            print('RESULT',k,r.status_code,len(r.content),t[:2000].replace('\n',' '))
-           except Exception as e:print('RESULT',k,str(e)[:120])
-          with concurrent.futures.ThreadPoolExecutor(5) as pool:list(pool.map(get,urls.items()))
+          """SGOV listing week, USD, US regular session. Read-only evidence check."""
+          import requests, re, html, datetime
+          from concurrent.futures import ThreadPoolExecutor
+          def read(url):
+              response=requests.get(url,timeout=25,headers={'User-Agent':'Mozilla/5.0 (compatible; Family03 price validation)'})
+              response.raise_for_status()
+              return response
+          def verify():
+              ft=read('https://markets.ft.com/data/equities/ajax/get-historical-prices?startDate=2020%2F05%2F27&endDate=2020%2F06%2F04&symbol=597886577')
+              table=' '.join(re.sub('<[^>]*>',' ',html.unescape(ft.json()['html'])).split())
+              bars=read('https://api.stock.naver.com/chart/foreign/item/SGOV.K/day?startDateTime=202005270000&endDateTime=202006060000').json()
+              for b in bars[:3]:
+                  day=b['localDate']
+                  date=datetime.datetime.strptime(day,'%Y%m%d')
+                  assert b['closePrice']==100.01 and b['accumulatedTradingVolume']>0
+                  assert date.strftime('%a, %b %d, %Y')+' 100.02 100.02 100.01 100.01 '+format(b['accumulatedTradingVolume'],',') in table
+                  print('RESULT FT + NAVER SGOV',day,'USD close',b['closePrice'],'volume',b['accumulatedTradingVolume'])
+                  finra=read('https://cdn.finra.org/equity/regsho/daily/CNMSshvol'+day+'.txt')
+                  print('RESULT FINRA subset',next(l for l in finra.text.splitlines() if '|SGOV|' in l))
+          def check_yahoo():
+              import yfinance as yf
+              f=yf.Ticker('SGOV').history(start='2020-05-25',end='2020-06-06',auto_adjust=False,actions=True,raise_errors=True)
+              print('RESULT yfinance version',yf.__version__,'rows',f.to_json(orient='split',date_format='iso'))
+          with ThreadPoolExecutor(2) as pool:
+              a=pool.submit(verify)
+              b=pool.submit(check_yahoo)
+              a.result()
+              try:b.result()
+              except Exception as e:print('RESULT Yahoo unavailable',str(e)[:120])
           PY

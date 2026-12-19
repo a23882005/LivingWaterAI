@@ -188,14 +188,20 @@ def main(path,feed,ib,today):
         required={d for k in (CAL if s=="TWD=X" else [market(s)]) for d in CAL[k] if "2026-12-17"<d<=end}
         try:
             rec=json.loads(files[name])
+            before=len(rec.get("supplemental_sources",[]))
             more,gaps,problems=supplement(s,rec,feed,ib,required)
             if problems:backup_issues[s]=problems
             if more:
+                # Only reconcile provenance for a price actually restored in this run.
+                if "supplemental_sources" in rec:
+                    rows=rec["supplemental_sources"]
+                    restored={(ticker,date) for ticker,date,_ in more}
+                    rec["supplemental_sources"]=[r for r in rows[:before] if tuple(r[:2]) not in restored]+rows[before:]
                 files[name]=json.dumps(rec,allow_nan=False).encode()
                 changes.extend(more)
             if gaps:issues[s]=gaps
         except (KeyError,ValueError,TypeError,IndexError) as exc:issues[s]=[str(exc)]
-    report=dict(version="03-daily-1.2.0",today=str(today),target=end,comparison_cutoff=need,
+    report=dict(version="03-daily-1.2.1",today=str(today),target=end,comparison_cutoff=need,
                 run=feed["run"],base=hashlib.sha256(Path(path).read_bytes()).hexdigest(),
                 changes=changes,missing=issues,sgov_backup_issues=backup_issues.get("SGOV",{}),backup_issues=backup_issues,provider_errors=feed["errors"])
     if changes:

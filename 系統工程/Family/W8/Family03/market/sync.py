@@ -40,8 +40,18 @@ def update(s,record,fresh,ib,required):
     external={r[1] for r in record.get("supplemental_sources",[]) if len(r)>1}
     overlap=sorted((old.keys() & incoming.keys())-external)[-5:]
     require(len(overlap)==5,"no reliable overlap "+s)
-    ratios=[old[d]/incoming[d] for d in overlap]
-    require(max(ratios)/min(ratios)<1.0001,"changed series "+s)
+    # Yahoo may back-adjust at a later time. Compare like-for-like segments,
+    # keeping the five-date consistency test outside verified distributions.
+    boundaries={r[1] for r in record.get("supplemental_sources",[])
+                if len(r)>=4 and r[0]==s and r[1] in old and
+                ("; dividend " in r[2] and "; dividend 0;" not in r[2] and "; dividend 0.0;" not in r[2]
+                 or "iShares ex " in r[2] and not r[2].endswith((" ex 0"," ex 0.0")))}
+    segments={}
+    for day in overlap:
+        segments.setdefault(sum(b<day for b in boundaries),[]).append(old[day]/incoming[day])
+    for ratios in segments.values():
+        require(max(ratios)/min(ratios)<1.0001,"changed series "+s)
+    ratios=list(segments.values())[-1]
     factor=ratios[-1] if s!="TWD=X" else 1.
     added=[]
     for d in missing:
@@ -139,7 +149,7 @@ def secondary(s,d,prev,old,feed,extra):
     require(positive(split) and type(div) in (float,int) and 0<=div<.25*p/split and (not div or split==1),'US action conflict')
     return old[prev]*c/(p/split-div),f'Massive {q["ticker"]} USD {p} -> {c}; dividend {div}; split {split}'
 
-def supplement(s,rec,feed,extra,required):
+def ordinary(s,rec,feed,extra,required):
     require(rec['listing']==s and rec['field']==('Close' if s=='TWD=X' else 'Adj Close') and
             rec['source']=='Yahoo Finance via yfinance','base mismatch '+s)
     old=series(rec['rows'])
@@ -168,6 +178,49 @@ def supplement(s,rec,feed,extra,required):
         except (KeyError,ValueError,TypeError,ArithmeticError,IndexError,AttributeError) as e:
             problems[day]=str(e)
     if added:rec['rows']=sorted(old.items())
+    return added,sorted(problems),problems
+
+def supplement(s,rec,feed,extra,required):
+    if market(s)!="US" or s=="TWD=X":
+        return ordinary(s,rec,feed,extra,required)
+    # Always process US sessions in chronological order, one event at a time.
+    old=series(rec["rows"])
+    gaps=sorted(required-old.keys())
+    added=[]; problems={}
+    for day in gaps:
+        try:
+            prev=max(k for k in CAL["US"] if k<day)
+            require(prev in old,"previous US session absent")
+            if s=="SGOV":
+                action=feed.get("sgov_backup",{}).get("div",{}).get(day)
+                if positive(action):
+                    pending,why=sgov_fallback(rec,feed,[day],added)
+                    if pending:raise ValueError(why[day])
+                    old=series(rec["rows"])
+                    continue
+            else:
+                q=extra.get(s,{})
+                require(q.get("source")=="Massive" and q.get("ticker")==s.replace("BRK-B","BRK.B")
+                        and q.get("currency")=="USD" and q.get("adjusted") is False
+                        and day in q.get("events",{}),"check US distributions and splits")
+                div,split=q["events"][day]
+                require(type(div) in (float,int) and math.isfinite(div) and div>=0 and positive(split),"invalid event")
+                if div or split!=1:
+                    require(rec["listing"]==s and rec["field"]=="Adj Close" and rec["source"]=="Yahoo Finance via yfinance","base mismatch")
+                    v,src=secondary(s,day,prev,old,feed,extra)
+                    require(positive(v) and abs(v/old[prev]-1)<.35,"action outlier")
+                    # One price link per event, even when Yahoo has already adjusted.
+                    old[day]=v
+                    rec["rows"]=sorted(old.items())
+                    rec.setdefault("supplemental_sources",[]).append([s,day,src,v])
+                    added.append([s,day,src])
+                    continue
+            new,missing,why=ordinary(s,rec,feed,extra,{day})
+            added.extend(new)
+            if missing:problems[day]=why.get(day,"market data missing")
+            old=series(rec["rows"])
+        except (KeyError,ValueError,TypeError,IndexError,ArithmeticError,AttributeError) as exc:
+            problems[day]=str(exc)
     return added,sorted(problems),problems
 
 def main(path,feed,ib,today):
@@ -201,7 +254,7 @@ def main(path,feed,ib,today):
                 changes.extend(more)
             if gaps:issues[s]=gaps
         except (KeyError,ValueError,TypeError,IndexError) as exc:issues[s]=[str(exc)]
-    report=dict(version="03-daily-1.2.1",today=str(today),target=end,comparison_cutoff=need,
+    report=dict(version="03-daily-1.3.0",today=str(today),target=end,comparison_cutoff=need,
                 run=feed["run"],base=hashlib.sha256(Path(path).read_bytes()).hexdigest(),
                 changes=changes,missing=issues,sgov_backup_issues=backup_issues.get("SGOV",{}),backup_issues=backup_issues,provider_errors=feed["errors"])
     if changes:

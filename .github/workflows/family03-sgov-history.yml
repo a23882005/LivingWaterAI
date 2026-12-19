@@ -13,33 +13,41 @@ jobs:
           python - <<'PY'
           import requests,datetime,concurrent.futures,re,json,html
           urls={
-          'naver':'https://api.stock.naver.com/stock/SGOV.P/price?pageSize=60&page=28',
-          'naverN':'https://api.stock.naver.com/stock/SGOV.N/price?pageSize=60&page=28',
-          'naver2':'https://api.stock.naver.com/stock/SGOV/price?pageSize=60&page=28',
-          'chart':'https://chartexchange.com/symbol/nyse-sgov/historical/?date=2020-06-04',
-          'ftid':'https://markets.ft.com/data/etfs/tearsheet/historical?s=SGOV:PCQ:USD',
           'ftny':'https://markets.ft.com/data/etfs/tearsheet/historical?s=SGOV:NYQ:USD',
-          'shares':'https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf',
-          'seeking':'https://seekingalpha.com/api/v3/symbols/SGOV/historical_prices?start=2020-05-27&end=2020-06-04',
-          'financhill':'https://stockanalysis.com/api/symbol/e/SGOV/history?range=Custom&period=Daily&start=2020-05-27&end=2020-06-05',
-          'korea':'https://api.stock.naver.com/chart/foreign/item/SGOV.P/day?startDateTime=202005270000&endDateTime=202006060000',
-          'koreaN':'https://api.stock.naver.com/chart/foreign/item/SGOV.N/day?startDateTime=202005270000&endDateTime=202006060000',
-          'cnbc':'https://api.cnbc.com/Users/chartsv2?symbols=SGOV&startdate=20200527&enddate=20200605&interval=1d&output=json',
+          'cboe':'https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/SGOV.json',
+          'chart':'https://chartexchange.com/symbol/nyse-sgov/historical/?page=5',
+          'finra':'https://cdn.finra.org/equity/regsho/monthly/FNSQsh202005.zip',
+          'div':'https://stockanalysis.com/etf/sgov/dividend/',
+          'etf':'https://www.etfchannel.com/chart/?symbol=SGOV',
+          'quotemedia':'https://www.statmuse.com/money/ask/sgov-stock-price-may-2020',
+          'chart5':'https://chartexchange.com/symbol/nyse-sgov/historical/?p=5',
+          'naver':'https://api.stock.naver.com/chart/foreign/item/SGOV/day?startDateTime=202005270000&endDateTime=202006060000',
+          'korea':'https://api.stock.naver.com/chart/foreign/item/SGOV.K/day?startDateTime=202005270000&endDateTime=202006060000',
+          'finviz':'https://api.stockanalysis.com/api/symbol/e/SGOV/chart?range=Max',
+          'divchart':'https://www.dividendchannel.com/symbol/sgov/',
           }
           def get(item):
            k,u=item
            try:
-            r=requests.get(u,headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36','Accept':'*/*'},timeout=15)
+            r=requests.get(u,headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36','Accept':'*/*'},timeout=40)
+            if k=='finra':
+             import io,zipfile
+             print('RESULT finra',r.status_code,len(r.content))
+             if r.content[:2]==b'PK':
+              z=zipfile.ZipFile(io.BytesIO(r.content))
+              for name in z.namelist():
+               with z.open(name) as f:print('RESULT finra',name,[x[:150] for x in f if b'|SGOV|' in x][:20])
+             return
             t=html.unescape(r.text)
             if k.startswith('ft'):
-             ids=re.findall(r'"symbolId"\s*:\s*"?(\d+)',t)
-             print("RESULT",k,re.findall(r'.{0,30}(?:symbolId|symbol-id|symbolid|SGOV:).{0,40}',t)[:8])
+             ids=re.findall(r'"(?:symbol|symbolId|xid)"\s*:\s*"?(\d+)',t)
+             print("RESULT",k,re.findall(r'.{0,30}(?:[Ss]ymbol[\\w]*"\\s*:\\s*"?\\d+|historical-prices" data|issueId).{0,40}',t)[:8])
              for ii in set(ids):
               y=requests.get('https://markets.ft.com/data/equities/ajax/get-historical-prices?startDate=2020%2F05%2F27&endDate=2020%2F06%2F04&symbol='+ii,timeout=12).json()['html']
               print('RESULT',ii,re.sub('<[^>]*>',' ',y)[:900])
              return
             if k=='shares':t=str(re.findall(r'.{0,45}(?:2020-05-2[89]|2020052[89]|15906[01]1200000|1590710400000|premiumDiscountData).{0,90}',t)[:12])
-            if k=='chart':
+            if k.startswith('chart'):
              print('RESULT chart links',re.findall(r'href="([^"]*historical/\?[^"]+)"',t)[-12:])
              t=' '.join(re.sub('<[^>]*>',' ',t[t.find('<table'):t.rfind('</table>')]).split())
             if len(t)>3100:t=t[:140]+str(re.findall(r'.{0,10}2020-0[56]-(?:28|29|01|02).{0,245}',t)[:6])+t[-220:]

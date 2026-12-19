@@ -67,6 +67,20 @@
           "approval_ref": "Owner standing approval: update any one of the original five as soon as its same-team year-end target revision is verified; do not wait for all five."
         }
       }
+    },
+    {
+      "as_of": "2026-12-18",
+      "banks": {
+        "ubs": {
+          "target": 7700,
+          "target_date": "2027-12-31",
+          "source_date": "2026-12-18",
+          "source_url": "https://www.ubs.com/us/en/wealth-management/insights/market-news/article.4146439.html",
+          "department": "UBS Global Wealth Management",
+          "evidence_kind": "institution_release",
+          "approval_ref": "Owner standing approval: update any one of the original five as soon as its same-team year-end target revision is verified; do not wait for all five."
+        }
+      }
     }
   ]
 }

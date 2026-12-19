@@ -13,11 +13,9 @@ jobs:
       - run: python -m pip install -q requests
       - run: |
           python - <<'PY'
-          import requests, re, html
-          url='https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf'
-          r=requests.get(url,timeout=24)
-          print("RESULT",r.url)
-          t=html.unescape(r.text)
-          for pat in [r'.{0,95}fileType=xls.{0,105}',r'.{0,95}\.ajax\?.{0,90}',r'.{0,75}\.xlsx?.{0,60}',r'.{0,70}data-download-url.{0,90}']:
-              print('RESULT',re.findall(pat,t)[:4])
+          import sys,json
+          sys.path.insert(0,'系統工程/Family/W8/Family03/market')
+          from sgov import collect
+          s=collect('2026-12-18')
+          print('RESULT',json.dumps({k:{d:v for d,v in s[k].items() if d>='2026-12-14'} for k in ['ft','naver','div']}))
           PY

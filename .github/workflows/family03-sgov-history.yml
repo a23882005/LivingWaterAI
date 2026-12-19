@@ -1,0 +1,42 @@
+name: Family03 SGOV listing-week evidence
+on:
+  push:
+    paths: ['.github/workflows/family03-sgov-history.yml']
+permissions: {}
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: python -m pip install -q requests
+      - run: |
+          python - <<'PY'
+          import requests,datetime,concurrent.futures,re,json
+          urls={
+          'ft':'https://markets.ft.com/data/equities/ajax/get-historical-prices?startDate=2020%2F05%2F27&endDate=2020%2F06%2F04&symbol=SGOV:PCQ:USD',
+          'nasdaq':'https://api.nasdaq.com/api/quote/SGOV/historical?assetclass=etf&fromdate=2020-05-27&todate=2020-06-05',
+          'naver':'https://api.stock.naver.com/stock/SGOV.P/price?pageSize=2000&page=1',
+          'stockanalysis':'https://stockanalysis.com/api/symbol/e/SGOV/history?range=Max',
+          'stooq':'https://stooq.com/q/d/l/?s=sgov.us&d1=20200525&d2=20200605&i=d',
+          'yahoo':'https://query1.finance.yahoo.com/v8/finance/chart/SGOV?period1=1590364800&period2=1591401600&interval=1d',
+          'chart':'https://chartexchange.com/symbol/nyse-sgov/historical/?date=2020-06-04',
+          'ftid':'https://markets.ft.com/data/etfs/tearsheet/historical?s=SGOV:PCQ:USD',
+          'shares':'https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf',
+          'stocks':'https://api.stockanalysis.com/api/symbol/e/SGOV/history?range=Max',
+          'fin':'https://api.nasdaq.com/api/quote/SGOV/historical?assetclass=stocks&fromdate=2020-05-27&todate=2020-06-05'}
+          for d in ['20200528','20200529','20200601']:
+           urls[d]='https://cdn.finra.org/equity/regsho/daily/CNMSshvol'+d+'.txt'
+          def get(item):
+           k,u=item
+           try:
+            r=requests.get(u,headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36','Accept':'*/*'},timeout=18)
+            t=r.text
+            if k.isdigit(): t=str([l for l in t.splitlines() if '|SGOV|' in l])
+            if k=='ftid':t=str(re.findall(r'.{0,20}(?:xid|symbolId|symbol-id|symbolId|symbolid).{0,30}',t,re.I)[:6])
+            if k=='shares':t=str([x[:240] for x in t.splitlines() if 'premiumdiscount' in x.lower() or 'premium-discount' in x.lower()][:8])
+            if k=='chart':t=' '.join(re.sub('<[^>]*>',' ',t).split())[:1100]
+            if len(t)>4000:t=t[:100]+str(re.findall(r'.{0,10}2020-0[56]-(?:28|29|01|02).{0,100}',t)[:6])+t[-150:]
+            print('RESULT',k,r.status_code,len(r.content),t[:1550].replace('\n',' '))
+           except Exception as e:print('RESULT',k,str(e)[:120])
+          with concurrent.futures.ThreadPoolExecutor(5) as pool:list(pool.map(get,urls.items()))
+          PY

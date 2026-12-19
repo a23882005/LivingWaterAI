@@ -1,0 +1,61 @@
+name: Family03 daily prices
+on:
+  schedule:
+    - cron: '35 23,10 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/family03-daily.yml']
+permissions:
+  contents: write
+concurrency:
+  group: family03-daily
+  cancel-in-progress: false
+jobs:
+  quotes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q 'yfinance>=0.2.65,<2'
+      - run: python 系統工程/Family/W8/Family03/market/fetch.py
+      - name: Publish daily observations
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f data/family03/latest.json
+          git commit -m '03: daily price observations'
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: One-time exchange reconciliation
+        if: github.event_name == 'push'
+        run: |
+          python - <<'PY'
+          import requests,time,yfinance as yf,json,pathlib
+          out=pathlib.Path('evidence')
+          out.mkdir(exist_ok=True)
+          for sym,month in [('0050','202104'),('2330','202104'),('2330','202508'),('00859B','202104'),('00860B','202104')]:
+              url=f'https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date={month}01&stockNo={sym}&response=json' if not sym.endswith('B') else f'https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock?code={sym}&date=2021/04/01&response=json'
+              for j,u in enumerate([url,f'https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id={sym}&start_date={month[:4]}-{month[4:]}-01&end_date={month[:4]}-{month[4:]}-09']):
+                  time.sleep(2)
+                  try:(out/f'{sym}-{month}-{j}.txt').write_text(json.dumps(requests.get(u,timeout=12).json(),ensure_ascii=False))
+                  except Exception as e:print(e)
+          for s in ('0050.TW','2330.TW','00859B.TWO','00860B.TWO','SGOV'):
+              time.sleep(1)
+              yf.Ticker(s).history(start='2020-05-20',auto_adjust=False).to_csv(out/(s+'.csv'))
+          u='https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf/1467271812596.ajax?fileType=xls&fileName=iShares-0-3-Month-Treasury-Bond-ETF&dataType=fund'
+          try:
+              r=requests.get(u,timeout=18)
+              print(r.status_code,len(r.content))
+              if r.ok:(out/'sgov.xls').write_bytes(r.content)
+          except Exception as e:print(e)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && always()
+        with:
+          name: exchange-evidence
+          path: evidence/
+      - run: python -c 'import json; assert not json.load(open("data/family03/latest.json"))["errors"]'

@@ -43,22 +43,17 @@ def update(s,record,fresh,ib,required):
     ratios=[old[d]/incoming[d] for d in overlap]
     require(max(ratios)/min(ratios)<1.0001,"changed series "+s)
     factor=ratios[-1] if s!="TWD=X" else 1.
-    alt={}
-    if s in IB and s in ib:
-        info=ib[s]
-        require((info['contract'],info['exchange'],info['currency'])==(IB[s],"LSEETF","USD"),"IB listing")
-        for d,v,lo,hi,vol in info["bars"]:
-            if 0<lo<=v<=hi and vol>0:alt[d]=v
     added=[]
     for d in missing:
         prior=max(x for x in old if x<d)
         src="Yahoo Finance via yfinance"
         if d in incoming:
             value=incoming[d]*factor
+            if s!="TWD=X" and prior in external:
+                require(prior in incoming,"cannot bridge backup")
+                value=old[prior]*incoming[d]/incoming[prior]
+                factor=value/incoming[d]
             if d in fresh.get("exchange",[]):src="TWSE + FinMind"
-        elif d in alt and prior in alt and prior in incoming and abs(alt[prior]/incoming[prior]-1)<.002:
-            value=alt[d]*factor
-            src="IBKR LSEETF USD "+str(IB[s])
         else:continue
         require(math.isfinite(value) and abs(value/old[prior]-1)<(.08 if s=="TWD=X" else .35),"outlier "+s+" "+d)
         old[d]=value
@@ -103,6 +98,78 @@ def sgov_fallback(record,feed,gaps,added):
     record['rows']=sorted(old.items())
     return sorted(failures),failures
 
+def positive(x):
+    return type(x) in (int,float) and x>0 and math.isfinite(x)
+
+def daily(rows):
+    prices={}
+    for d,c,lo,hi,vol in rows:
+        require(d not in prices and dt.date.fromisoformat(d).isoformat()==d and
+                all(positive(x) for x in (c,lo,hi,vol)) and lo<=c<=hi,'invalid bar')
+        prices[d]=c
+    return prices
+
+def secondary(s,d,prev,old,feed,extra):
+    if s=='TWD=X':
+        q=extra[s]
+        require(q['pair']=='USDTWD','FX pair')
+        a,b=q['Massive'][d],q['AlphaVantage'][d]
+        require(positive(a) and positive(b) and abs(a/b-1)<.002,'FX conflict')
+        return a,f'Massive C:USDTWD {a} + Alpha Vantage USD/TWD {b}'
+    if s.endswith(('.TW','.TWO')):
+        bank=feed['alternate']
+        require(d<=bank['asof']==feed['asof'],'stale TW backup')
+        rows=bank['rows'][s]
+        c,delta,other,spread=rows[d]
+        p,_,p2,_=rows[prev]
+        require(all(positive(v) for v in (p,p2,c,other)) and abs(c-other)<.00001 and abs(p-p2)<.00001,'TW price conflict')
+        require(type(delta) in (float,int) and abs(delta-spread)<.001 and abs(c-p-delta)<.0001,'TW corporate action or conflict')
+        src='TWSE' if s.endswith('.TW') else 'TPEx'
+        return old[prev]*c/p,f'{src} + FinMind {p} -> {c}'
+    q=extra[s]
+    require(q['currency']=='USD','currency')
+    bars=daily(q['bars'])
+    p,c=bars[prev],bars[d]
+    if s in IB:
+        require(q['contract']==IB[s] and q['exchange']=='LSEETF','IB contract')
+        require(abs(p/old[prev]-1)<.002,'London previous mismatch')
+        return c,'IBKR LSEETF USD '+str(IB[s])
+    require(q['ticker']==s.replace('BRK-B','BRK.B') and q['source']=='Massive' and q['adjusted'] is False,'US listing or basis')
+    div,split=q['events'][d]
+    require(positive(split) and type(div) in (float,int) and 0<=div<.25*p/split and (not div or split==1),'US action conflict')
+    return old[prev]*c/(p/split-div),f'Massive {q["ticker"]} USD {p} -> {c}; dividend {div}; split {split}'
+
+def supplement(s,rec,feed,extra,required):
+    require(rec['listing']==s and rec['field']==('Close' if s=='TWD=X' else 'Adj Close') and
+            rec['source']=='Yahoo Finance via yfinance','base mismatch '+s)
+    old=series(rec['rows'])
+    gaps=sorted(required-old.keys())
+    added=[]; problems={}
+    if not gaps:return added,[],problems
+    if s in feed['quotes']:
+        try:added,gaps=update(s,rec,feed['quotes'][s],{},required)
+        except (KeyError,ValueError,TypeError,IndexError,ArithmeticError) as exc:
+            feed['errors'][s]=str(exc)
+    if s=='SGOV':
+        gaps,problems=sgov_fallback(rec,feed,gaps,added)
+        return added,gaps,problems
+    if not gaps:return added,[],problems
+    old=series(rec['rows'])
+    sessions=sorted(set().union(*CAL.values())) if s=='TWD=X' else CAL[market(s)]
+    for day in gaps:
+        try:
+            prev=max(x for x in sessions if x<day)
+            require(prev in old,'previous session absent')
+            v,src=secondary(s,day,prev,old,feed,extra)
+            require(positive(v) and abs(v/old[prev]-1)<(.08 if s=='TWD=X' else .35),'outlier')
+            old[day]=v
+            rec.setdefault('supplemental_sources',[]).append([s,day,src,v])
+            added.append([s,day,src])
+        except (KeyError,ValueError,TypeError,ArithmeticError,IndexError,AttributeError) as e:
+            problems[day]=str(e)
+    if added:rec['rows']=sorted(old.items())
+    return added,sorted(problems),problems
+
 def main(path,feed,ib,today):
     candidate=Path("candidate.zip")
     require(not candidate.exists(),"use a clean folder")
@@ -121,24 +188,16 @@ def main(path,feed,ib,today):
         required={d for k in (CAL if s=="TWD=X" else [market(s)]) for d in CAL[k] if "2026-12-17"<d<=end}
         try:
             rec=json.loads(files[name])
-            if s=='SGOV':
-                more=[];gaps=sorted(required-series(rec['rows']).keys())
-                if gaps and s not in feed['errors'] and s in feed['quotes']:
-                    try:
-                        more,gaps=update(s,rec,feed['quotes'][s],ib,required)
-                    except (KeyError,ValueError,TypeError,IndexError,ArithmeticError) as exc:
-                        feed['errors'][s]=str(exc)
-                gaps,backup_issues=sgov_fallback(rec,feed,gaps,more)
-            else:
-                more,gaps=update(s,rec,feed["quotes"][s],ib,required)
+            more,gaps,problems=supplement(s,rec,feed,ib,required)
+            if problems:backup_issues[s]=problems
             if more:
                 files[name]=json.dumps(rec,allow_nan=False).encode()
                 changes.extend(more)
             if gaps:issues[s]=gaps
         except (KeyError,ValueError,TypeError,IndexError) as exc:issues[s]=[str(exc)]
-    report=dict(version="03-daily-1.1.0",today=str(today),target=end,comparison_cutoff=need,
+    report=dict(version="03-daily-1.2.0",today=str(today),target=end,comparison_cutoff=need,
                 run=feed["run"],base=hashlib.sha256(Path(path).read_bytes()).hexdigest(),
-                changes=changes,missing=issues,sgov_backup_issues=backup_issues,provider_errors=feed["errors"])
+                changes=changes,missing=issues,sgov_backup_issues=backup_issues.get("SGOV",{}),backup_issues=backup_issues,provider_errors=feed["errors"])
     if changes:
         files["03-daily.json"]=json.dumps(report).encode()
         with zipfile.ZipFile(candidate,"x",zipfile.ZIP_DEFLATED) as z:

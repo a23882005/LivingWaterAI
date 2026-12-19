@@ -15,8 +15,27 @@ jobs:
       - working-directory: 系統工程/Family/W8/Family03/market/
         run: |
           python -u - <<'PY'
-          import alternate,json,sync
-          a=alternate.collect(sync.SYMBOLS,'2026-12-18')
-          for s,v in a['rows'].items():print('RESULT',s,sorted(v.items())[-3:])
-          print('RESULT errors',a['errors'])
+          from sync import *
+          import copy
+          d='2026-12-18';p='2026-12-17'
+          for s in SYMBOLS:
+              base=dict(listing=s,field='Close' if s=='TWD=X' else 'Adj Close',source='Yahoo Finance via yfinance',rows=[[p,100.]])
+              feed=dict(quotes={},errors={},asof=d,alternate=dict(asof=d,rows={s:{p:[100,0,100,0],d:[101,1,101,1]}}),sgov_backup=dict(asof=d,zone='America/New_York',currency='USD',listing='SGOV',ft={p:[100,1],d:[101,2]},naver={p:[100,2],d:[101,3]},div={d:0}))
+              info=dict(pair='USDTWD',Massive={d:101},AlphaVantage={d:101},exchange='LSEETF',contract=IB.get(s),source='Massive',ticker=s.replace('BRK-B','BRK.B'),currency='USD',adjusted=False,bars=[[p,100,99,101,1],[d,101,100,102,1]],events={d:[0,1]})
+              def test(expected):
+                  rec=copy.deepcopy(base)
+                  a,b,c=supplement(s,rec,feed,{s:info},{d})
+                  assert len(a)==expected and bool(b)!=bool(expected),(s,a,b,c)
+                  if expected:assert abs(rec['rows'][-1][1]-101)<.00001
+              test(1)
+              if s=='SGOV':feed['sgov_backup']['ft'][d][0]=110
+              elif s.endswith(('.TW','.TWO')):feed['alternate']['rows'][s][d][2]=110
+              elif s=='TWD=X':info['Massive'][d]=110
+              elif s in IB:info['contract']=0
+              else:
+                  info['events'][d]=[1,1];info['bars'][0][1]=101;test(1)
+                  info['events'][d]=[0,2];info['bars'][0]=[p,200,198,202,1];test(1)
+                  info['bars'][1][-1]=0
+              test(0)
+          print('RESULT',len(SYMBOLS),'replay + reject PASS')
           PY

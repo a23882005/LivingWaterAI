@@ -1,0 +1,23 @@
+name: Family03 SGOV verify
+on:
+  push:
+    paths: ['.github/workflows/family03-sgov-verify.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install -q requests
+      - run: |
+          python - <<'PY'
+          import requests, re, html
+          for url in ['https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf/1464253357814.ajax?fileType=xls&fileName=SGOV&dataType=fund','https://markets.ft.com/data/equities/ajax/get-historical-prices?startDate=2026%2F10%2F01&endDate=2026%2F12%2F18&symbol=597886577','https://api.stock.naver.com/chart/foreign/item/SGOV.K/day?startDateTime=202610010000&endDateTime=202612190000']:
+              r=requests.get(url,timeout=20,headers={'User-Agent':'Mozilla/5.0 (compatible; Family03 price validation)'})
+              t=r.text
+              if 'ft.com' in url:t=' '.join(re.sub('<[^>]*>',' ',html.unescape(r.json()['html'])).split())
+              if 'ishares' in url and 'Historical' in t:t=t.split('ss:Name="Historical"')[-1]
+              print('RESULT',r.status_code,len(r.content),t[:760].replace('\n',' '),t[-175:].replace('\n',' '))
+          PY

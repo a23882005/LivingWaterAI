@@ -90,4 +90,13 @@ for s,record in out["quotes"].items():
             record.setdefault("exchange",[]).append(d)
     except Exception as exc:print(s,"TWSE pending",type(exc).__name__)
 
+# Fetch independently. Only sync.py may select these rows for missing SGOV sessions.
+try:
+    import sgov
+    out['sgov_backup']=sgov.collect(cut)
+    print('SGOV backup', {k:max(out['sgov_backup'][k]) for k in ('ft','naver','div')})
+except Exception as exc:
+    out['sgov_backup_error']=type(exc).__name__+': '+str(exc)[:120]
+    print('SGOV backup pending',out['sgov_backup_error'])
+
 target.write_text(json.dumps(out,separators=(',',':'),allow_nan=False))

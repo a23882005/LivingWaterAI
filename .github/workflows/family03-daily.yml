@@ -3,9 +3,6 @@ on:
   schedule:
     - cron: '35 23,10 * * *'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/family03-daily.yml']
 permissions:
   contents: write
 concurrency:
@@ -30,21 +27,4 @@ jobs:
           git commit -m '03: daily price observations'
           git pull --rebase origin main
           git push origin HEAD:main
-      - name: One-time exchange reconciliation
-        if: github.event_name == 'push'
-        run: |
-          python - <<'PY'
-          import requests,pathlib
-          url="https://www.blackrock.com/varnish-api/blk-one01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ISHARES&targetSite=us-ishares&locale=en_US&portfolioId=314116&component=fundDownload&userType=individual"
-          p=pathlib.Path('evidence')
-          p.mkdir(exist_ok=True)
-          r=requests.get(url,timeout=25)
-          r.raise_for_status()
-          (p/'fund.xls').write_bytes(r.content)
-          PY
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && always()
-        with:
-          name: exchange-evidence
-          path: evidence/
       - run: python -c 'import json; assert not json.load(open("data/family03/latest.json"))["errors"]'

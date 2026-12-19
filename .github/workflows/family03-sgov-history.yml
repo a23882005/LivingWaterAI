@@ -11,32 +11,39 @@ jobs:
       - run: python -m pip install -q requests
       - run: |
           python - <<'PY'
-          import requests,datetime,concurrent.futures,re,json
+          import requests,datetime,concurrent.futures,re,json,html
           urls={
-          'ft':'https://markets.ft.com/data/equities/ajax/get-historical-prices?startDate=2020%2F05%2F27&endDate=2020%2F06%2F04&symbol=SGOV:PCQ:USD',
-          'nasdaq':'https://api.nasdaq.com/api/quote/SGOV/historical?assetclass=etf&fromdate=2020-05-27&todate=2020-06-05',
-          'naver':'https://api.stock.naver.com/stock/SGOV.P/price?pageSize=2000&page=1',
-          'stockanalysis':'https://stockanalysis.com/api/symbol/e/SGOV/history?range=Max',
-          'stooq':'https://stooq.com/q/d/l/?s=sgov.us&d1=20200525&d2=20200605&i=d',
-          'yahoo':'https://query1.finance.yahoo.com/v8/finance/chart/SGOV?period1=1590364800&period2=1591401600&interval=1d',
+          'naver':'https://api.stock.naver.com/stock/SGOV.P/price?pageSize=60&page=28',
+          'naverN':'https://api.stock.naver.com/stock/SGOV.N/price?pageSize=60&page=28',
+          'naver2':'https://api.stock.naver.com/stock/SGOV/price?pageSize=60&page=28',
           'chart':'https://chartexchange.com/symbol/nyse-sgov/historical/?date=2020-06-04',
           'ftid':'https://markets.ft.com/data/etfs/tearsheet/historical?s=SGOV:PCQ:USD',
+          'ftny':'https://markets.ft.com/data/etfs/tearsheet/historical?s=SGOV:NYQ:USD',
           'shares':'https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf',
-          'stocks':'https://api.stockanalysis.com/api/symbol/e/SGOV/history?range=Max',
-          'fin':'https://api.nasdaq.com/api/quote/SGOV/historical?assetclass=stocks&fromdate=2020-05-27&todate=2020-06-05'}
-          for d in ['20200528','20200529','20200601']:
-           urls[d]='https://cdn.finra.org/equity/regsho/daily/CNMSshvol'+d+'.txt'
+          'seeking':'https://seekingalpha.com/api/v3/symbols/SGOV/historical_prices?start=2020-05-27&end=2020-06-04',
+          'financhill':'https://stockanalysis.com/api/symbol/e/SGOV/history?range=Custom&period=Daily&start=2020-05-27&end=2020-06-05',
+          'korea':'https://api.stock.naver.com/chart/foreign/item/SGOV.P/day?startDateTime=202005270000&endDateTime=202006060000',
+          'koreaN':'https://api.stock.naver.com/chart/foreign/item/SGOV.N/day?startDateTime=202005270000&endDateTime=202006060000',
+          'cnbc':'https://api.cnbc.com/Users/chartsv2?symbols=SGOV&startdate=20200527&enddate=20200605&interval=1d&output=json',
+          }
           def get(item):
            k,u=item
            try:
-            r=requests.get(u,headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36','Accept':'*/*'},timeout=18)
-            t=r.text
-            if k.isdigit(): t=str([l for l in t.splitlines() if '|SGOV|' in l])
-            if k=='ftid':t=str(re.findall(r'.{0,20}(?:xid|symbolId|symbol-id|symbolId|symbolid).{0,30}',t,re.I)[:6])
-            if k=='shares':t=str([x[:240] for x in t.splitlines() if 'premiumdiscount' in x.lower() or 'premium-discount' in x.lower()][:8])
-            if k=='chart':t=' '.join(re.sub('<[^>]*>',' ',t).split())[:1100]
-            if len(t)>4000:t=t[:100]+str(re.findall(r'.{0,10}2020-0[56]-(?:28|29|01|02).{0,100}',t)[:6])+t[-150:]
-            print('RESULT',k,r.status_code,len(r.content),t[:1550].replace('\n',' '))
+            r=requests.get(u,headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36','Accept':'*/*'},timeout=15)
+            t=html.unescape(r.text)
+            if k.startswith('ft'):
+             ids=re.findall(r'"symbolId"\s*:\s*"?(\d+)',t)
+             print("RESULT",k,re.findall(r'.{0,30}(?:symbolId|symbol-id|symbolid|SGOV:).{0,40}',t)[:8])
+             for ii in set(ids):
+              y=requests.get('https://markets.ft.com/data/equities/ajax/get-historical-prices?startDate=2020%2F05%2F27&endDate=2020%2F06%2F04&symbol='+ii,timeout=12).json()['html']
+              print('RESULT',ii,re.sub('<[^>]*>',' ',y)[:900])
+             return
+            if k=='shares':t=str(re.findall(r'.{0,45}(?:2020-05-2[89]|2020052[89]|15906[01]1200000|1590710400000|premiumDiscountData).{0,90}',t)[:12])
+            if k=='chart':
+             print('RESULT chart links',re.findall(r'href="([^"]*historical/\?[^"]+)"',t)[-12:])
+             t=' '.join(re.sub('<[^>]*>',' ',t[t.find('<table'):t.rfind('</table>')]).split())
+            if len(t)>3100:t=t[:140]+str(re.findall(r'.{0,10}2020-0[56]-(?:28|29|01|02).{0,245}',t)[:6])+t[-220:]
+            print('RESULT',k,r.status_code,len(r.content),t[:2000].replace('\n',' '))
            except Exception as e:print('RESULT',k,str(e)[:120])
           with concurrent.futures.ThreadPoolExecutor(5) as pool:list(pool.map(get,urls.items()))
           PY

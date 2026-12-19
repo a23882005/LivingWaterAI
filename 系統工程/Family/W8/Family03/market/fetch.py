@@ -64,31 +64,12 @@ for start in range(0,len(TICKERS),5):
             if s in previous.get("quotes",{}):out["quotes"][s]=previous["quotes"][s]
     time.sleep(random.uniform(1,2))
 
-# Fallback only for missing TWSE closes. Require two matching prices,
-# matching prior close and no ex-rights/ex-dividend adjustment.
-import requests
-for s,record in out["quotes"].items():
-    if not s.endswith(".TW") or record["rows"][-1][0]>=cut:continue
-    sym=s.split('.')[0]
-    try:
-        time.sleep(2)
-        u="https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
-        month=cut.replace('-','')[:6]+"01"
-        raw=requests.get(u,params={"date":month,"stockNo":sym,"response":"json"},timeout=15).json()
-        if raw.get("stat")!="OK" or sym not in raw["title"]:continue
-        time.sleep(2)
-        data=requests.get("https://api.finmindtrade.com/api/v4/data",params=dict(dataset="TaiwanStockPrice",data_id=sym,start_date=cut[:8]+"01",end_date=cut),timeout=15).json()
-        fm={x["date"]:x for x in data["data"] if x["stock_id"]==sym}
-        for row in raw["data"]:
-            d=str(int(row[0][:3])+1911)+row[0][3:].replace("/","-")
-            if d<=record["rows"][-1][0] or d>cut:continue
-            price=float(row[6].replace(",",""))
-            delta=float(row[7].replace(",",""))
-            assert fm[d]["close"]==price and abs(fm[d]["spread"]-delta)<.001
-            assert abs(price-delta-record["rows"][-1][1])<.005 and price>0
-            record["rows"].append([d,price])
-            record.setdefault("exchange",[]).append(d)
-    except Exception as exc:print(s,"TWSE pending",type(exc).__name__)
+try:
+    import alternate
+    out['alternate']=alternate.collect(TICKERS,cut)
+    print('alternate',out['alternate']['errors'])
+except Exception as exc:
+    out['alternate_error']=str(exc)[:120]
 
 # Fetch independently. Only sync.py may select these rows for missing SGOV sessions.
 try:

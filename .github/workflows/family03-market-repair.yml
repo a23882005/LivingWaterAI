@@ -39,6 +39,24 @@ jobs:
                   except Exception as e:
                       print(type(e).__name__,str(e)[:200])
                       if i==2 and 'rate' in str(e).lower(): raise
+          import requests, datetime
+          for sym,month in [('2454','202508'),('2454','202104'),('00719B','202104'),('00679B','202104')]:
+              urls=[f'https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date={month}01&stockNo={sym}&response=json'] if sym=='2454' else [f'https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock?code={sym}&date=2021/04/01&response=json']
+              urls.append(f'https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id={sym}&start_date={month[:4]}-{month[4:]}-01&end_date={month[:4]}-{month[4:]}-09')
+              for j,url in enumerate(urls):
+                  time.sleep(2+random.random())
+                  try:
+                      r=requests.get(url,timeout=12)
+                      print(sym,month,r.status_code,len(r.content))
+                      if r.ok:(out/f'{sym}-{month}-{j}.txt').write_text(json.dumps(r.json(),ensure_ascii=False))
+                  except Exception as e:print(str(e)[:120])
+          symbols='00860B.TWO 0050.TW 00956.TW 00859B.TWO 2330.TW ADBE AVGO AVGV BNDW BRK-B CPAI DRAM DYNF GOOG IBKR MDT MSFT NATO.L PAWZ PPH NVDA QQQ SGOV SMH SOXX SPSB TWD=X VALU.L VDC VOO VT VTI VXUS XLF XLI XLV ZTS'.split()
+          for start in range(0,len(symbols),7):
+              batch=symbols[start:start+7]
+              time.sleep(2+random.random())
+              bars=yf.download(batch,period='1mo',auto_adjust=False,threads=3,group_by='ticker',progress=False,ignore_tz=True)
+              for k in batch:
+                  bars[k].to_csv(out/(k+'.tail.csv'))
           assert len(list(out.glob('*.json')))==4
           PY
       - uses: actions/upload-artifact@v4

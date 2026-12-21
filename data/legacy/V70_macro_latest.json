@@ -1,31 +1,31 @@
 {
   "schema": "V70.3/macro-feed-v1",
-  "asOf": "2026-12-16T00:19:45.714249+08:00",
+  "asOf": "2026-12-21T12:26:41.634054+08:00",
   "indicators": {
     "m07": {
-      "value": 24.61,
-      "dataDate": "2026-12-14",
+      "value": 20.38,
+      "dataDate": "2026-12-17",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
     },
     "m01": {
-      "value": 0.14,
-      "dataDate": "2026-12-14",
+      "value": 0.17,
+      "dataDate": "2026-12-18",
       "source": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
       "unit": "%",
       "method": "Treasury official daily_treasury_yield_curve daily CSV"
     },
     "m08": {
-      "value": 2.78,
-      "dataDate": "2026-12-14",
+      "value": 2.84,
+      "dataDate": "2026-12-18",
       "source": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
       "unit": "%",
       "method": "Treasury official daily_treasury_real_yield_curve daily CSV"
     },
     "m02": {
-      "value": 3.8,
-      "dataDate": "2026-12-11",
+      "value": 3.71,
+      "dataDate": "2026-12-17",
       "source": "https://api.stlouisfed.org/fred/series/observations",
       "unit": "%",
       "method": "FRED_OFFICIAL_API 官方或鏡像時間序列"
@@ -38,43 +38,43 @@
       "method": "FRED CPILFESL 同一數列 YoY"
     },
     "m09": {
-      "value": 105.917,
-      "dataDate": "2026-12-15",
+      "value": 106.313004,
+      "dataDate": "2026-12-20",
       "source": "https://finance.yahoo.com/quote/DX-Y.NYB/",
       "unit": "",
       "method": "yfinance Yahoo Finance DX-Y.NYB 日K Close"
     },
     "m10": {
-      "value": 76.279999,
-      "dataDate": "2026-12-15",
+      "value": 81.330002,
+      "dataDate": "2026-12-20",
       "source": "https://finance.yahoo.com/quote/CL=F/",
       "unit": "USD/bbl",
       "method": "yfinance Yahoo Finance CL=F 日K Close"
     },
     "m12": {
-      "value": 92.163002,
-      "dataDate": "2026-12-15",
+      "value": 87.040001,
+      "dataDate": "2026-12-18",
       "source": "https://finance.yahoo.com/quote/%5EMOVE/",
       "unit": "",
       "method": "yfinance Yahoo Finance ^MOVE 日K Close"
     },
     "m13": {
-      "value": 2.07,
-      "dataDate": "2026-12-14",
+      "value": 2.13,
+      "dataDate": "2026-12-18",
       "source": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv | https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
       "unit": "%",
       "method": "Treasury derived five-year breakeven; not direct FRED T5YIE"
     },
     "m17": {
-      "value": -0.23,
-      "dataDate": "2026-12-14",
+      "value": -0.1,
+      "dataDate": "2026-12-18",
       "source": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv | https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
       "unit": "pp",
       "method": "Treasury derived five-year breakeven; not direct FRED T5YIE"
     },
     "m14": {
-      "value": 23.319,
-      "dataDate": "2026-12-09",
+      "value": 65.944,
+      "dataDate": "2026-12-16",
       "source": "https://fred.stlouisfed.org/series/WALCL | https://fred.stlouisfed.org/series/WDTGAL | https://fred.stlouisfed.org/series/RRPONTSYD",
       "unit": "USD bn",
       "method": "FRED 三數列同週三觀測；WALCL/WDTGAL 百萬美元÷1000，RRP 十億美元"

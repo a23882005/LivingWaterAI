@@ -174,7 +174,11 @@ class RefreshTests(unittest.TestCase):
                     self.assertIn("完整逐季數值表（29 季）", rendered)
                     self.assertIn("2027-01-04", rendered)
                     self.assertIn('id="v70-quarterly-monthly"', rendered)
-                    self.assertIn("摩根大通：8,200 點", rendered)
+                    # Rendering must follow the latest approved vintage at this cutoff.
+                    jpm = live["banks"]["jpm"]
+                    self.assertLessEqual(date.fromisoformat(jpm["source_date"]), self.cutoff)
+                    expected_points = format(Decimal(jpm["points"]), ",.0f")
+                    self.assertIn(f"摩根大通：{expected_points} 點", rendered_sections[version])
                     for asset in q.RESEARCH_CHARTS:
                         self.assertIn(f'v70-research-charts/{asset}', rendered)
             self.assertEqual(rendered_sections["education"], rendered_sections["engineering"])

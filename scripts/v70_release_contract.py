@@ -9,7 +9,9 @@ import re
 import subprocess
 import sys
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
+from http.client import IncompleteRead, RemoteDisconnected
+import errno
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -191,8 +193,24 @@ def fetch_live_gallery():
 
     def get(prefix, path, secret=False):
         headers = {"Authorization": auth} if secret else {}
-        with opener.open(Request(base + prefix + "/" + path + "?v=" + stamp, headers=headers), timeout=20) as r:
-            data = r.read(8_000_001)
+        for attempt in range(3):
+            try:
+                request = Request(base + prefix + "/" + path + "?v=" + stamp, headers=headers)
+                with opener.open(request, timeout=20) as r:
+                    data = r.read(8_000_001)
+                break
+            except HTTPError as exc:
+                if attempt == 2 or exc.code not in (502, 503, 504):
+                    raise
+            except (URLError, OSError, IncompleteRead) as exc:
+                cause = getattr(exc, "reason", exc)
+                if attempt == 2 or not (
+                    isinstance(cause, (TimeoutError, ConnectionResetError, RemoteDisconnected, IncompleteRead))
+                    or getattr(cause, "errno", None) in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ETIMEDOUT)
+                ):
+                    raise
+            print("Retry gallery transport", attempt + 2, flush=True)
+            time.sleep(10 * (attempt + 1))
         if len(data) > 8_000_000:
             raise ValueError("approved gallery resource exceeds size limit")
         return data

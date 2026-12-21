@@ -220,6 +220,71 @@ def _calendar_evidence(source, expected_url, now):
     return {key: value for key, value in source.items() if key != 'raw'}
 
 
+def refresh_release_windows(session, core, calendar, now):
+    """Use published schedules only. Never roll an observation past its successor."""
+    import os
+    import requests
+    schedules = {
+        'm04': (ISM_CAL, 10, 0, [1, 5, 1, 1, 1, 3, 1, 1, 2, 1, 1, 1, 1]),
+        'm05': ('https://www.bls.gov/schedule/news_release/cpi.htm',
+                8, 30, [10, 13, 11, 10, 13, 12, 10, 14, 11, 14, 14, 10, 10]),
+    }
+    for key, (url, hour, minute, days) in schedules.items():
+        item = core['items'][key]
+        month = item['observation_date'][:7]
+        # December 2026 through December 2027, in US Eastern local time.
+        dates = [_eastern_time(dt.datetime(2026 if i == 0 else 2027, i or 12, day, hour, minute))
+                 for i, day in enumerate(days)]
+        for published, upcoming in zip(dates, dates[1:]):
+            period = (published.date().replace(day=1) - dt.timedelta(days=1)).isoformat()[:7]
+            if period == month and published <= now < upcoming:
+                calendar['items'][key] = dict(observation_month=month,
+                    publication_date=published.date().isoformat(),
+                    publication_at_utc=published.isoformat().replace('+00:00','Z'),
+                    next_release_at_utc=upcoming.isoformat().replace('+00:00','Z'),
+                    release_timezone='America/New_York', calendar_source_url=url,
+                    release_time_basis='PUBLISHED_SCHEDULE_2026_12_21')
+                print('SCHEDULE_MATCH', key, month, upcoming)
+                break
+
+    item = core['items']['m18']
+    row = calendar['items'].get('m18', {})
+    if (row.get('release_time_basis') != SAHM_LIVE_BASIS or item.get('status') != 'OK'
+            or row['observation_month'] != item['observation_date'][:7]
+            or not _utc_time(row['publication_at_utc']) <= now < _utc_time(row['next_release_at_utc'])):
+        return
+    url = 'https://api.stlouisfed.org/fred/series/observations'
+    key = os.environ.get('FRED_API_KEY')
+    proof = None
+    if key:
+        try:
+            response = session.get(url, params=dict(series_id='SAHMREALTIME', api_key=key,
+                file_type='json', sort_order='desc', limit=1), timeout=(6,18), allow_redirects=False)
+            if response.status_code == 200:
+                latest = response.json()['observations'][0]
+                if (latest['date'] != item['observation_date']
+                        or Decimal(latest['value']) != Decimal(str(item['value']))):
+                    raise RuntimeError('Sahm changed: refresh core before publishing')
+                proof = dict(url=url, series_id='SAHMREALTIME', http_status=200,
+                    fetched_at_utc=dt.datetime.now(dt.timezone.utc).isoformat(),
+                    response_sha256=hashlib.sha256(response.content).hexdigest())
+        except (requests.RequestException, ValueError, TypeError, KeyError, IndexError, InvalidOperation):
+            print('SAHM_API_UNAVAILABLE')
+    if proof is None and (item.get('cache_used') is False and item.get('attempt_result') == 'SUCCESS'
+                          and item.get('source_url') == url):
+        for attempt in item.get('source_evidence', {}).get('series', {}).get('SAHMREALTIME', []):
+            if (attempt.get('provider') == 'FRED_OFFICIAL_API' and attempt.get('result') == 'OK'
+                    and attempt.get('observation_date') == item['observation_date']
+                    and attempt.get('verified_at') == item.get('last_verified_at')
+                    and dt.timedelta(0) <= now - _utc_time(attempt['verified_at']) < dt.timedelta(hours=26)):
+                proof = dict(url=url, series_id='SAHMREALTIME', fetched_at_utc=attempt['verified_at'],
+                             source='18_macro_verification.json')
+    if proof and _utc_time(proof['fetched_at_utc']) > _utc_time(row['fred_series_verified_at_utc']):
+        row.update(fred_series_verified_at_utc=proof['fetched_at_utc'],
+                   fred_series_verified_value=str(item['value']), fred_series_evidence=proof)
+        print('SAHM_SAME_OBSERVATION_VERIFIED', item['observation_date'], proof['fetched_at_utc'])
+
+
 def apply_monthly_calendar_updates(calendar, core, sources, now):
     """Update independently evidenced rows; a failed row retains its full state."""
     if not isinstance(now, str) and now.tzinfo is None:
@@ -948,6 +1013,7 @@ def main(calendar_only=False):
     refresh_cpi_gap_evidence(session, b)
 
     cal=refresh_monthly_release_calendars(session,b,cal)
+    refresh_release_windows(session,b,cal,dt.datetime.now(dt.timezone.utc))
     a['generated_at']=now
     a['as_of_taipei']=now
     a['refresh_method']='Official Fed full raw HTTP reverified; other values retain dated observations unless independently refreshed'

@@ -559,6 +559,7 @@ def fetch_cpi_official_evidence(session, url):
 
 
 CANDIDATE_HOSTS = {
+    'newyorkfed.org': 'newyorkfed.org',
     'Federal Reserve': 'federalreserve.gov',
     'Macroaxis': 'macroaxis.com',
     'EODData': 'eoddata.com',
@@ -716,6 +717,53 @@ def refresh_hlw_for_publication(supplement, now):
         raise ValueError(f"V703_HLW_RELEASE_PENDING: NY Fed workbook still ends at {observed}")
 
 
+def refresh_sce(session, row, now):
+    """Follow the NY Fed's SCE press release, matching the survey and horizon."""
+    import requests
+    base = 'https://www.newyorkfed.org'
+    paths = []
+    try:
+        index = fetch(session, base + '/microeconomics/sce').decode('utf8', 'replace')
+        paths = re.findall(r'''href\s*=\s*["'](?:https://www\.newyorkfed\.org)?(/newsevents/news/research/\d{4}/\d{8})(?:[?#][^"']*)?["']''', index, re.I)
+    except (requests.RequestException, ValueError) as exc:
+        print('SCE_INDEX_UNAVAILABLE', type(exc).__name__, flush=True)
+    # Dated primary release for the initial recovery if the index is unavailable.
+    paths.append('/newsevents/news/research/2026/20261207')
+    today = now.astimezone(ZoneInfo('America/New_York')).date()
+    old = dt.date.fromisoformat(row['observation_date'])
+    for path in sorted(set(paths), reverse=True)[:3]:
+        try:
+            pub = dt.datetime.strptime(path[-8:], '%Y%m%d').date()
+            obs = pub.replace(day=1) - dt.timedelta(days=1)
+            if pub > today or obs < old or path.split('/')[-2] != str(pub.year):
+                continue
+            url = base + path
+            raw = fetch(session, url)
+            page = clean(raw).replace('‑', '-').replace('–', '-')
+            month = obs.strftime('%B %Y')
+            if not re.search(r'\b' + month + r'\s+Survey of Consumer Expectations\b', page, re.I):
+                continue
+            values = re.findall(r'Median inflation expectations[^%]{0,135}?(?:to|at|of)\s+(\d+(?:\.\d+)?)\s*(?:%|percent)\s+at the one-year-ahead horizon\b', page, re.I)
+            if len(set(values)) != 1:
+                continue
+            value = float(values[0])
+            if not 0 < value < 100:
+                continue
+            stamp = now.isoformat(timespec='seconds')
+            digest = hashlib.sha256(raw).hexdigest()
+            note = f'NY Fed SCE {month}, median one-year-ahead, SHA256={digest}'
+            revise_candidate(row, 'newyorkfed.org', stamp, value, obs.isoformat(), note,
+                url=url, row_updates=dict(value=value, observation_date=obs.isoformat(),
+                    publication_date=pub.isoformat(), retrieval_time=stamp,
+                    last_verified_at=stamp, source_url=url, status='OK', detail=note,
+                    vintage=month + ' NY Fed SCE release'))
+            print('NYFED_SCE_PASS', obs, value, digest, flush=True)
+            return
+        except (requests.RequestException, ValueError) as exc:
+            print('SCE_RELEASE_UNAVAILABLE', type(exc).__name__, flush=True)
+    print('SCE_RETAIN_ORIGINAL_DATED_VALUE', old, flush=True)
+
+
 def current_cpi_after_gap(item, now):
     """Only a verified post-gap observation can retire the October-only probe."""
     if item.get('status') != 'OK' or item.get('cache_used') is not False:
@@ -779,6 +827,7 @@ def main(calendar_only=False):
             raise ValueError('MONTHLY_CALENDAR_INCOMPLETE: original dates retained for failed targets')
         return
     now_local=dt.datetime.now(TPE)
+    refresh_sce(session, a['items']['m06_inf'], now_local)
     refresh_hlw_for_publication(a, now_local)
     refresh_bond_yield_evidence(session, b['items']['m01'])
     stamp=now_local.isoformat(timespec='seconds')

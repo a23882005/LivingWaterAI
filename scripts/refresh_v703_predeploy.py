@@ -716,6 +716,53 @@ def refresh_hlw_for_publication(supplement, now):
         raise ValueError(f"V703_HLW_RELEASE_PENDING: NY Fed workbook still ends at {observed}")
 
 
+def current_cpi_after_gap(item, now):
+    """Only a verified post-gap observation can retire the October-only probe."""
+    if item.get('status') != 'OK' or item.get('cache_used') is not False:
+        return False
+    try:
+        day = dt.date.fromisoformat(item['observation_date'])
+        value = item['value']
+        checked = dt.datetime.fromisoformat(item['last_verified_at'].replace('Z', '+00:00'))
+        return (day.day == 1 and dt.date(2026, 10, 1) < day <= now.date()
+                and type(value) in (float, int) and Decimal(str(value)).is_finite()
+                and day <= checked.date() and checked <= now + dt.timedelta(minutes=5)
+                and item.get('attempt_result') == 'SUCCESS'
+                and any(src.get('result') == 'OK'
+                        and src.get('observation_date') == day.isoformat()
+                        and src.get('source_url') == item.get('source_url')
+                        and re.fullmatch(r'[0-9a-f]{64}', src.get('response_sha256', ''))
+                        for src in item['source_evidence']['series']['CPILFESL']))
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return False
+
+
+def refresh_cpi_gap_evidence(session, b):
+    # Normal freshness, calendar and score gates still run downstream.
+    item = b['items']['m05']
+    if current_cpi_after_gap(item, dt.datetime.now(dt.timezone.utc)):
+        item.pop('official_unavailable', None)
+        print('CPI_VERIFIED_AFTER_OCTOBER_GAP', item['observation_date'], flush=True)
+        return
+    from v703_cpi_availability import FRED_CPI, verify_official_gap, load_archived_official_release, add_archived_notice_provenance
+    cpi_csv = fetch_cpi_official_evidence(session, FRED_CPI)
+    # The BLS notice is immutable dated evidence already obtained before HTTP 403.
+    # Never retry or bypass that denial; re-fetch only the FRED observations.
+    notice_manifest = json.loads((ROOT/'data/cpi_official_release_20261110.json').read_text())
+    cpi_now = dt.datetime.now(dt.timezone.utc)
+    cpi_release = load_archived_official_release(
+        (ROOT/'data/audit/cpi_official_release_20261110.html.gz').read_bytes(), notice_manifest, cpi_now)
+    cpi_evidence = add_archived_notice_provenance(
+        verify_official_gap(cpi_csv, cpi_release, cpi_now), notice_manifest)
+    print('CPI_DATED_BLS_EVIDENCE',notice_manifest['publicationDate'],notice_manifest['sourceVerifiedAtUtc'],notice_manifest['sourceSha256'],flush=True)
+    b['items']['m05'].pop('official_unavailable', None)
+    if cpi_evidence:
+        b['items']['m05']['official_unavailable'] = cpi_evidence
+        for suffix, raw in (('series.csv.gz', cpi_csv), ('release.html.gz', cpi_release)):
+            (ROOT/'data/audit'/('cpi_unavailable_20261110_'+suffix)).write_bytes(gzip.compress(raw,mtime=0))
+        print('CPI_OFFICIAL_GAP_PREVIOUS_YOY_AUTHORIZED', cpi_evidence['observationMonth'], flush=True)
+
+
 def main(calendar_only=False):
     import requests
 
@@ -849,23 +896,7 @@ def main(calendar_only=False):
 
     # Retain original observation/check dates for any source unavailable this run.
     # Owner 2026-11-16: builder uses the prior complete YoY with its original date; raw October remains missing.
-    from v703_cpi_availability import FRED_CPI, verify_official_gap, load_archived_official_release, add_archived_notice_provenance
-    cpi_csv = fetch_cpi_official_evidence(session, FRED_CPI)
-    # The BLS notice is immutable dated evidence already obtained before HTTP 403.
-    # Never retry or bypass that denial; re-fetch only the FRED observations.
-    notice_manifest = json.loads((ROOT/'data/cpi_official_release_20261110.json').read_text())
-    cpi_now = dt.datetime.now(dt.timezone.utc)
-    cpi_release = load_archived_official_release(
-        (ROOT/'data/audit/cpi_official_release_20261110.html.gz').read_bytes(), notice_manifest, cpi_now)
-    cpi_evidence = add_archived_notice_provenance(
-        verify_official_gap(cpi_csv, cpi_release, cpi_now), notice_manifest)
-    print('CPI_DATED_BLS_EVIDENCE',notice_manifest['publicationDate'],notice_manifest['sourceVerifiedAtUtc'],notice_manifest['sourceSha256'],flush=True)
-    b['items']['m05'].pop('official_unavailable', None)
-    if cpi_evidence:
-        b['items']['m05']['official_unavailable'] = cpi_evidence
-        for suffix, raw in (('series.csv.gz', cpi_csv), ('release.html.gz', cpi_release)):
-            (ROOT/'data/audit'/('cpi_unavailable_20261110_'+suffix)).write_bytes(gzip.compress(raw,mtime=0))
-        print('CPI_OFFICIAL_GAP_PREVIOUS_YOY_AUTHORIZED', cpi_evidence['observationMonth'], flush=True)
+    refresh_cpi_gap_evidence(session, b)
 
     cal=refresh_monthly_release_calendars(session,b,cal)
     a['generated_at']=now

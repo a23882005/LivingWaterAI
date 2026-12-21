@@ -1,6 +1,6 @@
 {
   "schema": "V70.3/monthly-official-release-calendar-v1",
-  "checked_at_utc": "2026-12-16T13:58:15.348410+00:00",
+  "checked_at_utc": "2026-12-21T04:33:50.305797+00:00",
   "explanation": "Official next data publication, not observation month age. Never use a past date to certify freshness. Fail closed when record's observation month mismatches.",
   "items": {
     "m04": {
@@ -28,15 +28,15 @@
           "url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
           "final_url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
           "http_status": 200,
-          "fetched_at_utc": "2026-12-16T13:58:15.348410+00:00",
-          "response_sha256": "250c0c45128c64b9dfa865a8c3215b7228bfb2ffd01016f59921347fe78a8948",
-          "response_bytes": 273199,
-          "archive_path": "data/audit/monthly_calendar_facts_0961955f2ecedc39c4e39e7a670a8e8b05fc0c21214d512f68eedc7da6430f9c.json",
+          "fetched_at_utc": "2026-12-21T04:33:50.305797+00:00",
+          "response_sha256": "fc5b75b99ffb45feb88454ecb722e192ea6cac9a0854a9e6ec3f79ce9787681d",
+          "response_bytes": 275511,
+          "archive_path": "data/audit/monthly_calendar_facts_254bf7ed03da43d3def2429753ae852f98bb83f9bde362f048222e08c9d23727.json",
           "archive_kind": "EXTRACTED_CALENDAR_FACTS_JSON",
-          "archive_sha256": "0961955f2ecedc39c4e39e7a670a8e8b05fc0c21214d512f68eedc7da6430f9c"
+          "archive_sha256": "254bf7ed03da43d3def2429753ae852f98bb83f9bde362f048222e08c9d23727"
         }
       ],
-      "last_verified_at_utc": "2026-12-16T13:58:15.348410+00:00"
+      "last_verified_at_utc": "2026-12-21T04:33:50.305797+00:00"
     },
     "m18": {
       "observation_month": "2026-11",
@@ -198,10 +198,10 @@
     }
   },
   "source_archives": {
-    "0961955f2ecedc39c4e39e7a670a8e8b05fc0c21214d512f68eedc7da6430f9c": {
+    "254bf7ed03da43d3def2429753ae852f98bb83f9bde362f048222e08c9d23727": {
       "kind": "EXTRACTED_CALENDAR_FACTS_JSON",
       "bytes": 604,
-      "base64": "ewogICJzY2hlbWEiOiAiVjcwM19JU01fQ0FMRU5EQVJfRkFDVFNfMSIsCiAgInVybCI6ICJodHRwczovL3d3dy5wcm5ld3N3aXJlLmNvbS9uZXdzLXJlbGVhc2VzL3NlcnZpY2VzLXBtaS1hdC01NS04LW5vdmVtYmVyLTIwMjYtaXNtLXNlcnZpY2VzLXBtaS1yZXBvcnQtMzAyOTU1ODkyLmh0bWwiLAogICJwdWJsaXNoZXIiOiAiSW5zdGl0dXRlIGZvciBTdXBwbHkgTWFuYWdlbWVudCIsCiAgIm9ic2VydmF0aW9uX21vbnRoIjogIjIwMjYtMTEiLAogICJwdWJsaWNhdGlvbl9hdF91dGMiOiAiMjAyNi0xMi0wM1QxNTowMDowMFoiLAogICJuZXh0X3JlbGVhc2VfYXRfdXRjIjogIjIwMjctMDEtMDdUMTU6MDA6MDBaIiwKICAicmVsZWFzZV90aW1lX2Jhc2lzIjogIklTTV9QVUJMSVNIRVJfRElTVFJJQlVURURfUkVMRUFTRSIsCiAgImZldGNoZWRfYXRfdXRjIjogIjIwMjYtMTItMTZUMTM6NTg6MTUuMzQ4NDEwKzAwOjAwIiwKICAib3JpZ2luYWxfcmVzcG9uc2Vfc2hhMjU2IjogIjI1MGMwYzQ1MTI4YzY0YjlkZmE4NjVhOGMzMjE1YjcyMjhiZmIyZmZkMDEwMTZmNTk5MjEzNDdmZTc4YTg5NDgiLAogICJvcmlnaW5hbF9yZXNwb25zZV9ieXRlcyI6IDI3MzE5OQp9Cg=="
+      "base64": "ewogICJzY2hlbWEiOiAiVjcwM19JU01fQ0FMRU5EQVJfRkFDVFNfMSIsCiAgInVybCI6ICJodHRwczovL3d3dy5wcm5ld3N3aXJlLmNvbS9uZXdzLXJlbGVhc2VzL3NlcnZpY2VzLXBtaS1hdC01NS04LW5vdmVtYmVyLTIwMjYtaXNtLXNlcnZpY2VzLXBtaS1yZXBvcnQtMzAyOTU1ODkyLmh0bWwiLAogICJwdWJsaXNoZXIiOiAiSW5zdGl0dXRlIGZvciBTdXBwbHkgTWFuYWdlbWVudCIsCiAgIm9ic2VydmF0aW9uX21vbnRoIjogIjIwMjYtMTEiLAogICJwdWJsaWNhdGlvbl9hdF91dGMiOiAiMjAyNi0xMi0wM1QxNTowMDowMFoiLAogICJuZXh0X3JlbGVhc2VfYXRfdXRjIjogIjIwMjctMDEtMDdUMTU6MDA6MDBaIiwKICAicmVsZWFzZV90aW1lX2Jhc2lzIjogIklTTV9QVUJMSVNIRVJfRElTVFJJQlVURURfUkVMRUFTRSIsCiAgImZldGNoZWRfYXRfdXRjIjogIjIwMjYtMTItMjFUMDQ6MzM6NTAuMzA1Nzk3KzAwOjAwIiwKICAib3JpZ2luYWxfcmVzcG9uc2Vfc2hhMjU2IjogImZjNWI3NWI5OWZmYjQ1ZmViODg0NTRlY2I3MjJlMTkyZWE2Y2FjOWEwODU0YTllNmVjM2Y3OWNlOTc4NzY4MWQiLAogICJvcmlnaW5hbF9yZXNwb25zZV9ieXRlcyI6IDI3NTUxMQp9Cg=="
     },
     "7a8ccd92d740c94e687bc673526fe89dad9278cb9a8fd8cfe10e3cf9efc3eff2": {
       "kind": "ORIGINAL_HTTP_GZIP",

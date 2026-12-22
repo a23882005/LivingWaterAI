@@ -112,14 +112,14 @@
       "last_verified_at_utc": "2026-12-09T03:07:58.964203+00:00",
       "fred_posting_time_claimed": false,
       "fred_next_release_confirmed": false,
-      "fred_series_verified_at_utc": "2026-12-21T10:06:09.306888+00:00",
+      "fred_series_verified_at_utc": "2026-12-22T09:52:08.265369+00:00",
       "fred_series_verified_value": "-0.03",
       "fred_series_evidence": {
         "url": "https://api.stlouisfed.org/fred/series/observations",
         "series_id": "SAHMREALTIME",
         "http_status": 200,
-        "fetched_at_utc": "2026-12-21T10:06:09.306888+00:00",
-        "response_sha256": "7bfc00a52c39d55401df5bbcc6e14c429efb5e6a971c29c3fe3ca44c8e43c9f8"
+        "fetched_at_utc": "2026-12-22T09:52:08.265369+00:00",
+        "response_sha256": "54bf94f7ec4431fc7743b55aacb55c3ff84f18a01f95bf7d7a3c1f3b2c0cdeae"
       }
     },
     "m19": {
@@ -193,9 +193,8 @@
   },
   "target_refresh_results": {
     "m15": {
-      "status": "VERIFIED",
-      "observation_month": "2026-11",
-      "next_release_at_utc": "2027-01-07T15:00:00Z"
+      "status": "RETAINED_UNVERIFIED",
+      "error": "KeyError: 'ism'"
     },
     "m18": {
       "status": "RETAINED_UNVERIFIED",

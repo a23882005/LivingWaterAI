@@ -1,6 +1,6 @@
 {
   "region": "taiwan",
-  "generated_utc": "2026-12-24T14:13:16.848520+00:00",
+  "generated_utc": "2026-12-25T14:10:21.683849+00:00",
   "universe_source": "config/ib_taiwan_symbols.txt",
   "data_source": "Yahoo Finance via yfinance",
   "items": {
@@ -11,8 +11,8 @@
       "status": "OK",
       "latest_observation": "2026-12-24",
       "rows": 4401,
-      "last_verified_utc": "2026-12-24T14:13:16.848520+00:00",
-      "csv_sha256": "d512a462abc298727c91457b6bc60a5f50bc0bc24c4bdf0872a2155fb39c4165",
+      "last_verified_utc": "2026-12-25T14:10:21.683849+00:00",
+      "csv_sha256": "f48344291cec9f96f454d3375289c864ea8a9738a8416a39340cc5985abe2907",
       "previous_session": "2026-12-23"
     },
     "2330.TW": {
@@ -22,8 +22,8 @@
       "status": "OK",
       "latest_observation": "2026-12-24",
       "rows": 6707,
-      "last_verified_utc": "2026-12-24T14:13:16.848520+00:00",
-      "csv_sha256": "f86dac58bcdb0b90b8a8a54f523e9e56941974fbd3e25064ed57f94cb54e395c",
+      "last_verified_utc": "2026-12-25T14:10:21.683849+00:00",
+      "csv_sha256": "10740a1982e0874f821251d57e1facb42275644d07f49b49c8460af760f6cb2d",
       "previous_session": "2026-12-23"
     },
     "00679B.TWO": {
@@ -33,8 +33,8 @@
       "status": "OK",
       "latest_observation": "2026-12-24",
       "rows": 2418,
-      "last_verified_utc": "2026-12-24T14:13:16.848520+00:00",
-      "csv_sha256": "b67fe008491d646b6767701f01e47c866fecf2f04e3a6609bac5ebce1fc36fbf",
+      "last_verified_utc": "2026-12-25T14:10:21.683849+00:00",
+      "csv_sha256": "cb7be3292eba5ff209e6d8a77090fc3cc202530fa1b96dc1fc412bdd44348d21",
       "previous_session": "2026-12-23"
     },
     "00719B.TWO": {
@@ -44,8 +44,8 @@
       "status": "OK",
       "latest_observation": "2026-12-24",
       "rows": 2169,
-      "last_verified_utc": "2026-12-24T14:13:16.848520+00:00",
-      "csv_sha256": "7e4e65bc67bacede275e417b90e6c8a2b401d9b3c14ad0875214b8f84c11126c",
+      "last_verified_utc": "2026-12-25T14:10:21.683849+00:00",
+      "csv_sha256": "61d88de0b95f3f391b73325ed957b20ec479fcc2168668629528189faf29786b",
       "previous_session": "2026-12-23"
     },
     "00725B.TW": {

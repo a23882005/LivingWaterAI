@@ -1,6 +1,6 @@
 {
   "schema": "V70.3/family-macro-feed-v3",
-  "asOf": "2026-12-27T09:50:13.828289Z",
+  "asOf": "2026-12-28T10:52:40.500363Z",
   "verification": {
     "ready": true,
     "publicationReady": true,
@@ -41,7 +41,7 @@
       "method": "CBOE_OFFICIAL_VIX 官方或鏡像時間序列",
       "status": "OK",
       "detail": "",
-      "lastVerifiedAt": "2026-12-27T06:59:28.831094+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:03.802104+00:00",
       "sourceEvidence": {
         "series": {
           "VIXCLS": [
@@ -49,7 +49,7 @@
               "provider": "FRED_CSV",
               "result": "FAILED",
               "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-12-24 observed=2026-12-23; try newer source",
-              "attempted_at": "2026-12-27T06:59:28.597103+00:00",
+              "attempted_at": "2026-12-28T07:56:03.556934+00:00",
               "http_status": 200,
               "content_type": "application/csv",
               "response_sha256": "cf6bc2f85bd2bf7c72de47be5fd9f2a4086eebcb7ce49256d1fcb4707de0dd21"
@@ -57,7 +57,7 @@
             {
               "provider": "CBOE_OFFICIAL_VIX",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:28.831094+00:00",
+              "verified_at": "2026-12-28T07:56:03.802104+00:00",
               "observation_date": "2026-12-24"
             }
           ]
@@ -72,14 +72,14 @@
       "method": "Treasury official daily_treasury_yield_curve daily CSV",
       "status": "OK",
       "detail": "Matched observation date for nominal 10Y minus 2Y",
-      "lastVerifiedAt": "2026-12-27T06:59:29.089467+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:04.068576+00:00",
       "sourceEvidence": {
         "series": {
           "TREASURY_m01": [
             {
               "provider": "US_TREASURY_DIRECT",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:29.089467+00:00",
+              "verified_at": "2026-12-28T07:56:04.068576+00:00",
               "observation_date": "2026-12-24"
             }
           ]
@@ -119,14 +119,14 @@
       "method": "FRED_CSV 官方或鏡像時間序列",
       "status": "OK",
       "detail": "",
-      "lastVerifiedAt": "2026-12-27T06:59:30.073660+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:05.026396+00:00",
       "sourceEvidence": {
         "series": {
           "BAMLH0A0HYM2": [
             {
               "provider": "FRED_CSV",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:30.073660+00:00",
+              "verified_at": "2026-12-28T07:56:05.026396+00:00",
               "observation_date": "2026-12-23"
             }
           ]
@@ -141,20 +141,20 @@
       "method": "ISM official monthly PDF manufacturing headline table",
       "status": "OK",
       "detail": "",
-      "lastVerifiedAt": "2026-12-27T06:59:32.333128+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:07.313388+00:00",
       "sourceEvidence": {
         "series": {
           "ISM_m04": [
             {
               "provider": "ISM_OFFICIAL",
               "result": "FAILED",
-              "attempted_at": "2026-12-27T06:59:30.496505+00:00",
+              "attempted_at": "2026-12-28T07:56:05.668079+00:00",
               "error": "ISM report date or sector headline mismatch"
             },
             {
               "provider": "ISM_OFFICIAL_PDF",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:32.333128+00:00",
+              "verified_at": "2026-12-28T07:56:07.313388+00:00",
               "observation_date": "2026-11-01",
               "response_sha256": "4cef148520012b0da8aeaa9c2f9263887c3ecd32bf9b05958d417ccbd2620e5c",
               "source_url": "https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/pmi/turk202611pmi.pdf"
@@ -171,14 +171,14 @@
       "method": "BLS CUSR0000SA0L1E 同一季調序列 YoY",
       "status": "OK",
       "detail": "比較基期 2025-11-01",
-      "lastVerifiedAt": "2026-12-27T06:59:32.686734+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:07.595736+00:00",
       "sourceEvidence": {
         "series": {
           "CPILFESL": [
             {
               "provider": "BLS_OFFICIAL_API",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:32.686734+00:00",
+              "verified_at": "2026-12-28T07:56:07.595736+00:00",
               "observation_date": "2026-11-01",
               "source_url": "https://api.bls.gov/publicAPI/v1/timeseries/data/CUSR0000SA0L1E?startyear=2024&endyear=2026",
               "series_id": "CUSR0000SA0L1E",
@@ -190,8 +190,8 @@
       }
     },
     "m09": {
-      "value": 106.059998,
-      "dataDate": "2026-12-24",
+      "value": 106.388,
+      "dataDate": "2026-12-28",
       "source": "https://finance.yahoo.com/quote/DX-Y.NYB/",
       "unit": "",
       "method": "yfinance Yahoo Finance DX-Y.NYB 日K Close",
@@ -201,8 +201,8 @@
       "sourceEvidence": null
     },
     "m10": {
-      "value": 80.629997,
-      "dataDate": "2026-12-24",
+      "value": 81.639999,
+      "dataDate": "2026-12-28",
       "source": "https://finance.yahoo.com/quote/CL=F/",
       "unit": "USD/bbl",
       "method": "yfinance Yahoo Finance CL=F 日K Close",
@@ -230,14 +230,14 @@
       "method": "Treasury derived five-year breakeven; not direct FRED T5YIE",
       "status": "OK",
       "detail": "5Y nominal minus 5Y TIPS real yield on same day",
-      "lastVerifiedAt": "2026-12-27T06:59:33.675043+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:08.575295+00:00",
       "sourceEvidence": {
         "series": {
           "TREASURY_m13": [
             {
               "provider": "US_TREASURY_DIRECT",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:33.675043+00:00",
+              "verified_at": "2026-12-28T07:56:08.575295+00:00",
               "observation_date": "2026-12-24"
             }
           ]
@@ -247,13 +247,13 @@
           {
             "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
             "response_sha256": "55fe5052bd6851db2d4591cb35d3ee2fc1b374d04e2d6a08ad8d5aa86a6c2bc7",
-            "retrieved_at": "2026-12-27T06:59:33.675043+00:00",
+            "retrieved_at": "2026-12-28T07:56:08.575295+00:00",
             "response_bytes": 20036
           },
           {
             "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
             "response_sha256": "df6c7b226bf0c892fba1c72839372be2d765cf270aeadb7189c4d89621760f44",
-            "retrieved_at": "2026-12-27T06:59:33.677052+00:00",
+            "retrieved_at": "2026-12-28T07:56:08.577215+00:00",
             "response_bytes": 8898
           }
         ],
@@ -276,14 +276,14 @@
       "method": "Treasury derived five-year breakeven; not direct FRED T5YIE",
       "status": "OK",
       "detail": "5Y breakeven change from 2026-11-24",
-      "lastVerifiedAt": "2026-12-27T06:59:33.675043+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:08.575295+00:00",
       "sourceEvidence": {
         "series": {
           "TREASURY_m17": [
             {
               "provider": "US_TREASURY_DIRECT",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:33.675043+00:00",
+              "verified_at": "2026-12-28T07:56:08.575295+00:00",
               "observation_date": "2026-12-24"
             }
           ]
@@ -293,13 +293,13 @@
           {
             "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
             "response_sha256": "55fe5052bd6851db2d4591cb35d3ee2fc1b374d04e2d6a08ad8d5aa86a6c2bc7",
-            "retrieved_at": "2026-12-27T06:59:33.675043+00:00",
+            "retrieved_at": "2026-12-28T07:56:08.575295+00:00",
             "response_bytes": 20036
           },
           {
             "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_real_yield_curve&field_tdr_date_value=2026&page&_format=csv",
             "response_sha256": "df6c7b226bf0c892fba1c72839372be2d765cf270aeadb7189c4d89621760f44",
-            "retrieved_at": "2026-12-27T06:59:33.677052+00:00",
+            "retrieved_at": "2026-12-28T07:56:08.577215+00:00",
             "response_bytes": 8898
           }
         ],
@@ -328,7 +328,7 @@
       "method": "Official Fed H41 Wednesday levels + NYFed Treasury ON RRP; original 91-day and holiday rules",
       "status": "OK",
       "detail": "Official publishers direct; USD bn; begin=2026-09-16, end=2026-12-16",
-      "lastVerifiedAt": "2026-12-27T06:59:33.922187+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:08.813756+00:00",
       "sourceEvidence": {
         "series": {
           "NETLIQ_DIRECT": [
@@ -336,7 +336,7 @@
               "provider": "FED_NYFED_DIRECT",
               "result": "OK",
               "observation_date": "2026-12-16",
-              "verified_at": "2026-12-27T06:59:33.922187+00:00"
+              "verified_at": "2026-12-28T07:56:08.813756+00:00"
             }
           ]
         },
@@ -386,25 +386,25 @@
           "sources": [
             {
               "url": "https://www.federalreserve.gov/releases/h41/data/FRB_h41_xml.zip",
-              "retrieved_at": "2026-12-27T06:59:33.922187+00:00",
+              "retrieved_at": "2026-12-28T07:56:08.813756+00:00",
               "response_sha256": "56ab69dd55bc54bc0b914b7d086661572ac12784b382e1b7e7f27ed74835b09b",
               "response_bytes": 9132932
             },
             {
               "url": "https://www.newyorkfed.org/aboutthefed/holiday_schedule.html",
-              "retrieved_at": "2026-12-27T06:59:37.236153+00:00",
-              "response_sha256": "588d2d5ce0d5ee7253f1e2b0d2d35e49a5b22a4e1828fd34909da4a1ac59d930",
-              "response_bytes": 105358
+              "retrieved_at": "2026-12-28T07:56:12.065293+00:00",
+              "response_sha256": "3fddcc8c7097a6b8a1f212dc2246ab98a8393eaff078f31fee2d1964dd2e36d4",
+              "response_bytes": 105373
             },
             {
               "url": "https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-09-16&endDate=2026-09-16",
-              "retrieved_at": "2026-12-27T06:59:37.413288+00:00",
+              "retrieved_at": "2026-12-28T07:56:12.320217+00:00",
               "response_sha256": "05e7c414f773e92e7a81c2ea46f723b95e372e3fa29c89013a348f1520955bfc",
               "response_bytes": 2479
             },
             {
               "url": "https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-12-16&endDate=2026-12-16",
-              "retrieved_at": "2026-12-27T06:59:38.333205+00:00",
+              "retrieved_at": "2026-12-28T07:56:13.166225+00:00",
               "response_sha256": "3e3051ce41cef86b74d1c4414e2e838113cdb5c16db1623a37c8326093671006",
               "response_bytes": 2213
             }
@@ -423,14 +423,14 @@
       "method": "ISM official monthly report headline PMI",
       "status": "OK",
       "detail": "Services headline; not subindex",
-      "lastVerifiedAt": "2026-12-27T06:59:38.437962+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:13.272431+00:00",
       "sourceEvidence": {
         "series": {
           "ISM_m15": [
             {
               "provider": "ISM_OFFICIAL",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:38.437962+00:00",
+              "verified_at": "2026-12-28T07:56:13.272431+00:00",
               "observation_date": "2026-11-01"
             }
           ]
@@ -456,14 +456,14 @@
       "method": "Official FRED Sahm Rule Recession Indicator (real-time vintage), published series",
       "status": "OK",
       "detail": "",
-      "lastVerifiedAt": "2026-12-27T06:59:41.642774+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:16.439430+00:00",
       "sourceEvidence": {
         "series": {
           "SAHMREALTIME": [
             {
               "provider": "FRED_CSV",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:41.642774+00:00",
+              "verified_at": "2026-12-28T07:56:16.439430+00:00",
               "observation_date": "2026-11-01"
             }
           ]
@@ -478,18 +478,18 @@
       "method": "BLS_OFFICIAL_API 官方或鏡像時間序列",
       "status": "OK",
       "detail": "",
-      "lastVerifiedAt": "2026-12-27T06:59:42.818499+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:17.555706+00:00",
       "sourceEvidence": {
         "series": {
           "UNRATE": [
             {
               "provider": "BLS_OFFICIAL_API",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:42.818499+00:00",
+              "verified_at": "2026-12-28T07:56:17.555706+00:00",
               "observation_date": "2026-11-01",
               "source_url": "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000",
               "series_id": "LNS14000000",
-              "response_sha256": "f4c779bca72656ba792f3bd8b284559bae75c4b1724062b2a810285dacc6ab3f",
+              "response_sha256": "8d13ac526a1d2055acb0ad18e1f690b98d005b3727429a8049cf7dd7dbd97018",
               "source_attribution": "Source: U.S. Bureau of Labor Statistics"
             }
           ]
@@ -504,18 +504,18 @@
       "method": "BLS/FRED 非農就業存量，近3個月月增平均，單位千人",
       "status": "OK",
       "detail": "注意歷史值可能修訂",
-      "lastVerifiedAt": "2026-12-27T06:59:43.799271+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:18.545664+00:00",
       "sourceEvidence": {
         "series": {
           "PAYEMS": [
             {
               "provider": "BLS_OFFICIAL_API",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:43.799271+00:00",
+              "verified_at": "2026-12-28T07:56:18.545664+00:00",
               "observation_date": "2026-11-01",
               "source_url": "https://api.bls.gov/publicAPI/v1/timeseries/data/CES0000000001",
               "series_id": "CES0000000001",
-              "response_sha256": "536aeda89778b49f01043eda6b91b7fc31ca2ce4f00e5e10f8f4694f5dbfcbbf",
+              "response_sha256": "7fe155f15964c152f4206342cc9b8b44a354fa632ae426b35bcbabc4cf5323ef",
               "source_attribution": "Source: U.S. Bureau of Labor Statistics"
             }
           ]
@@ -530,7 +530,7 @@
       "method": "與 m07 同步",
       "status": "OK",
       "detail": "同一 VIX 數列",
-      "lastVerifiedAt": "2026-12-27T06:59:28.831094+00:00",
+      "lastVerifiedAt": "2026-12-28T07:56:03.802104+00:00",
       "sourceEvidence": {
         "series": {
           "VIXCLS": [
@@ -538,7 +538,7 @@
               "provider": "FRED_CSV",
               "result": "FAILED",
               "error": "FRED_CSV: ValueError: VIX_LAGGED_SESSION: expected=2026-12-24 observed=2026-12-23; try newer source",
-              "attempted_at": "2026-12-27T06:59:28.597103+00:00",
+              "attempted_at": "2026-12-28T07:56:03.556934+00:00",
               "http_status": 200,
               "content_type": "application/csv",
               "response_sha256": "cf6bc2f85bd2bf7c72de47be5fd9f2a4086eebcb7ce49256d1fcb4707de0dd21"
@@ -546,7 +546,7 @@
             {
               "provider": "CBOE_OFFICIAL_VIX",
               "result": "OK",
-              "verified_at": "2026-12-27T06:59:28.831094+00:00",
+              "verified_at": "2026-12-28T07:56:03.802104+00:00",
               "observation_date": "2026-12-24"
             }
           ]
@@ -571,7 +571,7 @@
       "unit": "%",
       "method": "Federal Reserve 官方現行政策表核對上下限；以同次會議官方公告及實施說明核對發布日與生效日；取算術中點。",
       "status": "OK",
-      "detail": "Fed官方當期目標4.00–4.25%，真實HTTP原文SHA256=f0d28b54630507aa50e8c353881283bcefda6b82191a1ed5dab173468d16a933，稽核檔data/audit/fed_target_evidence_20261227T095005Z.html.gz",
+      "detail": "Fed官方當期目標4.00–4.25%，真實HTTP原文SHA256=4e1b7ecef127db559a0e97eae5db250e474ed25371aee74b636df18919bc6784，稽核檔data/audit/fed_target_evidence_20261228T105228Z.html.gz",
       "policySchema": "fed-target-evidence-v1",
       "effectiveDate": "2026-12-10",
       "lowerBound": {
@@ -582,13 +582,13 @@
         "value": 4.25,
         "effective_date": "2026-12-10"
       },
-      "lastVerifiedAt": "2026-12-27T17:50:05+08:00",
+      "lastVerifiedAt": "2026-12-28T18:52:28+08:00",
       "sourceEvidence": {
         "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
-        "checked_at": "2026-12-27T17:50:05+08:00",
+        "checked_at": "2026-12-28T18:52:28+08:00",
         "result": "CURRENT_CONFIRMED",
         "excerpt": "2026 official current target: December 10 4.00-4.25; original response archived",
-        "response_sha256": "f0d28b54630507aa50e8c353881283bcefda6b82191a1ed5dab173468d16a933",
+        "response_sha256": "4e1b7ecef127db559a0e97eae5db250e474ed25371aee74b636df18919bc6784",
         "effective_date": "2026-12-10",
         "publication_date": "2026-12-09",
         "lower_bound": {
@@ -602,19 +602,19 @@
         "value": 4.125,
         "dated_publication": {
           "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
-          "response_sha256": "d001fe7fe73b6c2ce82ff04784d4d4d34646f99326ae64a2f90172426e4e91e8",
-          "retrieved_at": "2026-12-27T10:03:59.312+08:00",
+          "response_sha256": "ad296971646fb73b419e1db1c3f6bfef9b3c3a7b5e3dcc105b21319d3c85b367",
+          "retrieved_at": "2026-12-28T10:05:24.439+08:00",
           "archive_encoding": "gzip+base64",
-          "archive_bytes": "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"
+          "archive_bytes": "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"
         },
         "implementation_note": {
           "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a1.htm",
           "response_sha256": "19b4b13ed9a86330cd5bb60d2c7eafc903015efae0fa8477bd5084e1a8c88ae1",
-          "retrieved_at": "2026-12-27T10:03:59.304+08:00",
+          "retrieved_at": "2026-12-28T10:05:24.395+08:00",
           "archive_encoding": "gzip+base64",
           "archive_bytes": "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"
         },
-        "retrieved_at": "2026-12-27T10:03:59.312+08:00",
+        "retrieved_at": "2026-12-28T10:05:24.447+08:00",
         "archive_encoding": "gzip+base64",
         "archive_bytes": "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"
       },
@@ -624,7 +624,7 @@
           "url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-12-27T17:50:05+08:00",
+          "checked_at": "2026-12-28T18:52:28+08:00",
           "value": "4.00-4.25",
           "unit": "%",
           "observation_date": "2026-12-10",
@@ -635,36 +635,36 @@
           "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARL&cosd=2026-12-09",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "FOUND",
-          "checked_at": "2026-12-27T10:05:09.304+08:00",
+          "checked_at": "2026-12-28T10:05:28.779+08:00",
           "value": 4,
           "unit": "%",
-          "observation_date": "2026-12-26",
-          "notes": "官方下限鏡像，不當成中點；原始回應 SHA256=2d8741e8b7845af23a0708b08c314e456f08e03749b39054049e0034f37603f7"
+          "observation_date": "2026-12-27",
+          "notes": "官方下限鏡像，不當成中點；原始回應 SHA256=62eb7116ef73964b819aa71847ae052eaa52da01299646fe447ce351c27320e6"
         },
         {
           "site": "tradingeconomics.com",
           "url": "https://tradingeconomics.com/united-states/interest-rate",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-12-27T10:04:01.068+08:00",
+          "checked_at": "2026-12-28T10:05:24.895+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "單值或事件頁不能證明現行目標區間上下限；原始回應 SHA256=d02952d3c089bf66fa328a163e6874c482e332208ba9a04e69eaf0fe87ac3ea8"
+          "notes": "單值或事件頁不能證明現行目標區間上下限；原始回應 SHA256=c7e577408fda761946d2b136dbfb98a38a9702c15cb63af4a8b7cfe452c08433"
         },
         {
           "site": "investing.com",
           "url": "https://www.investing.com/economic-calendar/interest-rate-decision-168",
           "metric_or_horizon": "Fed目前目標利率區間中點",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-12-27T10:04:00.468+08:00",
+          "checked_at": "2026-12-28T10:05:25.771+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "單值或事件頁不能證明現行目標區間上下限；原始回應 SHA256=dd95bac4ba4f4ed3816721821f9ef5aa437e2422883cd52bf904cb481f8c0081"
+          "notes": "單值或事件頁不能證明現行目標區間上下限；原始回應 SHA256=3c7b5edd055c59ff96d99c0f1dcf9e203d834e94f6bed56dd0c0aeb9831a227e"
         }
       ],
-      "retrievalTime": "2026-12-27T17:50:05+08:00",
+      "retrievalTime": "2026-12-28T18:52:28+08:00",
       "publicationDate": "2026-12-09",
       "vintage": "2026-12-09 FOMC decision; target range effective 2026-12-10"
     },
@@ -675,17 +675,17 @@
       "unit": "%",
       "method": "原Task一年期通膨預期：NY Fed SCE本輪官方原件，保留實際月份",
       "status": "OK",
-      "detail": "NY Fed SCE November 2026, median one-year-ahead, SHA256=978f389a6d40618427f163fb70a18cdd18219c2c3669fd696f1c2463879f632f",
-      "lastVerifiedAt": "2026-12-27T17:50:04+08:00",
+      "detail": "NY Fed SCE November 2026, median one-year-ahead, SHA256=90aa9a15b4d5a79ef60f9171cd4f17955fdc6b4a9c150e54fa42a5518ce0856a",
+      "lastVerifiedAt": "2026-12-28T18:52:26+08:00",
       "sourceEvidence": {
-        "response_sha256": "9d8cf0813246bc469093c70bc922c78c6e68171f04ca62231a166f6aec29d43d",
-        "checked_at": "2026-12-27T10:05:58+08:00",
+        "response_sha256": "597f5e84296bad6af8a094d4aab360d21c51df46a8ac84353b65b227bbc9e0ab",
+        "checked_at": "2026-12-28T10:05:31+08:00",
         "workbook": {
           "url": "https://www.newyorkfed.org/medialibrary/interactives/sce/sce/downloads/data/frbny-sce-data.xlsx",
           "sheet": "Inflation expectations",
           "unrounded": 3.489587068557739,
           "response_sha256": "d9ffce75c3d7e5bd8b1b2c5cd212f111a5a4c1e4f7b867f0734e15baa231fd74",
-          "retrieved_at": "2026-12-27T10:04:00.368+08:00"
+          "retrieved_at": "2026-12-28T10:05:25.683+08:00"
         }
       },
       "candidateChecks": [
@@ -694,47 +694,47 @@
           "url": "https://www.newyorkfed.org/newsevents/news/research/2026/20261207",
           "metric_or_horizon": "未來12個月通膨預期",
           "status": "FOUND",
-          "checked_at": "2026-12-27T17:50:04+08:00",
+          "checked_at": "2026-12-28T18:52:26+08:00",
           "value": 3.5,
           "unit": "%",
           "observation_date": "2026-11-30",
-          "notes": "NY Fed SCE November 2026, median one-year-ahead, SHA256=978f389a6d40618427f163fb70a18cdd18219c2c3669fd696f1c2463879f632f"
+          "notes": "NY Fed SCE November 2026, median one-year-ahead, SHA256=90aa9a15b4d5a79ef60f9171cd4f17955fdc6b4a9c150e54fa42a5518ce0856a"
         },
         {
           "site": "clevelandfed.org",
           "url": "https://www.clevelandfed.org/indicators-and-data/inflation-expectations",
           "metric_or_horizon": "未來12個月通膨預期",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-12-27T10:04:01.288+08:00",
+          "checked_at": "2026-12-28T10:05:25.699+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "調查母體、模型或期限不同；不是NY Fed SCE當期；原始回應 SHA256=27442375acd51aef20572ce351c607c6e403655ca107282b0a4a2b747f102c69"
+          "notes": "調查母體、模型或期限不同；不是NY Fed SCE當期；原始回應 SHA256=38e9c6d23d5bc4dd15ed41b7d0a30cac624867fa38d1060e1dbe721769f19364"
         },
         {
           "site": "umich.edu",
           "url": "https://www.sca.isr.umich.edu/",
           "metric_or_horizon": "未來12個月通膨預期",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-12-27T10:04:00.949+08:00",
+          "checked_at": "2026-12-28T10:05:26.911+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "調查母體、模型或期限不同；不是NY Fed SCE當期；原始回應 SHA256=be0294b4ec2bef5aea30a0d678d836af9ee8a18b3fb409bd452fb6f7c3dde865"
+          "notes": "調查母體、模型或期限不同；不是NY Fed SCE當期；原始回應 SHA256=37da92b4c3df1ba4e71937a4177e08ce24bfdaa7811984c422fa7ff85d50efa2"
         },
         {
           "site": "philadelphiafed.org",
           "url": "https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/inflation-forecasts",
           "metric_or_horizon": "未來12個月通膨預期",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-12-27T10:03:59.941+08:00",
+          "checked_at": "2026-12-28T10:05:25.920+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "調查母體、模型或期限不同；不是NY Fed SCE當期；原始回應 SHA256=5803e6660cb0362ad55490950ed3ef4dd5b8bc4d4f4667c4bc8a11f335e8cf6c"
+          "notes": "調查母體、模型或期限不同；不是NY Fed SCE當期；原始回應 SHA256=d420d588645e0070db60fc26f3ab89031363079d60a3eb9dce9b273ca7045359"
         }
       ],
-      "retrievalTime": "2026-12-27T17:50:04+08:00",
+      "retrievalTime": "2026-12-28T18:52:26+08:00",
       "publicationDate": "2026-12-07",
       "vintage": "November 2026 NY Fed SCE release"
     },
@@ -746,12 +746,12 @@
       "method": "NY Fed HLW REAL-TIME 2026Q3，US Natural Rate (r*)，K269",
       "status": "OK",
       "detail": "當輪重取 HLW real-time workbook，核對 US r* K269 與季度。",
-      "lastVerifiedAt": "2026-12-27T10:05:58+08:00",
+      "lastVerifiedAt": "2026-12-28T10:05:31+08:00",
       "sourceEvidence": {
         "response_sha256": "803aaa140a4b4d15466508edb9363bcae1bf996b816a4d0aaf2d9437b85a1e0a",
         "sheet": "2026Q3",
         "cell": "K269",
-        "checked_at": "2026-12-27T10:05:58+08:00"
+        "checked_at": "2026-12-28T10:05:31+08:00"
       },
       "candidateChecks": [
         {
@@ -759,7 +759,7 @@
           "url": "https://www.newyorkfed.org/medialibrary/media/research/economists/williams/data/Holston_Laubach_Williams_real_time_estimates.xlsx",
           "metric_or_horizon": "NY Fed HLW 即時版本實質自然利率 r*",
           "status": "FOUND",
-          "checked_at": "2026-12-27T10:04:00.368+08:00",
+          "checked_at": "2026-12-28T10:05:25.751+08:00",
           "value": 1.09393197686152,
           "unit": "%",
           "observation_date": "2026-09-30",
@@ -770,7 +770,7 @@
           "url": "https://cdn.jsdelivr.net/gh/kvasilopoulos/econdata@master/docs/data/hlw2017.csv",
           "metric_or_horizon": "NY Fed HLW 即時版本實質自然利率 r*",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-12-27T10:04:00.102+08:00",
+          "checked_at": "2026-12-28T10:05:25.936+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
@@ -781,7 +781,7 @@
           "url": "https://raw.githubusercontent.com/kvasilopoulos/econdata/master/docs/data/hlw2017.csv",
           "metric_or_horizon": "NY Fed HLW 即時版本實質自然利率 r*",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-12-27T10:03:59.752+08:00",
+          "checked_at": "2026-12-28T10:05:26.180+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
@@ -792,14 +792,14 @@
           "url": "https://kvasilopoulos.github.io/econdata/data/hlw2017.csv",
           "metric_or_horizon": "NY Fed HLW 即時版本實質自然利率 r*",
           "status": "METRIC_MISMATCH",
-          "checked_at": "2026-12-27T10:03:59.560+08:00",
+          "checked_at": "2026-12-28T10:05:26.020+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
           "notes": "三個鏡像共用econdata HLW2017；非官方當季real-time版本；原始回應 SHA256=cb3c88ed1ae92417d8614655bc0ebb1e6ae4f8de1370222fde2b1d343b215bcf"
         }
       ],
-      "retrievalTime": "2026-12-27T10:04:00.368+08:00",
+      "retrievalTime": "2026-12-28T10:05:25.751+08:00",
       "vintage": "2026Q3 real-time as-released, not current revised model"
     },
     "m06_output_gap": {
@@ -810,7 +810,7 @@
       "method": "原Task公式：(BEA同季實質GDP÷CBO2026-02同季潛在GDP−1)×100",
       "status": "OK",
       "detail": "同季 BEA 實質GDP 24663.36 ÷ CBO 全經濟實質潛在GDP 24200.4，皆為2017連鎖十億美元年率。",
-      "lastVerifiedAt": "2026-12-27T10:05:58+08:00",
+      "lastVerifiedAt": "2026-12-28T10:05:31+08:00",
       "sourceEvidence": {
         "quarter": "2026Q3",
         "actual": 24663.36,
@@ -819,25 +819,25 @@
         "dependencies": [
           {
             "url": "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx",
-            "checked_at": "2026-12-27T10:04:00.420+08:00",
+            "checked_at": "2026-12-28T10:05:26.243+08:00",
             "response_sha256": "602da3035b2fd43c5f4ff2e7cdde9cfc698c9e55140d65a08382ea746f29f001",
             "status": "FOUND"
           },
           {
             "url": "https://www.cbo.gov/system/files/2026-02/51135-2026-02-Economic-Projections.xlsx",
-            "checked_at": "2026-12-27T10:04:01.912+08:00",
+            "checked_at": "2026-12-28T10:05:30.307+08:00",
             "response_sha256": "ae8f4920702fabf8fb3136bc94a42c53466cff5e890dec22396d8dc49dc2f776",
             "status": "FOUND"
           },
           {
             "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPC1&cosd=2025-01-01",
-            "checked_at": "2026-12-27T10:05:06.971+08:00",
+            "checked_at": "2026-12-28T10:05:29.506+08:00",
             "response_sha256": "8eaaa2ed98f4475c32ac7fc54a9f2a7b641d9281a09dd0aa9cae6cc284c2a0f9",
             "status": "FOUND"
           },
           {
             "url": "https://raw.githubusercontent.com/US-CBO/cbo-data/main/data/economic/historical_economic/quarterly_2026-02.csv",
-            "checked_at": "2026-12-27T10:03:59.748+08:00",
+            "checked_at": "2026-12-28T10:05:26.183+08:00",
             "response_sha256": "e51170462dab40316574a38f691f302794aaa7500f7f89b97d79d4dfa4193934",
             "status": "FOUND"
           }
@@ -849,7 +849,7 @@
           "url": "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx",
           "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口",
           "status": "FOUND",
-          "checked_at": "2026-12-27T10:04:00.420+08:00",
+          "checked_at": "2026-12-28T10:05:26.243+08:00",
           "value": 24663.36,
           "unit": "2017連鎖十億美元，年率",
           "observation_date": "2026-09-30",
@@ -860,7 +860,7 @@
           "url": "https://www.cbo.gov/system/files/2026-02/51135-2026-02-Economic-Projections.xlsx",
           "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口",
           "status": "FOUND",
-          "checked_at": "2026-12-27T10:04:01.912+08:00",
+          "checked_at": "2026-12-28T10:05:30.307+08:00",
           "value": 24200.4,
           "unit": "2017連鎖十億美元，年率",
           "observation_date": "2026-09-30",
@@ -871,7 +871,7 @@
           "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPC1&cosd=2025-01-01",
           "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口",
           "status": "FOUND",
-          "checked_at": "2026-12-27T10:05:06.971+08:00",
+          "checked_at": "2026-12-28T10:05:29.506+08:00",
           "value": 24663.36,
           "unit": "2017連鎖十億美元，年率",
           "observation_date": "2026-09-30",
@@ -882,14 +882,14 @@
           "url": "https://raw.githubusercontent.com/US-CBO/cbo-data/main/data/economic/historical_economic/quarterly_2026-02.csv",
           "metric_or_horizon": "實際GDP相對CBO潛在GDP產出缺口",
           "status": "FOUND",
-          "checked_at": "2026-12-27T10:03:59.748+08:00",
+          "checked_at": "2026-12-28T10:05:26.183+08:00",
           "value": 24200.4446936,
           "unit": "2017連鎖十億美元，年率",
           "observation_date": "2026-09-30",
           "notes": "GitHub與CBO同上游，未四捨五入鏡像；原始回應 SHA256=e51170462dab40316574a38f691f302794aaa7500f7f89b97d79d4dfa4193934"
         }
       ],
-      "retrievalTime": "2026-12-27T10:04:00.420+08:00",
+      "retrievalTime": "2026-12-28T10:05:26.243+08:00",
       "publicationDate": "2026-12-23",
       "vintage": "BEA 2026-12-23 third estimate / CBO 2026-02"
     },
@@ -900,11 +900,11 @@
       "unit": "%",
       "method": "EODData INDEX/MMFI：NYSE 50日廣度之最近完整交易日收盤",
       "status": "USABLE",
-      "detail": "INDEX/MMFI 日期2026-12-24收盤40.48%，採EOD收盤非盤中LAST；來源SHA256=ddb93dc8975e37c0d606cc163b4ac3c4b3a6a4d084ede37adb0d45b456c8ca7a",
-      "lastVerifiedAt": "2026-12-27T10:05:58+08:00",
+      "detail": "INDEX/MMFI 日期2026-12-24收盤40.48%，採EOD收盤非盤中LAST；來源SHA256=dc15aca53da577dd884e9ce012c44756f3cb74fe40fc5b962a6af564459f7e37",
+      "lastVerifiedAt": "2026-12-28T10:05:31+08:00",
       "sourceEvidence": {
-        "response_sha256": "d1bdd80e23d7c9b66cdbedcc21caa681672a48a6792df70159ad71ef8e6bb004",
-        "checked_at": "2026-12-27T10:05:58+08:00",
+        "response_sha256": "8520baaedf8849c4c1469c39d0e630076ddf1b59c748d1ad64879c203a384fb0",
+        "checked_at": "2026-12-28T10:05:31+08:00",
         "close": 40.48
       },
       "candidateChecks": [
@@ -913,18 +913,18 @@
           "url": "https://www.eoddata.com/stockquote/INDEX/MMFI.htm",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
           "status": "FOUND",
-          "checked_at": "2026-12-27T17:50:05+08:00",
+          "checked_at": "2026-12-28T18:52:28+08:00",
           "value": 40.48,
           "unit": "%",
           "observation_date": "2026-12-24",
-          "notes": "INDEX/MMFI End-of-Day OHLC 的 Close，非盤中Last；SHA256=ddb93dc8975e37c0d606cc163b4ac3c4b3a6a4d084ede37adb0d45b456c8ca7a"
+          "notes": "INDEX/MMFI End-of-Day OHLC 的 Close，非盤中Last；SHA256=dc15aca53da577dd884e9ce012c44756f3cb74fe40fc5b962a6af564459f7e37"
         },
         {
           "site": "macroaxis.com",
           "url": "https://www.macroaxis.com/index/MMFI.INDX/Percent-Of-Stocks",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
           "status": "BLOCKED",
-          "checked_at": "2026-12-27T10:03:59.535+08:00",
+          "checked_at": "2026-12-28T10:05:25.444+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
@@ -935,7 +935,7 @@
           "url": "https://www.barchart.com/stocks/quotes/$MMFI/technical-analysis",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
           "status": "BLOCKED",
-          "checked_at": "2026-12-27T10:04:00.800+08:00",
+          "checked_at": "2026-12-28T10:05:27.427+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
@@ -946,14 +946,14 @@
           "url": "https://www.tradingview.com/symbols/INDEX-MMFI/",
           "metric_or_horizon": "NYSE全市場站上50日移動平均線股票百分比（$MMFI）",
           "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:04:02.460+08:00",
+          "checked_at": "2026-12-28T10:05:27.371+08:00",
           "value": null,
           "unit": "%",
           "observation_date": null,
-          "notes": "已檢查網頁，未取得同口徑同日數值；原始回應 SHA256=d6df64aa89c9dc61a13708288cab65398b81197b5cae6a412aeed050a76e23f3"
+          "notes": "已檢查網頁，未取得同口徑同日數值；原始回應 SHA256=80ca552acb6d0aab42d3865fe54f15717d90fe9588b0f76662bd8ca991670792"
         }
       ],
-      "retrievalTime": "2026-12-27T17:50:05+08:00",
+      "retrievalTime": "2026-12-28T18:52:28+08:00",
       "publicationDate": "2026-12-24",
       "vintage": "NYSE 2026-12-24 early-close completed EOD"
     },
@@ -965,7 +965,7 @@
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
       "detail": "QQQ Forward PE 19.49，頁面資料日2026-12-24",
-      "lastVerifiedAt": "2026-12-27T17:50:05+08:00",
+      "lastVerifiedAt": "2026-12-28T18:52:28+08:00",
       "sourceEvidence": {
         "label": "Forward PE／FY1",
         "value": 19.49,
@@ -977,7 +977,7 @@
           "url": "https://stockanalysis.com/etf/qqq/",
           "metric_or_horizon": "Forward PE／FY1",
           "status": "FOUND",
-          "checked_at": "2026-12-27T17:50:05+08:00",
+          "checked_at": "2026-12-28T18:52:28+08:00",
           "value": 19.49,
           "unit": "倍 Forward",
           "observation_date": "2026-12-24",
@@ -987,19 +987,19 @@
           "site": "yahoo.com",
           "url": "https://finance.yahoo.com/quote/QQQ/key-statistics/",
           "metric_or_horizon": "Forward PE／FY1",
-          "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:03:59.951+08:00",
+          "status": "BLOCKED",
+          "checked_at": "2026-12-28T10:05:24.932+08:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "Yahoo成功回傳，但Forward PE欄未提供可核值；不採TTM；原始回應 SHA256=fdf4e458425dffee6a1391257ce05242f9fc8620fa3e2d0e9e12ddf83b556f83"
+          "notes": "HTTP 429，23 bytes，未取得合格來源；原始回應 SHA256=0d24c98db98d3b4a87b9626a026e7d72c99754ab6bd88211a17bc372350b7d89"
         },
         {
           "site": "invesco.com",
           "url": "https://www.invesco.com/qqq-etf/en/about.html",
           "metric_or_horizon": "Forward PE／FY1",
           "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:04:00.888+08:00",
+          "checked_at": "2026-12-28T10:05:25.559+08:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
@@ -1010,29 +1010,29 @@
           "url": "https://www.portfoliovisualizer.com/fund-performance?symbol=QQQ",
           "metric_or_horizon": "Forward PE／FY1",
           "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:04:03.252+08:00",
+          "checked_at": "2026-12-28T10:05:28.267+08:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
           "notes": "已檢查網頁，未取得同口徑同日數值；原始回應 SHA256=fc6b6d55ded35fd4feecec2c3f724fe5cabf2d16255e04def969f815023f0c56"
         }
       ],
-      "retrievalTime": "2026-12-27T17:50:05+08:00",
+      "retrievalTime": "2026-12-28T18:52:28+08:00",
       "publicationDate": "2026-12-24",
       "vintage": "Forward PE / 2026-12-24 completed early close"
     },
     "m03_spy": {
-      "value": 18.19,
+      "value": 18.2,
       "dataDate": "2026-12-24",
       "source": "https://stockanalysis.com/etf/spy/",
       "unit": "倍 Forward",
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
-      "detail": "SPY Forward PE 18.19，頁面資料日2026-12-24",
-      "lastVerifiedAt": "2026-12-27T17:50:05+08:00",
+      "detail": "SPY Forward PE 18.2，頁面資料日2026-12-24",
+      "lastVerifiedAt": "2026-12-28T18:52:28+08:00",
       "sourceEvidence": {
         "label": "Forward PE／FY1",
-        "value": 18.19,
+        "value": 18.2,
         "source_url": "https://stockanalysis.com/etf/spy/"
       },
       "candidateChecks": [
@@ -1041,8 +1041,8 @@
           "url": "https://stockanalysis.com/etf/spy/",
           "metric_or_horizon": "Forward PE／FY1",
           "status": "FOUND",
-          "checked_at": "2026-12-27T17:50:05+08:00",
-          "value": 18.19,
+          "checked_at": "2026-12-28T18:52:28+08:00",
+          "value": 18.2,
           "unit": "倍 Forward",
           "observation_date": "2026-12-24",
           "notes": "真實網頁明示Forward PE；TTM未採用"
@@ -1051,52 +1051,52 @@
           "site": "yahoo.com",
           "url": "https://finance.yahoo.com/quote/SPY/key-statistics/",
           "metric_or_horizon": "Forward PE／FY1",
-          "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:03:59.943+08:00",
+          "status": "BLOCKED",
+          "checked_at": "2026-12-28T10:05:24.970+08:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "Yahoo成功回傳，但Forward PE欄未提供可核值；不採TTM；原始回應 SHA256=bd885bfb703d6e3887324c3f75a71054be869e653149b6ed6f5aa047cbe0085c"
+          "notes": "HTTP 429，23 bytes，未取得合格來源；原始回應 SHA256=0d24c98db98d3b4a87b9626a026e7d72c99754ab6bd88211a17bc372350b7d89"
         },
         {
           "site": "ssga.com",
           "url": "https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-sp-500-etf-trust-spy",
           "metric_or_horizon": "Forward PE／FY1",
           "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:03:59.988+08:00",
+          "checked_at": "2026-12-28T10:05:26.831+08:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "已檢查網頁，未取得同口徑同日數值；原始回應 SHA256=1403444a5df517ba49dc4a9950b5ecd18515621e01c503ad9a965216cfca1a2b"
+          "notes": "已檢查網頁，未取得同口徑同日數值；原始回應 SHA256=340ac98c56a0ae26883b178b48e760711901645fa576d57179b68aff5a86a57e"
         },
         {
           "site": "portfoliovisualizer.com",
           "url": "https://www.portfoliovisualizer.com/fund-performance?symbol=SPY",
           "metric_or_horizon": "Forward PE／FY1",
           "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:04:03.976+08:00",
+          "checked_at": "2026-12-28T10:05:28.275+08:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
           "notes": "已檢查網頁，未取得同口徑同日數值；原始回應 SHA256=54dd39ce5f6cf5d07ec61b33a462f705bf489cc79f83079fa1bfd750b1afee3c"
         }
       ],
-      "retrievalTime": "2026-12-27T17:50:05+08:00",
+      "retrievalTime": "2026-12-28T18:52:28+08:00",
       "publicationDate": "2026-12-24",
       "vintage": "Forward PE / 2026-12-24 completed early close"
     },
     "m03_vt": {
-      "value": 15.17,
+      "value": 15.16,
       "dataDate": "2026-12-24",
       "source": "https://stockanalysis.com/etf/vt/",
       "unit": "倍 Forward",
       "method": "StockAnalysis明示Forward PE，採未來預估口徑",
       "status": "OK",
-      "detail": "VT Forward PE 15.17，頁面資料日2026-12-24",
-      "lastVerifiedAt": "2026-12-27T17:50:05+08:00",
+      "detail": "VT Forward PE 15.16，頁面資料日2026-12-24",
+      "lastVerifiedAt": "2026-12-28T18:52:28+08:00",
       "sourceEvidence": {
         "label": "Forward PE／FY1",
-        "value": 15.17,
+        "value": 15.16,
         "source_url": "https://stockanalysis.com/etf/vt/"
       },
       "candidateChecks": [
@@ -1105,8 +1105,8 @@
           "url": "https://stockanalysis.com/etf/vt/",
           "metric_or_horizon": "Forward PE／FY1",
           "status": "FOUND",
-          "checked_at": "2026-12-27T17:50:05+08:00",
-          "value": 15.17,
+          "checked_at": "2026-12-28T18:52:28+08:00",
+          "value": 15.16,
           "unit": "倍 Forward",
           "observation_date": "2026-12-24",
           "notes": "真實網頁明示Forward PE；TTM未採用"
@@ -1115,19 +1115,19 @@
           "site": "yahoo.com",
           "url": "https://finance.yahoo.com/quote/VT/key-statistics/",
           "metric_or_horizon": "Forward PE／FY1",
-          "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:03:59.924+08:00",
+          "status": "BLOCKED",
+          "checked_at": "2026-12-28T10:05:24.927+08:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
-          "notes": "Yahoo成功回傳，但Forward PE欄未提供可核值；不採TTM；原始回應 SHA256=a93d204109b9693ff0be47833f2730de318458e1110ad04344a4bcc02358fb72"
+          "notes": "HTTP 429，23 bytes，未取得合格來源；原始回應 SHA256=0d24c98db98d3b4a87b9626a026e7d72c99754ab6bd88211a17bc372350b7d89"
         },
         {
           "site": "vanguard.com",
           "url": "https://investor.vanguard.com/investment-products/etfs/profile/vt",
           "metric_or_horizon": "Forward PE／FY1",
           "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:04:02.060+08:00",
+          "checked_at": "2026-12-28T10:05:28.539+08:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
@@ -1138,14 +1138,14 @@
           "url": "https://www.portfoliovisualizer.com/fund-performance?symbol=VT",
           "metric_or_horizon": "Forward PE／FY1",
           "status": "NOT_FOUND",
-          "checked_at": "2026-12-27T10:04:01.508+08:00",
+          "checked_at": "2026-12-28T10:05:28.295+08:00",
           "value": null,
           "unit": "倍 Forward",
           "observation_date": null,
           "notes": "已檢查網頁，未取得同口徑同日數值；原始回應 SHA256=081782bb4c99dd48754f3857e9b8ebb92292544c8d22b57b40b71f7d330b3918"
         }
       ],
-      "retrievalTime": "2026-12-27T17:50:05+08:00",
+      "retrievalTime": "2026-12-28T18:52:28+08:00",
       "publicationDate": "2026-12-24",
       "vintage": "Forward PE / 2026-12-24 completed early close"
     },
@@ -1170,7 +1170,7 @@
       "status": "OK",
       "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
       "detail": "As-published monthly YoY; monthly reports have different release vintages, not a same-vintage historical series",
-      "retrieved_at": "2026-12-27T06:59:39.754766+00:00"
+      "retrieved_at": "2026-12-28T07:56:14.444518+00:00"
     },
     {
       "observation_date": "2026-09-01",
@@ -1181,7 +1181,7 @@
       "status": "OK",
       "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
       "detail": "As-published monthly YoY; monthly reports have different release vintages, not a same-vintage historical series",
-      "retrieved_at": "2026-12-27T06:59:40.577155+00:00"
+      "retrieved_at": "2026-12-28T07:56:15.419854+00:00"
     },
     {
       "observation_date": "2026-10-01",
@@ -1192,7 +1192,7 @@
       "status": "OK",
       "method": "Read explicitly stated LEI year-over-year growth from PNC research PDF",
       "detail": "As-published monthly YoY; monthly reports have different release vintages, not a same-vintage historical series",
-      "retrieved_at": "2026-12-27T06:59:41.582418+00:00"
+      "retrieved_at": "2026-12-28T07:56:16.401089+00:00"
     }
   ],
   "monthlyReleaseCalendar": {
@@ -1229,21 +1229,21 @@
             "url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
             "final_url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
             "http_status": 200,
-            "fetched_at_utc": "2026-12-27T09:50:06.068720+00:00",
-            "response_sha256": "048c17dc717a5e67731e0a36c43fe7931254d13710db0a03456459584d772966",
+            "fetched_at_utc": "2026-12-28T10:52:35.860291+00:00",
+            "response_sha256": "1335b6199421730839d4e93d2dfefa3c91969da16a17056b4084efbabb26b681",
             "response_bytes": 275511,
-            "archive_path": "data/audit/monthly_calendar_facts_a599c69624afea283c9a278c6e508fa81d8457730ad884bdbeac09a5df5ba02d.json",
+            "archive_path": "data/audit/monthly_calendar_facts_4cb68d5a780d72e711592b1ec5730c837b612582c224aefb742e364885bcf60b.json",
             "archive_kind": "EXTRACTED_CALENDAR_FACTS_JSON",
-            "archive_sha256": "a599c69624afea283c9a278c6e508fa81d8457730ad884bdbeac09a5df5ba02d"
+            "archive_sha256": "4cb68d5a780d72e711592b1ec5730c837b612582c224aefb742e364885bcf60b"
           }
         ],
-        "last_verified_at_utc": "2026-12-27T09:50:06.068720+00:00"
+        "last_verified_at_utc": "2026-12-28T10:52:35.860291+00:00"
       },
       "m18": {
         "observation_month": "2026-11",
         "publication_date": "2026-12-04",
         "publication_at_utc": "2026-12-04T13:30:00Z",
-        "next_release_at_utc": "2026-12-28T11:50:06.407211Z",
+        "next_release_at_utc": "2026-12-29T12:52:36.233040Z",
         "release_timezone": "America/New_York",
         "calendar_source_url": "https://fred.stlouisfed.org/releases/calendar?rid=456&y=2026",
         "release_time_basis": "FRED_LIVE_SAME_OBSERVATION_WITH_UPSTREAM_BLS_CUTOFF",
@@ -1307,14 +1307,14 @@
         "last_verified_at_utc": "2026-12-09T03:07:58.964203+00:00",
         "fred_posting_time_claimed": false,
         "fred_next_release_confirmed": false,
-        "fred_series_verified_at_utc": "2026-12-27T09:50:06.407211+00:00",
+        "fred_series_verified_at_utc": "2026-12-28T10:52:36.233040+00:00",
         "fred_series_verified_value": "-0.03",
         "fred_series_evidence": {
           "url": "https://api.stlouisfed.org/fred/series/observations",
           "series_id": "SAHMREALTIME",
           "http_status": 200,
-          "fetched_at_utc": "2026-12-27T09:50:06.407211+00:00",
-          "response_sha256": "7bfc00a52c39d55401df5bbcc6e14c429efb5e6a971c29c3fe3ca44c8e43c9f8"
+          "fetched_at_utc": "2026-12-28T10:52:36.233040+00:00",
+          "response_sha256": "e03a4b38a4694a1ba35f1bbeaab47394aa2718457a4fced54fe5700faba48a23"
         },
         "upstream_bls_cutoff_utc": "2027-01-08T13:30:00Z",
         "browser_deadline_is_publication_time": false
@@ -1469,13 +1469,13 @@
       "independentIndicator": false
     }
   },
-  "dataUpdatedAt": "2026-12-27T17:50:13+08:00",
+  "dataUpdatedAt": "2026-12-28T18:52:40+08:00",
   "sourceSnapshot": {
-    "macro18": "eed0263a9cfe2060fd73a749f6264187d4f8b7e5",
-    "macro8": "7b44942a9660eb6190977a1b03706ba269623383",
-    "officialReleaseCalendar": "ecec5b4d554d4468caccf6d095c7721e5044579b",
+    "macro18": "169e2b55d70f8ccbb623c6240e52e2187a640898",
+    "macro8": "582615ca9a6b9b471b1850f0f33f18aeaa86d6cd",
+    "officialReleaseCalendar": "0edaa24c0c6f17c30876464ffc0f90ec22b3ea6b",
     "wallstreet5": "df5ab4b3384826fcf0200476aa6627f883cf867e",
-    "macro18GeneratedAt": "2026-12-27T14:59:43.894061+08:00",
-    "macro8GeneratedAt": "2026-12-27T17:50:05+08:00"
+    "macro18GeneratedAt": "2026-12-28T15:56:18.643026+08:00",
+    "macro8GeneratedAt": "2026-12-28T18:52:28+08:00"
   }
 }

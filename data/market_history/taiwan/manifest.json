@@ -1,52 +1,53 @@
 {
   "region": "taiwan",
-  "generated_utc": "2026-12-25T14:10:21.683849+00:00",
+  "generated_utc": "2026-12-28T17:05:04.517623+00:00",
   "universe_source": "config/ib_taiwan_symbols.txt",
   "data_source": "Yahoo Finance via yfinance",
   "items": {
     "0050.TW": {
       "exchange_code": "TAI",
-      "expected_session": "2026-12-24",
-      "next_close_utc": "2026-12-28T05:33:00+00:00",
+      "expected_session": "2026-12-28",
+      "next_close_utc": "2026-12-29T05:33:00+00:00",
       "status": "OK",
-      "latest_observation": "2026-12-24",
-      "rows": 4401,
-      "last_verified_utc": "2026-12-25T14:10:21.683849+00:00",
-      "csv_sha256": "f48344291cec9f96f454d3375289c864ea8a9738a8416a39340cc5985abe2907",
-      "previous_session": "2026-12-23"
+      "latest_observation": "2026-12-28",
+      "rows": 4402,
+      "last_verified_utc": "2026-12-28T17:05:04.517623+00:00",
+      "csv_sha256": "87264b5ac5731a8e65acbc87df368482ad6a020752728c37ecea2d35a5411ff0",
+      "previous_session": "2026-12-24"
     },
     "2330.TW": {
       "exchange_code": "TAI",
-      "expected_session": "2026-12-24",
-      "next_close_utc": "2026-12-28T05:33:00+00:00",
-      "status": "OK",
+      "expected_session": "2026-12-28",
+      "next_close_utc": "2026-12-29T05:33:00+00:00",
+      "status": "STALE",
       "latest_observation": "2026-12-24",
       "rows": 6707,
-      "last_verified_utc": "2026-12-25T14:10:21.683849+00:00",
-      "csv_sha256": "10740a1982e0874f821251d57e1facb42275644d07f49b49c8460af760f6cb2d",
-      "previous_session": "2026-12-23"
+      "last_verified_utc": "2026-12-28T17:05:04.517623+00:00",
+      "csv_sha256": "54b5b1a4a76c0184c0161aed68cd2c66bb8b724bd96f96fab4ec8235b7ee8292",
+      "previous_session": "2026-12-23",
+      "error": "awaiting completed source bar"
     },
     "00679B.TWO": {
       "exchange_code": "TWO",
-      "expected_session": "2026-12-24",
-      "next_close_utc": "2026-12-28T05:33:00+00:00",
+      "expected_session": "2026-12-28",
+      "next_close_utc": "2026-12-29T05:33:00+00:00",
       "status": "OK",
-      "latest_observation": "2026-12-24",
-      "rows": 2418,
-      "last_verified_utc": "2026-12-25T14:10:21.683849+00:00",
-      "csv_sha256": "cb7be3292eba5ff209e6d8a77090fc3cc202530fa1b96dc1fc412bdd44348d21",
-      "previous_session": "2026-12-23"
+      "latest_observation": "2026-12-28",
+      "rows": 2419,
+      "last_verified_utc": "2026-12-28T17:05:04.517623+00:00",
+      "csv_sha256": "c7204c248322f4c0899766cdbcc8ce00dfb55927d64acbe6e7dfed7cace94340",
+      "previous_session": "2026-12-24"
     },
     "00719B.TWO": {
       "exchange_code": "TWO",
-      "expected_session": "2026-12-24",
-      "next_close_utc": "2026-12-28T05:33:00+00:00",
+      "expected_session": "2026-12-28",
+      "next_close_utc": "2026-12-29T05:33:00+00:00",
       "status": "OK",
-      "latest_observation": "2026-12-24",
-      "rows": 2169,
-      "last_verified_utc": "2026-12-25T14:10:21.683849+00:00",
-      "csv_sha256": "61d88de0b95f3f391b73325ed957b20ec479fcc2168668629528189faf29786b",
-      "previous_session": "2026-12-23"
+      "latest_observation": "2026-12-28",
+      "rows": 2170,
+      "last_verified_utc": "2026-12-28T17:05:04.517623+00:00",
+      "csv_sha256": "b2e96e6b7ea7f69a689f3feaacbbd553abf6c16e7de2914a90b1444479968d6b",
+      "previous_session": "2026-12-24"
     },
     "00725B.TW": {
       "status": "MISSING",

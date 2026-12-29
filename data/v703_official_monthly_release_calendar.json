@@ -1,6 +1,6 @@
 {
   "schema": "V70.3/monthly-official-release-calendar-v1",
-  "checked_at_utc": "2026-12-28T10:52:35.860291+00:00",
+  "checked_at_utc": "2026-12-29T10:26:49.022931+00:00",
   "explanation": "Official next data publication, not observation month age. Never use a past date to certify freshness. Fail closed when record's observation month mismatches.",
   "items": {
     "m04": {
@@ -34,15 +34,15 @@
           "url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
           "final_url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
           "http_status": 200,
-          "fetched_at_utc": "2026-12-28T10:52:35.860291+00:00",
-          "response_sha256": "1335b6199421730839d4e93d2dfefa3c91969da16a17056b4084efbabb26b681",
+          "fetched_at_utc": "2026-12-29T10:26:49.022931+00:00",
+          "response_sha256": "7bc6f242bc6ab5d166ba8d6b378aad3132dbf0f3456b17cd3b6b4c087fd4a00d",
           "response_bytes": 275511,
-          "archive_path": "data/audit/monthly_calendar_facts_4cb68d5a780d72e711592b1ec5730c837b612582c224aefb742e364885bcf60b.json",
+          "archive_path": "data/audit/monthly_calendar_facts_570b8c2b266a8c6cfd2a744c156b66f8019db7524362cb0f500da48ba96e0e44.json",
           "archive_kind": "EXTRACTED_CALENDAR_FACTS_JSON",
-          "archive_sha256": "4cb68d5a780d72e711592b1ec5730c837b612582c224aefb742e364885bcf60b"
+          "archive_sha256": "570b8c2b266a8c6cfd2a744c156b66f8019db7524362cb0f500da48ba96e0e44"
         }
       ],
-      "last_verified_at_utc": "2026-12-28T10:52:35.860291+00:00"
+      "last_verified_at_utc": "2026-12-29T10:26:49.022931+00:00"
     },
     "m18": {
       "observation_month": "2026-11",
@@ -112,13 +112,13 @@
       "last_verified_at_utc": "2026-12-09T03:07:58.964203+00:00",
       "fred_posting_time_claimed": false,
       "fred_next_release_confirmed": false,
-      "fred_series_verified_at_utc": "2026-12-28T10:52:36.233040+00:00",
+      "fred_series_verified_at_utc": "2026-12-29T10:26:49.625244+00:00",
       "fred_series_verified_value": "-0.03",
       "fred_series_evidence": {
         "url": "https://api.stlouisfed.org/fred/series/observations",
         "series_id": "SAHMREALTIME",
         "http_status": 200,
-        "fetched_at_utc": "2026-12-28T10:52:36.233040+00:00",
+        "fetched_at_utc": "2026-12-29T10:26:49.625244+00:00",
         "response_sha256": "e03a4b38a4694a1ba35f1bbeaab47394aa2718457a4fced54fe5700faba48a23"
       }
     },
@@ -211,10 +211,10 @@
     }
   },
   "source_archives": {
-    "4cb68d5a780d72e711592b1ec5730c837b612582c224aefb742e364885bcf60b": {
+    "570b8c2b266a8c6cfd2a744c156b66f8019db7524362cb0f500da48ba96e0e44": {
       "kind": "EXTRACTED_CALENDAR_FACTS_JSON",
       "bytes": 604,
-      "base64": "ewogICJzY2hlbWEiOiAiVjcwM19JU01fQ0FMRU5EQVJfRkFDVFNfMSIsCiAgInVybCI6ICJodHRwczovL3d3dy5wcm5ld3N3aXJlLmNvbS9uZXdzLXJlbGVhc2VzL3NlcnZpY2VzLXBtaS1hdC01NS04LW5vdmVtYmVyLTIwMjYtaXNtLXNlcnZpY2VzLXBtaS1yZXBvcnQtMzAyOTU1ODkyLmh0bWwiLAogICJwdWJsaXNoZXIiOiAiSW5zdGl0dXRlIGZvciBTdXBwbHkgTWFuYWdlbWVudCIsCiAgIm9ic2VydmF0aW9uX21vbnRoIjogIjIwMjYtMTEiLAogICJwdWJsaWNhdGlvbl9hdF91dGMiOiAiMjAyNi0xMi0wM1QxNTowMDowMFoiLAogICJuZXh0X3JlbGVhc2VfYXRfdXRjIjogIjIwMjctMDEtMDdUMTU6MDA6MDBaIiwKICAicmVsZWFzZV90aW1lX2Jhc2lzIjogIklTTV9QVUJMSVNIRVJfRElTVFJJQlVURURfUkVMRUFTRSIsCiAgImZldGNoZWRfYXRfdXRjIjogIjIwMjYtMTItMjhUMTA6NTI6MzUuODYwMjkxKzAwOjAwIiwKICAib3JpZ2luYWxfcmVzcG9uc2Vfc2hhMjU2IjogIjEzMzViNjE5OTQyMTczMDgzOWQ0ZTkzZDJkZmVmYTNjOTE5NjlkYTE2YTE3MDU2YjQwODRlZmJhYmIyNmI2ODEiLAogICJvcmlnaW5hbF9yZXNwb25zZV9ieXRlcyI6IDI3NTUxMQp9Cg=="
+      "base64": "ewogICJzY2hlbWEiOiAiVjcwM19JU01fQ0FMRU5EQVJfRkFDVFNfMSIsCiAgInVybCI6ICJodHRwczovL3d3dy5wcm5ld3N3aXJlLmNvbS9uZXdzLXJlbGVhc2VzL3NlcnZpY2VzLXBtaS1hdC01NS04LW5vdmVtYmVyLTIwMjYtaXNtLXNlcnZpY2VzLXBtaS1yZXBvcnQtMzAyOTU1ODkyLmh0bWwiLAogICJwdWJsaXNoZXIiOiAiSW5zdGl0dXRlIGZvciBTdXBwbHkgTWFuYWdlbWVudCIsCiAgIm9ic2VydmF0aW9uX21vbnRoIjogIjIwMjYtMTEiLAogICJwdWJsaWNhdGlvbl9hdF91dGMiOiAiMjAyNi0xMi0wM1QxNTowMDowMFoiLAogICJuZXh0X3JlbGVhc2VfYXRfdXRjIjogIjIwMjctMDEtMDdUMTU6MDA6MDBaIiwKICAicmVsZWFzZV90aW1lX2Jhc2lzIjogIklTTV9QVUJMSVNIRVJfRElTVFJJQlVURURfUkVMRUFTRSIsCiAgImZldGNoZWRfYXRfdXRjIjogIjIwMjYtMTItMjlUMTA6MjY6NDkuMDIyOTMxKzAwOjAwIiwKICAib3JpZ2luYWxfcmVzcG9uc2Vfc2hhMjU2IjogIjdiYzZmMjQyYmM2YWI1ZDE2NmJhOGQ2YjM3OGFhZDMxMzJkYmYwZjM0NTZiMTdjZDNiNmI0YzA4N2ZkNGEwMGQiLAogICJvcmlnaW5hbF9yZXNwb25zZV9ieXRlcyI6IDI3NTUxMQp9Cg=="
     },
     "7a8ccd92d740c94e687bc673526fe89dad9278cb9a8fd8cfe10e3cf9efc3eff2": {
       "kind": "ORIGINAL_HTTP_GZIP",

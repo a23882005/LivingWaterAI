@@ -14,13 +14,16 @@ import re
 TAIPEI = timezone(timedelta(hours=8))
 ALIASES = {"JO": "Joseph", "MOU": "mou", "AR": "Arthur", "LI": "Lilian"}
 REQUIRED = ("report.pdf", "index.html")
+WORKBOOK_ARTIFACTS = ("report_data.xlsx", "report_chapters.zip")
 ARTIFACT_SUFFIX = {
     "report.pdf": ".pdf", "index.html": ".html",
     "report.html": "_內文.html", "report.zip": ".zip",
+    "report_data.xlsx": "_產報資料.xlsx", "report_chapters.zip": "_逐章CSV.zip",
 }
 MIMES = {
     ".pdf": "application/pdf", ".html": "text/html",
     ".zip": "application/zip",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
 
@@ -60,6 +63,20 @@ def prepare_report_delivery(rendered, *, account, client_id, folder_id,
         raise ValueError("W6_REQUIRED_ARTIFACTS_MISSING")
     if set(artifacts) - set(ARTIFACT_SUFFIX):
         raise ValueError("W6_UNEXPECTED_ARTIFACT")
+    data_artifacts = set(WORKBOOK_ARTIFACTS) & set(artifacts)
+    if (data_artifacts or "W6-v16-Excel-" in rendered["analysis_version"]) and data_artifacts != set(WORKBOOK_ARTIFACTS):
+        raise ValueError("W6_WORKBOOK_ARTIFACTS_INCOMPLETE")
+    status = {}
+    if rendered.get("content_state") == "CURRENT_ANALYSIS_PARTIAL":
+        missing = rendered.get("uncomputed_inputs")
+        if (account != "AR" or rendered.get("report_scope") != "CURRENT_ANALYSIS"
+                or rendered.get("formal_output_eligible") is not False
+                or rendered.get("financial_acceptance") != "NOT_ASSERTED"
+                or not isinstance(missing, list) or not missing or not all(map(_string, missing))):
+            raise ValueError("W6_PARTIAL_REPORT_STATUS_INVALID")
+        status = {key: rendered[key] for key in ("report_scope", "content_state",
+                                                "formal_output_eligible", "financial_acceptance",
+                                                "uncomputed_inputs")}
     for name, value in artifacts.items():
         if not isinstance(value, bytes) or not value or len(value) > 64*1024*1024:
             raise ValueError("W6_INVALID_ARTIFACT")
@@ -97,6 +114,7 @@ def prepare_report_delivery(rendered, *, account, client_id, folder_id,
         "analysis_version": rendered["analysis_version"],
         "created_at": when.astimezone(TAIPEI).isoformat(),
         "uploads": [{key:value for key,value in row.items() if key!="path"} for row in upload],
+        **status,
     }
     return {
         "status": "STAGED_NOT_PERSISTED",

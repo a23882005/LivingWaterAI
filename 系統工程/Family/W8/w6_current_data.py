@@ -7,7 +7,11 @@ verified W5/Mentor same-run output. It never reads old Joseph report_data.
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 from hashlib import sha256
+import importlib.util
 import json
+from pathlib import Path
+
+ARTHUR_ANALYSIS = "Family.W8.ArthurCurrentReportAnalysis.v1"
 
 def _number(value, code):
     if value is None or isinstance(value,bool):
@@ -49,13 +53,20 @@ def build_w6_current_data(source, market, engine):
     if not isinstance(market,dict) or not isinstance(engine,dict):
         raise ValueError("W6_VERIFIED_MARKET_AND_ENGINE_REQUIRED")
     client=source["client_id"]
+    partial=(engine.get("status")=="PARTIAL"
+             and engine.get("analysis_contract")==ARTHUR_ANALYSIS
+             and source.get("member_alias")=="Arthur"
+             and engine.get("comparison_basis")=="PRICED_RECORDED_SECURITIES_ONLY")
+    usable_market=(market.get("verified") is True or (
+        partial and market.get("verified") is False and market.get("position_values_twd")==[]
+        and market.get("market_as_of_kind")=="NO_VERIFIED_QUOTE"))
     same=(market.get("client_id")==engine.get("client_id")==client
           and market.get("source_db_sha256")==engine.get("source_db_sha256")==source["source_db_sha256"]
           and market.get("run_id")==engine.get("run_id")
-          and engine.get("status")=="OK"
+          and (engine.get("status")=="OK" or partial)
           and engine.get("data_provenance")=="SOURCE_BACKED"
           and market.get("data_provenance")=="SOURCE_BACKED"
-          and market.get("verified") is True
+          and usable_market
           and engine.get("trade_authorization","NONE")=="NONE")
     if not same:
         raise PermissionError("W6_SAME_CLIENT_DB_AND_ENGINE_REQUIRED")
@@ -97,11 +108,13 @@ def build_w6_current_data(source, market, engine):
             raise ValueError("W6_DUPLICATE_PRICE")
         lookup[key]=_number(row.get("market_value_twd"),"W6_INVALID_VALUE")
     keys={(p["account_key"],p["instrument_key"]) for p in positions}
-    if len(keys)!=len(positions) or keys!=set(lookup):
+    if len(keys)!=len(positions) or not set(lookup).issubset(keys) or (not partial and keys!=set(lookup)):
         raise ValueError("W6_POSITION_VALUATION_COVERAGE")
     current={}
     for row in positions:
         key=(row["account_key"],row["instrument_key"])
+        if key not in lookup:
+            continue
         code=row.get("ticker")
         if not isinstance(code,str) or not code:
             raise ValueError("W6_INSTRUMENT_IDENTITY_REQUIRED")
@@ -121,6 +134,8 @@ def build_w6_current_data(source, market, engine):
         raise ValueError("W6_INVESTMENT_POOL_OR_FX_REQUIRED")
     scopes={(row.get("account_key"),row.get("currency")) for row in scoped
             if isinstance(row,dict) and row.get("included") is True}
+    if partial and scopes:
+        raise ValueError("W6_PARTIAL_SECURITIES_BASIS_REQUIRED")
     if len(scopes)!=sum(bool(x.get("included") is True) for x in scoped if isinstance(x,dict)):
         raise ValueError("W6_DUPLICATE_CASH_SCOPE")
     source_cash={(row["account_key"],row["currency"]):row for row in cash}
@@ -147,11 +162,11 @@ def build_w6_current_data(source, market, engine):
         current[code]["市值TWD"]+=amount*rate
 
     total=sum((row["市值TWD"] for row in current.values()),Decimal(0))
-    if total<=0:
+    if total<=0 and not partial:
         raise ValueError("W6_INVESTMENT_POOL_EMPTY")
     actual=[{"代碼":code,"顯示名稱":row["顯示名稱"],
              "市值TWD":str(row["市值TWD"]),
-             "權重":str(row["市值TWD"]/total)}
+             "權重":str(row["市值TWD"]/total) if total else ""}
             for code,row in sorted(current.items(),
                                    key=lambda kv:(-kv[1]["市值TWD"],kv[0]))]
     target_rows=[]
@@ -164,12 +179,23 @@ def build_w6_current_data(source, market, engine):
             raise ValueError("W6_TARGET_IDENTITY_MISSING")
         target_rows.append({"代碼":code,"顯示名稱":row.get("label") or code,
                             "權重":str(Decimal(units)/Decimal(1000000)),
-                            "市值TWD":str(total*Decimal(units)/Decimal(1000000))})
+                            "市值TWD":"" if partial else str(total*Decimal(units)/Decimal(1000000))})
     if len({x["代碼"] for x in target_rows})!=len(target_rows):
         raise ValueError("W6_DUPLICATE_TARGET_SYMBOL")
     target_map={x["代碼"]:x for x in target_rows}
     drift=[]
     for code in sorted(set(current)|set(target_map)):
+        if partial:
+            priced=current.get(code)
+            known_weight=priced["市值TWD"]/total if priced is not None and total else None
+            target_weight=Decimal(target_map[code]["權重"]) if code in target_map else Decimal(0)
+            drift.append({"標的":code,"實際金額TWD":str(priced["市值TWD"]) if priced is not None else "",
+                          "目標金額TWD":"","差異TWD":"",
+                          "實際權重":str(known_weight) if known_weight is not None else "",
+                          "目標權重":str(target_weight),
+                          "差異百分點":str((known_weight-target_weight)*100)
+                          if known_weight is not None else ""})
+            continue
         cv=current.get(code,{}).get("市值TWD",Decimal(0))
         tv=Decimal(target_map[code]["市值TWD"]) if code in target_map else Decimal(0)
         drift.append({"標的":code,"實際金額TWD":str(cv),"目標金額TWD":str(tv),
@@ -177,6 +203,13 @@ def build_w6_current_data(source, market, engine):
                       "實際權重":str(cv/total),
                       "目標權重":str(tv/total),
                       "差異百分點":str((cv-tv)*Decimal(100)/total)})
+    approved_radar = engine.get("approved_report_radar")
+    if approved_radar is None and not partial and "report_asset_classifications" in engine:
+        spec = importlib.util.spec_from_file_location("family_w8_w6_report_radar",
+            Path(__file__).with_name("w6_report_radar.py"))
+        radar = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(radar)
+        approved_radar = radar.build_report_radar(actual, target_rows, engine)
     out={
         "schema_version":"Family.W8.W6CurrentData.v1",
         "client_id":client,"member_alias":source["member_alias"],
@@ -184,16 +217,26 @@ def build_w6_current_data(source, market, engine):
         "source_digest":source["digest"],
         "run_id":engine["run_id"],"market_as_of":market["market_as_of"],
         "evaluation_at":engine["evaluation_at"],
-        "current_total_twd":str(total),"actual":actual,
+        "current_total_twd":str(total) if not partial or lookup else "","actual":actual,
         "target":target_rows,"drift":drift,
         "engine_result_sha256":_sha(engine),
-        # Four-panel six-stage radar belongs to approved C/Mentor output only.
-        "approved_radar":engine.get("approved_report_radar"),
+        "approved_radar":approved_radar,
         "verified_sections":engine.get("approved_w6_section_content"),
         "target_key":target[0]["target_key"],
         "target_version":target[0]["version_no"],
         "data_provenance":"SOURCE_BACKED",
         "report_content_state":"CALCULATION_READY__W6_RENDER_AND_QA_REQUIRED",
         "trade_authorization":"NONE"}
+    if partial:
+        missing=engine.get("missing_inputs")
+        if (not isinstance(missing,list) or not missing
+                or not all(isinstance(item,str) and item.strip() for item in missing)):
+            raise ValueError("W6_PARTIAL_MISSING_INPUTS_REQUIRED")
+        out.update(analysis_contract=ARTHUR_ANALYSIS,
+                   comparison_basis=engine["comparison_basis"],
+                   missing_inputs=missing, market_as_of_kind=market.get("market_as_of_kind", "VERIFIED_QUOTE"),
+                   positions_unvalued_count=len(keys-set(lookup)),
+                   report_content_state="CURRENT_ANALYSIS_PARTIAL",
+                   formal_output_eligible=False)
     out["digest"]=_sha(out)
     return out

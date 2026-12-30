@@ -13,7 +13,7 @@ SRC = Path(__file__).with_name("w6_current_data.py")
 
 class OnDemandW6Renderer:
     def __init__(self, trusted_current_input_producer, approved_w6_renderer=None,
-                 *, approved_w6_archive=None):
+                 *, approved_w6_archive=None, workbook_required=False):
         if not callable(trusted_current_input_producer):
             raise ValueError("W6_TRUSTED_PRODUCER_AND_APPROVED_RENDERER_REQUIRED")
         if approved_w6_archive is not None:
@@ -34,6 +34,7 @@ class OnDemandW6Renderer:
             raise ValueError("W6_TRUSTED_PRODUCER_AND_APPROVED_RENDERER_REQUIRED")
         self.producer = trusted_current_input_producer
         self.renderer = approved_w6_renderer
+        self.from_workbook = workbook_required or approved_w6_archive is not None
 
     def __call__(self, formal_source, payload):
         if not isinstance(payload,dict) or set(payload) - {"date", "language"}:
@@ -41,19 +42,29 @@ class OnDemandW6Renderer:
         if not isinstance(formal_source,dict) or formal_source.get("trade_authorization")!="NONE":
             raise ValueError("W6_FORMAL_SOURCE_REQUIRED")
         inputs=self.producer(deepcopy(formal_source),dict(payload))
-        if (not isinstance(inputs,dict)
-                or set(inputs)!={"market","engine"}
-                or not isinstance(inputs["market"],dict)
-                or not isinstance(inputs["engine"],dict)):
-            raise ValueError("W6_CURRENT_INPUTS_MISSING")
+        if not isinstance(inputs, dict):
+            raise ValueError("W6_CURRENT_INPUTS_MISSING: 同輪行情、W5／Mentor 分析")
+        missing = [label for key, label in (("market", "同輪行情"), ("engine", "W5／Mentor 分析"))
+                   if not isinstance(inputs.get(key), dict) or not inputs[key]]
+        if missing:
+            raise ValueError("W6_CURRENT_INPUTS_MISSING: " + "、".join(missing))
+        if set(inputs) != {"market", "engine"}:
+            raise ValueError("W6_CURRENT_INPUTS_UNEXPECTED_KEYS")
         spec=importlib.util.spec_from_file_location("family_w8_w6_current_data", SRC)
         if spec is None or spec.loader is None:
             raise RuntimeError("W6_CURRENT_DATA_MODULE_MISSING")
         module=importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         current=module.build_w6_current_data(formal_source,inputs["market"],inputs["engine"])
-        # Approved W6 v16 renderer must use this payload, not its archived
-        # Joseph report_data.json or old values embedded in demo content.
+        chapter_files = {}
+        if self.from_workbook:
+            workbook_file = Path(__file__).with_name("w6_report_workbook.py")
+            workbook_spec = importlib.util.spec_from_file_location("family_w8_w6_workbook", workbook_file)
+            if workbook_spec is None or workbook_spec.loader is None:
+                raise RuntimeError("W6_WORKBOOK_MODULE_MISSING")
+            workbook = importlib.util.module_from_spec(workbook_spec)
+            workbook_spec.loader.exec_module(workbook)
+            current, chapter_files = workbook.make_render_inputs(current, formal_source, inputs["market"])
         output=self.renderer(deepcopy(current))
         if not isinstance(output,dict):
             raise ValueError("W6_RENDERER_RESULT_REQUIRED")
@@ -78,4 +89,17 @@ class OnDemandW6Renderer:
                     or not isinstance(data,bytes) or not data
                     or len(data)>64*1024*1024):
                 raise ValueError("W6_FORMAL_ARTIFACT_INVALID")
+        if chapter_files:
+            if set(files) & set(chapter_files):
+                raise ValueError("W6_WORKBOOK_ARTIFACT_COLLISION")
+            output = {**output, "artifacts": {**files, **chapter_files},
+                      "analysis_version": f"{output['analysis_version']}+{workbook.VERSION}"}
+        if current["report_content_state"] == "CURRENT_ANALYSIS_PARTIAL":
+            output = {**output,
+                      "analysis_version": f"{output['analysis_version']}+ArthurCurrent-v1",
+                      "report_scope": "CURRENT_ANALYSIS",
+                      "content_state": current["report_content_state"],
+                      "uncomputed_inputs": current["missing_inputs"],
+                      "financial_acceptance": "NOT_ASSERTED",
+                      "formal_output_eligible": False}
         return output

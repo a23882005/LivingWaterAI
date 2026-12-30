@@ -37,6 +37,19 @@ def runner_factory(root, *, context_provider):
             return {"status":"OK","client_id":CLIENT,"data_provenance":"SOURCE_BACKED"}
     return Runner()
 
+
+def report_pack():
+    p = pack()
+    metadata = p["source_metadata"]
+    binding = {key: metadata[key] for key in ("client_id", "run_id", "source_db_sha256")}
+    metadata["report_market"] = {**binding, "market_as_of": metadata["market_as_of"],
+                                 "data_provenance": "SOURCE_BACKED", "verified": True}
+    metadata["report_sections"] = {**binding, "data_provenance": "SOURCE_BACKED",
+        "source_reference": "fixture-sections",
+        "approved_w6_section_content": {"bond": [{"source_reference": "fixture-bond"}]}}
+    return p
+
+
 class OnDemandTests(unittest.TestCase):
     def provider(self, value):
         return MOD.OnDemandAnalysisProvider(lambda snap, req: deepcopy(value),
@@ -108,6 +121,43 @@ class OnDemandTests(unittest.TestCase):
     def test_untrusted_db_override_rejected(self):
         with self.assertRaisesRegex(ValueError,"ON_DEMAND_QUESTION_REQUIRED"):
             self.provider(pack())(snapshot(),{"question":"買","client_id":"fam_other"})
+
+    def test_w6_uses_w5_same_run_result_with_approved_report_evidence(self):
+        result = {"status": "OK", "client_id": CLIENT, "run_id": "r001",
+                  "evaluation_at": "2026-10-26T07:00:00Z", "trade_action": "NO_TRADE",
+                  "data_provenance": "SOURCE_BACKED", "mentor": {"present": True}}
+        produced = report_pack()
+        called = []
+
+        def source(current, request):
+            called.append(request)
+            return deepcopy(produced)
+
+        def runner(root, *, context_provider):
+            class ReportRunner:
+                def analyze(self, request):
+                    self_request = produced["request"]
+                    if request != self_request:
+                        raise AssertionError("report did not reuse the approved W5 request")
+                    return result
+            return ReportRunner()
+
+        output = MOD.OnDemandAnalysisProvider(source, runner_factory=runner).report_inputs(snapshot())
+        self.assertEqual(called, [{"question": "產生最新配置報告"}])
+        self.assertEqual(output["market"], produced["source_metadata"]["report_market"])
+        self.assertEqual(output["engine"]["source_db_sha256"], SHA)
+        self.assertEqual(output["engine"]["mentor"], {"present": True})
+        self.assertIn("bond", output["engine"]["approved_w6_section_content"])
+
+    def test_w6_rejects_report_sources_from_other_runs(self):
+        p = report_pack()
+        p["source_metadata"]["report_sections"]["run_id"] = "older-run"
+        with self.assertRaisesRegex(PermissionError, "W6_REPORT_EVIDENCE_SOURCE_MISMATCH"):
+            self.provider(p).report_inputs(snapshot())
+
+    def test_w6_stops_when_approved_report_evidence_is_missing(self):
+        with self.assertRaisesRegex(ValueError, "W6_CURRENT_INPUTS_MISSING"):
+            self.provider(pack()).report_inputs(snapshot())
 
 if __name__=="__main__":
     unittest.main()

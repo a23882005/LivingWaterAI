@@ -76,6 +76,47 @@ class NoHostReportMenus(unittest.TestCase):
         menu.login("testpass")
         self.assertEqual(menu.select(13)["status"],"HANDLER_PENDING")
 
+    def test_report_uses_existing_w5_provider_when_no_separate_w6_provider_is_configured(self):
+        actual_load = PROJECT._load
+        seen = []
+
+        class FakeAnalysis:
+            def __init__(self, producer, *, trusted_arthur_current_observations=None):
+                if trusted_arthur_current_observations is not None:
+                    raise AssertionError("Joseph's report received Arthur's observation provider")
+                self.producer = producer
+
+            def report_inputs(self, snapshot, options, *, expected_client_id):
+                seen.append((snapshot["source_sha256"], expected_client_id))
+                return self.producer(snapshot, {"question": "產生最新配置報告"})
+
+        class FakeRenderer:
+            def __init__(self, producer, *args, **opts):
+                self.producer = producer
+
+            def __call__(self, source, payload):
+                self.producer(source, payload)
+                raise AssertionError("incomplete W5 input proceeded to staging")
+
+        def fake_load(path, name):
+            if path.name == "on_demand_analysis.py":
+                return SimpleNamespace(OnDemandAnalysisProvider=FakeAnalysis)
+            if path.name == "on_demand_w6.py":
+                return SimpleNamespace(OnDemandW6Renderer=FakeRenderer)
+            return actual_load(path, name)
+
+        def incomplete_pack(*args):
+            raise ValueError("W6_CURRENT_INPUTS_MISSING")
+
+        with patch.object(PROJECT, "_load", side_effect=fake_load):
+            menu = self.menu(trusted_analysis_source_producer=incomplete_pack,
+                             approved_w6_renderer=lambda *_: None,
+                             report_staging_dir=self.temp.name)
+            menu.login("testpass")
+            with self.assertRaisesRegex(ValueError, "W6_CURRENT_INPUTS_MISSING"):
+                menu.select(13)
+        self.assertEqual(seen, [(self.sha, CLIENT)])
+
     def test_generator_prepares_not_publishes(self):
         # Patch only the W6 renderer for a routing test. Real W6 rendering is
         # independently tested against the approved pinned ZIP.

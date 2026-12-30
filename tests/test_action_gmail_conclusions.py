@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch, MagicMock
 
 SOURCE = Path(__file__).resolve().parents[1] / "scripts/send_action_gmail_report.py"
@@ -15,6 +16,30 @@ spec.loader.exec_module(report)
 
 
 class ConclusionTests(unittest.TestCase):
+    def test_removed_market_symbol_is_never_collected_or_reported(self):
+        from scripts import ib_market_history_update as updater
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "symbols.txt"
+            config.write_text("VT\nNATO.CN\nnato.cn\nNATO.L\n")
+            self.assertEqual(updater.symbols(config), ["VT", "NATO.L"])
+            config.unlink()
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"items": {
+                "NATO.CN": {}, "VT": {}, "NATO.L": {}}}))
+            for symbol in ("NATO.CN", "VT", "NATO.L"):
+                (root / f"{symbol}.csv").write_text("Date,Close\n")
+            summary = "\n".join(report.history_lines(root, "全球"))
+            self.assertNotIn("NATO.CN", summary)
+            self.assertIn("NATO.L", summary)
+            self.assertNotIn("NATO.CN", "\n".join(report.family_market_lines(root)))
+            archive = root.parent / (root.name + ".zip")
+            self.addCleanup(archive.unlink, missing_ok=True)
+            self.assertTrue(report.write_report_artifact(root, archive))
+            with zipfile.ZipFile(archive) as zf:
+                self.assertEqual(set(zf.namelist()), {"manifest.json", "VT.csv", "NATO.L.csv"})
+                self.assertEqual(set(json.loads(zf.read("manifest.json"))["items"]), {"VT", "NATO.L"})
+
     def test_macro_audit_counts_a_duplicate_transport_field_only_once_as_an_indicator(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -13,9 +13,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 if __name__ == "__main__" and not __package__:
-    from ib_market_history_update import RETIRED_LONDON_SYMBOLS, VALU_SYMBOL, verified_valu_csv
+    from ib_market_history_update import RETIRED_MARKET_SYMBOLS, REMOVED_MARKET_SYMBOLS, VALU_SYMBOL, verified_valu_csv
 else:
-    from scripts.ib_market_history_update import RETIRED_LONDON_SYMBOLS, VALU_SYMBOL, verified_valu_csv
+    from scripts.ib_market_history_update import RETIRED_MARKET_SYMBOLS, REMOVED_MARKET_SYMBOLS, VALU_SYMBOL, verified_valu_csv
 
 DEPLOY_NAME = "LivingWaterAI 11h Verified V70.3 Site Deploy"
 LIVE_READBACK_STEP = "Verify Hostinger homepage and live JSON"
@@ -63,7 +63,7 @@ def macro_lines(data, label):
     return lines + rows
 
 FAMILY_WATCHLIST = {
-    "Joseph": [VALU_SYMBOL, "VWRA.L", "VT", "SOXX", "QQQ", "NVDA", "PPH", "NATO.CN", "IBKR", "SGOV"],
+    "Joseph": [VALU_SYMBOL, "VWRA.L", "VT", "SOXX", "QQQ", "NVDA", "PPH", "IBKR", "SGOV"],
     "MOU": ["SGOV", "VT", "NVDA", "QQQ", "SOXX", "DRAM", "GOOG", "SMH", "MSFT", "ZTS", "IBKR", "0050.TW"],
 }
 
@@ -122,7 +122,7 @@ def history_lines(root, region):
     if not report:
         return [f"{region}歷史資料：artifact 中未找到 manifest.json。"]
     items = {symbol: item for symbol, item in report.get("items", {}).items()
-             if symbol not in RETIRED_LONDON_SYMBOLS}
+             if symbol.upper() not in RETIRED_MARKET_SYMBOLS}
     counts = {}
     lines = [f"{region}歷史資料：{len(items)} 個標的；來源 {report.get('data_source','未標示')}；更新時間 UTC {report.get('generated_utc','未標示')}"]
     for symbol, row in items.items():
@@ -139,6 +139,8 @@ def family_market_lines(cache_root=Path("data/market_history")):
     owners = {}
     for client, symbols in FAMILY_WATCHLIST.items():
         for symbol in symbols:
+            if symbol.upper() in REMOVED_MARKET_SYMBOLS:
+                continue
             owners.setdefault(symbol, []).append(client)
     lines = ["Joseph／MOU 關注清單：已核實收盤價與相對前一交易日漲跌幅"]
     for symbol, clients in owners.items():
@@ -151,6 +153,32 @@ def family_market_lines(cache_root=Path("data/market_history")):
         date = date or "待查"
         lines.append(f"- {symbol}｜{'、'.join(clients)}｜資料日期 {date}｜收盤 {fmt_close(close)}｜日漲跌幅 {fmt_pct(pct)}｜狀態 {status}")
     return lines
+
+def write_report_artifact(root, archive):
+    """Preserve the source artifact except for explicitly removed symbol data."""
+    removed = False
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in root.rglob("*"):
+            if not path.is_file():
+                continue
+            name = path.relative_to(root)
+            if path.suffix.lower() == ".csv" and path.stem.upper() in REMOVED_MARKET_SYMBOLS:
+                removed = True
+                continue
+            if path.name == "manifest.json":
+                manifest = load_json(path)
+                items = manifest.get("items") if isinstance(manifest, dict) else None
+                if isinstance(items, dict):
+                    excluded = [symbol for symbol in items if symbol.upper() in REMOVED_MARKET_SYMBOLS]
+                    if excluded:
+                        removed = True
+                        for symbol in excluded:
+                            del items[symbol]
+                        zf.writestr(str(name), json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+                        continue
+            zf.write(path, name)
+    return removed
+
 
 def rolling15_lines(root):
     for path in root.rglob("QA.json"):
@@ -294,6 +322,9 @@ def main():
         else:
             lines.append("請由執行紀錄確認此結論及需要處理的事項。")
     lines.extend(rolling15_lines(root))
+    archive = Path("action-result-artifact.zip")
+    if write_report_artifact(root, archive):
+        lines.append("附件已移除停用標的的資料列及行情檔，其餘原始資料保留。")
     report_text = "\n".join(lines)
     print(report_text)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -305,11 +336,6 @@ def main():
     msg["To"] = "a23882005@gmail.com"
     msg["Subject"] = f"[LivingWaterAI] {subject_label} {start_time[:10]} {run_name}"
     msg.set_content("\n".join(lines))
-    archive = Path("action-result-artifact.zip")
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
-        for p in root.rglob("*"):
-            if p.is_file():
-                zf.write(p, p.relative_to(root))
     if archive.stat().st_size <= 24 * 1024 * 1024:
         msg.add_attachment(archive.read_bytes(), maintype="application", subtype="zip", filename=f"LivingWaterAI-{run_id}-artifact.zip")
     else:

@@ -11,6 +11,9 @@ ROOT=Path("data/market_history")
 REQUIRED=["Open","High","Low","Close","Volume"]
 VALU_SYMBOL = "VALU.L"
 RETIRED_LONDON_SYMBOLS = {"VALL", "VALL.L"}
+# Do not fetch the explicitly removed Canadian mining symbol, even from stale lists.
+REMOVED_MARKET_SYMBOLS = {"NATO.CN"}
+RETIRED_MARKET_SYMBOLS = RETIRED_LONDON_SYMBOLS | REMOVED_MARKET_SYMBOLS
 VALU_LISTING = {"symbol": VALU_SYMBOL, "market": "XLON", "currency": "USD"}
 LONDON_MARKET_NAMES = {"LSE", "XLON", "LONDONSTOCKEXCHANGE"}
 
@@ -19,7 +22,7 @@ def symbols(path):
         line.partition("#")[0].strip()
         for line in Path(path).read_text(encoding="utf-8").splitlines()
     )
-    return [symbol for symbol in ordered if symbol and symbol.upper() not in RETIRED_LONDON_SYMBOLS]
+    return [symbol for symbol in ordered if symbol and symbol.upper() not in RETIRED_MARKET_SYMBOLS]
 
 
 def verified_valu_csv(path, item):
@@ -205,6 +208,9 @@ def run(region, batch_size, now=None):
 
     config=Path("config")/f"ib_{region}_symbols.txt"
     names=symbols(config); out=ROOT/region;out.mkdir(parents=True,exist_ok=True)
+    for symbol in REMOVED_MARKET_SYMBOLS:
+        # Drop a stale cache from a reused checkout; no other symbol is affected.
+        (out / f"{symbol}.csv").unlink(missing_ok=True)
     prior=out/"manifest.json"
     previous=json.loads(prior.read_text(encoding="utf-8")) if prior.exists() else {}
     prior_items = previous.get("items", {})

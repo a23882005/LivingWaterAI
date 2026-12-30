@@ -174,17 +174,6 @@
       "csv_sha256": "186a3a9ed06cf12cbdd75af0fbf7b4dfc967ad4befbbde76c587e3e4548d5370",
       "previous_session": "2026-12-24"
     },
-    "NATO.CN": {
-      "exchange_code": "CNQ",
-      "expected_session": "2026-12-29",
-      "next_close_utc": "2026-12-30T21:30:00+00:00",
-      "status": "OK",
-      "latest_observation": "2026-12-29",
-      "rows": 1283,
-      "last_verified_utc": "2026-12-30T03:12:51.780540+00:00",
-      "csv_sha256": "733393627032ccd18537de76425452038acf3da1f0688ae17b276c10ffb53710",
-      "previous_session": "2026-12-24"
-    },
     "DRAM": {
       "exchange_code": "BTS",
       "expected_session": "2026-12-29",

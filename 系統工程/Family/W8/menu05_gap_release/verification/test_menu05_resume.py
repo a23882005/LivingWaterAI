@@ -13,7 +13,7 @@ class Preserve(unittest.TestCase):
                     work=SimpleNamespace(menu05_session_key=member)
                     return m._resume_opening(work,payload,no_query,no_query,folder)
                 page=run({})
-                clicked=run({"menu05_action":"text","text":page["groups"][0]["items"][0]["message"]})
+                clicked=run({"menu05_action":"text","text":page["choices"][0]["message"]})
                 self.assertEqual(clicked["selected"],["跨地區分散"])
                 retry=run({"menu05_action":"text","text":"05"})
                 self.assertEqual((retry["round"],retry["revision"],retry["selected"]),(page["round"],1,["跨地區分散"]))

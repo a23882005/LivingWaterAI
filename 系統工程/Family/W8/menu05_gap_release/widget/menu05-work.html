@@ -1,0 +1,193 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>05 尋找新標的物</title><style>:root{color-scheme:light dark;font-family:system-ui,"Noto Sans TC",sans-serif;line-height:1.55}*{box-sizing:border-box}body{margin:0;background:Canvas;color:CanvasText}main{max-width:650px;margin:auto;padding:clamp(16px,5vw,36px)}h1{font-size:1.55rem;margin:0 0 .25rem}fieldset{border:0;padding:0;margin:1rem 0}legend{font-size:1.2rem;font-weight:650;margin-bottom:1rem}.choices{display:grid;gap:.75rem}.choices button{display:block;text-align:left;width:100%;min-height:54px;padding:12px 16px;border:1px solid #3b8063;border-radius:12px;font:inherit;background:Canvas;color:CanvasText;cursor:pointer;touch-action:manipulation}.choices button:hover{border-width:2px;padding:11px 15px}.choices button:focus-visible,select:focus-visible{outline:3px solid #388af5;outline-offset:3px}.choices button[data-action="start"]{background:#146849;color:#fff}.choices button:disabled{opacity:.5;cursor:not-allowed}[hidden]{display:none!important}.note{font-size:.9rem}select{font:inherit;padding:.35rem}.result{border-left:4px solid #3b8063;padding-left:1rem}@media (prefers-color-scheme:dark){.choices button[data-action="start"]{background:#236644}}#answer{white-space:pre-wrap;overflow-wrap:anywhere}html{font-size:clamp(24px,5.4vw,28px)}textarea{width:100%;font:inherit}
+</style></head><body><main>
+<h1>05｜尋找新標的物</h1>
+<section id="previous" class="result" hidden>
+<h2>上次研究</h2><p id="date"></p><p>當時選擇的方向與條件</p>
+<ul id="prior"></ul></section>
+<p id="progress"></p>
+<p id="notice" role="status">正在接回本輪。</p>
+<div id="answer"></div>
+<fieldset><legend id="question"></legend><div id="choices" class="choices"></div></fieldset>
+<section class="result"><h2>已選方向</h2><ul id="selected"></ul></section>
+<div id="bottom" class="choices"></div>
+</main><script>
+"use strict";
+const $ = id => document.getElementById(id);
+let origin, busy = false, model, sequence = 0;
+const pending = new Map();
+const inWork = document.documentElement?.hasAttribute?.("data-work-message");
+let canMessage = false, waiting;
+function receiveWork(v) {
+  if (!inWork || v?.transport !== "work_message_v1" || !v.round_id ||
+      !Number.isSafeInteger(v.revision) || !Array.isArray(v.available_actions) ||
+      (model && (model.round_id !== v.round_id || v.revision <= model.revision))) return;
+  clearTimeout(waiting);
+  model = v;
+  busy = false;
+  render(v);
+}
+if (inWork) addEventListener("openai:set_globals", e=>receiveWork(e.detail?.globals?.toolOutput));
+async function sendMarker(name, extra) {
+  const q = model.current_question;
+  const marker = q.choices.find(c=>c.choice_id === extra.choice_id)?.message;
+  if (busy || name !== "ANSWER" || !model.available_actions.includes(name) ||
+      q.topic_id !== extra.topic_id || q.key !== extra.key || !/^05｜W1｜[a-f0-9]{32}$/.test(marker)) return;
+  busy = true;
+  document.querySelectorAll("button").forEach(b=>b.disabled=true);
+  $("notice").textContent = "等待原對話核對存答…";
+  const before = model;
+  const uncertain = () => {
+    if (model === before) $("notice").textContent = "未確認存答，請從原對話重開 05 核對。";
+  };
+  waiting = setTimeout(uncertain, 30000);
+  try {
+    if (typeof window.openai?.sendFollowUpMessage === "function")
+      await window.openai.sendFollowUpMessage({prompt:marker});
+    else if (canMessage)
+      await rpc("ui/message",{role:"user",content:[{type:"text",text:marker}]});
+    else uncertain();
+  } catch { uncertain(); }
+}
+function rpc(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = ++sequence;
+    const timer = setTimeout(() => {pending.delete(id); reject(Error("timeout"));}, 30000);
+    pending.set(id, msg => {
+      clearTimeout(timer);
+      pending.delete(id);
+      if (msg.error || msg.result?.isError) reject(Error("host"));
+      else resolve(msg.result);
+    });
+    parent.postMessage({jsonrpc:"2.0", id, method, params}, origin || "*");
+  });
+}
+addEventListener("message", e => {
+  if (e.source !== parent || e.data?.jsonrpc !== "2.0" || (origin && e.origin !== origin)) return;
+  if (inWork && e.data.method === "ui/notifications/tool-result")
+    return receiveWork(e.data.params?.structuredContent);
+  if (!pending.has(e.data.id) || e.data.method) return;
+  if (!origin && e.origin !== "null") origin = e.origin;
+  pending.get(e.data.id)(e.data);
+});
+function button(place, title, fn, primary=false) {
+  const b = document.createElement("button");
+  b.textContent = title;
+  if (primary) b.dataset.action = "start";
+  b.onclick = () => {if (!busy) fn();};
+  $(place).append(b);
+}
+function action(name, extra={}) {
+  if (inWork) return sendMarker(name,extra);
+  const {round_id, revision, taxonomy_version} = model;
+  if (model.preview) extra.preview = model.preview;
+  send({action:name, action_id:crypto.randomUUID(), round_id, revision, taxonomy_version, ...extra});
+}
+function render(view) {
+  const q = view.current_question, allowed = view.available_actions;
+  $("previous").hidden = !view.previous;
+  $("date").textContent = view.previous?.date || "";
+  $("prior").replaceChildren();
+  for (const item of view.previous?.selected || []) {
+    const li = document.createElement("li");
+    li.textContent = item;
+    $("prior").append(li);
+  }
+  $("notice").textContent = view.message;
+  $("answer").textContent = view.result || "";
+  $("progress").textContent = q ? "第 "+q.number+" 題，共 "+q.total+" 題" : "";
+  $("question").textContent = q?.text || "";
+  for (const id of ["selected","choices","bottom"]) $(id).replaceChildren();
+  for (const item of view.selected) {
+    const li = document.createElement("li");
+    li.textContent = item;
+    $("selected").append(li);
+  }
+  if (q && allowed.length) {
+    const field = {topic_id:q.topic_id};
+    if (q.key) field.key = q.key;
+    if (allowed.includes("INPUT")) {
+      const box = document.createElement("input");
+      box.type = "text";
+      box.maxLength = 100;
+      box.placeholder = "輸入名稱或代碼（選填）";
+      box.style.cssText = "font:inherit;width:100%;min-width:0;padding:12px";
+      box.setAttribute("aria-label",q.text);
+      $("choices").append(box);
+      button("choices","確認並繼續",()=>{
+        if (box.value.trim()) action("INPUT",{...field,text:box.value.trim()});
+        else box.focus();
+      },true);
+      button("choices","研究時再指定",()=>action("DEFER",field));
+    }
+    for (const {label,choice_id} of q.choices) {
+      if (!q.multiple) button("choices",label,()=>action("ANSWER",{...field,choice_id}));
+      else {
+        const checked = q.selected_ids.includes(choice_id);
+        button("choices",(checked ? "☑ " : "☐ ")+label,()=>
+          action("SET_SELECTED",{...field,choice_id,set_selected:!checked}));
+        $("choices").lastElementChild.setAttribute("aria-pressed", String(checked));
+      }
+    }
+    if (allowed.includes("OVERVIEW"))
+      button("choices","先看全體差異",()=>action("OVERVIEW",field));
+    if (q.multiple) {
+      button("choices","選好了，下一題",()=>action("NEXT",field));
+      $("choices").lastElementChild.disabled = !allowed.includes("NEXT");
+    }
+    if (allowed.includes("SKIP")) button("choices","跳過這題",()=>action("SKIP",field));
+    if (allowed.includes("REVIEW")) button("choices","不用再找",()=>action("REVIEW"));
+  }
+  if (allowed.includes("RESELECT")) button("bottom","回去重選",()=>action("RESELECT"));
+  if (allowed.includes("START")) button("bottom","開始研究",()=>action("START"),true);
+  if (allowed.includes("SUPPLEMENT")) {
+    const field = document.createElement("textarea");
+    field.maxLength = 500;
+    field.setAttribute("aria-label","補充研究條件");
+    $("bottom").append(field);
+    button("bottom","補充資料",()=>{if(field.value.trim()) action("SUPPLEMENT",{text:field.value});});
+  }
+  if (allowed.includes("GET_RESULT")) button("bottom","查看進度與結果",()=>action("GET_RESULT"));
+}
+async function send(event) {
+  if (busy) return;
+  busy = true;
+  document.querySelectorAll("button,textarea,input").forEach(b=>b.disabled=true);
+  $("notice").textContent = "正在核對本輪進度…";
+  try {
+    const reply = await rpc("tools/call",{name:"menu05_work",arguments:event});
+    const v = reply.structuredContent;
+    if (!v?.round_id || !Number.isSafeInteger(v.revision) ||
+        (model && (model.round_id !== v.round_id || v.revision < model.revision))) throw Error("stale");
+    render(v);
+    model = v;
+    if (["QUEUED","READY"].includes(v.status))
+      setTimeout(()=>{if(model===v && !busy) action("GET_RESULT");},0);
+  } catch {
+    $("notice").textContent = "尚未確認回件。可重試同一次操作。";
+    $("bottom").replaceChildren();
+    button("bottom","重試",()=>send(event));
+  } finally {busy=false;}
+}
+async function connect() {
+  try {
+    if (window===parent) throw Error("no host");
+    if (inWork && typeof window.openai?.sendFollowUpMessage === "function") {
+      receiveWork(window.openai.toolOutput);
+      return;
+    }
+    const host = await rpc("ui/initialize", {protocolVersion:"2026-01-26",
+      appInfo:{name:"family-menu05",version:"1.1.19"},appCapabilities:{}});
+    if (!inWork && !host?.hostCapabilities?.serverTools) throw Error("no tools");
+    parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/initialized",params:{}}, origin || "*");
+    if (inWork) {
+      canMessage = !!host?.hostCapabilities?.message?.text;
+      if (!canMessage) throw Error("no message");
+      return;
+    }
+    await send({action:"OPEN_OR_RESUME",action_id:crypto.randomUUID()});
+  } catch {
+    $("notice").textContent = "此畫面尚未接通原對話，未變更進度。";
+  }
+}
+connect();
+</script></body></html>

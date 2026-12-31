@@ -111,7 +111,7 @@
           "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/current-month/par-yield-curve/csv/current-month.csv",
           "nominal_10y": 5.06,
           "nominal_2y": 4.83,
-          "response_sha256": "e86261aad985a5a5a48d9ce68c7c7b0ba8382bfafe3db3c3aac20fc03a2dc9a6"
+          "response_sha256": "abb4db4aa87b1939d49435f8cf5aa080b51fecd3ca17dd84af04c8c6a08b142b"
         }
       },
       "attempted_at": "2026-12-31T07:50:45.313397+00:00",

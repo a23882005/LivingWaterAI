@@ -1,6 +1,6 @@
 {
   "region": "global",
-  "generated_utc": "2027-01-01T03:28:29.786043+00:00",
+  "generated_utc": "2027-01-02T03:02:42.195562+00:00",
   "universe_source": "config/ib_global_symbols.txt",
   "data_source": "Yahoo Finance via yfinance",
   "items": {
@@ -11,7 +11,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 4103,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "292ce733ca2acf98fae68d0049f7aef1ae193e124c8636508bbc378fda578d83",
       "previous_session": "2026-12-30"
     },
@@ -22,7 +22,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 4658,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "337cc587448c65bc9638df63fc458bc50372bf5355e908cbd4d552524e166b99",
       "previous_session": "2026-12-30"
     },
@@ -33,7 +33,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 6790,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "fe0cb3c4dd981b34dfd33774f25f416b12e4eaa39a62c7b5577edb12401d61cb",
       "previous_session": "2026-12-30"
     },
@@ -44,7 +44,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 1656,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "efbb3f9c62eb6aa2b58c0f93cecd5fb8097a8da204b5b26ad8683a9661dd4ff2",
       "previous_session": "2026-12-30"
     },
@@ -55,7 +55,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 6146,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "87bf2e64a65cae7d7742da396dec35afc0d01f7fec1cc8616d69e8d08365a004",
       "previous_session": "2026-12-30"
     },
@@ -66,7 +66,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 6146,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "a7b70df397976236cb7b7eaccc529b44fd65fbc0fd52b66acdcf566074dca5cd",
       "previous_session": "2026-12-30"
     },
@@ -77,7 +77,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 4481,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "23af65d34cdbad7410b83969b27873ed1a2477010d73bede9f4517c37c4781a5",
       "previous_session": "2026-12-30"
     },
@@ -88,7 +88,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 4275,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "73a6fe3011cd6785cc32f97280a8cb4385a54135aba6d1bac84bf60e2853f90c",
       "previous_session": "2026-12-30"
     },
@@ -99,7 +99,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 6405,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "0c807e1fec34752d3fd1eeaa5609c575c955be8f9bf33bbaf2d16b59e2a20de6",
       "previous_session": "2026-12-30"
     },
@@ -110,7 +110,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 6770,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "b658ccdf51094c1c40093e73152d6419d46bacbd80f517bc2b3a3c12e8d3ab4d",
       "previous_session": "2026-12-30"
     },
@@ -121,7 +121,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 6790,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "3e7ef78d5278c550efc74f134dfe9fe2910003757f5c7c6848250828292b3498",
       "previous_session": "2026-12-30"
     },
@@ -132,7 +132,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 6790,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "bf01320779b080eef681839f8a23357bdb55886cacd1e620d5b68b38f2cb821a",
       "previous_session": "2026-12-30"
     },
@@ -143,7 +143,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 5628,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "c814e5a7c1e530c372c0654c8510bebd70cefd04b3e9fd58a1636e80e90b3164",
       "previous_session": "2026-12-30"
     },
@@ -151,30 +151,28 @@
       "exchange_code": "LSE",
       "expected_session": "2026-12-31",
       "next_close_utc": "2027-01-04T16:50:00+00:00",
-      "status": "STALE",
-      "latest_observation": "2026-12-30",
-      "rows": 93,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
-      "csv_sha256": "a371bd68268fba1e6c5f4fe0edbef1e1580d8a6a4d41174fc32e8c70da110444",
-      "previous_session": "2026-12-29",
+      "status": "OK",
+      "latest_observation": "2026-12-31",
+      "rows": 94,
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
+      "csv_sha256": "981901a49fce14bb9eb165e3345bc1c65b5d07946aaef3ce090aaef9449b1fe0",
+      "previous_session": "2026-12-30",
       "listing": {
         "symbol": "VALU.L",
         "market": "XLON",
         "currency": "USD"
-      },
-      "error": "awaiting completed source bar"
+      }
     },
     "VWRA.L": {
       "exchange_code": "LSE",
       "expected_session": "2026-12-31",
       "next_close_utc": "2027-01-04T16:50:00+00:00",
-      "status": "STALE",
-      "latest_observation": "2026-12-30",
-      "rows": 1878,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
-      "csv_sha256": "9be0945cf0c63c9e5724de173520b0ab0046c0d85434c9f05cbb342ed960b63b",
-      "previous_session": "2026-12-29",
-      "error": "awaiting completed source bar"
+      "status": "OK",
+      "latest_observation": "2026-12-31",
+      "rows": 1879,
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
+      "csv_sha256": "3fdfd3b15511aa2f8f3e70d1d3478ffdc84c8051e053698cb865260d424e1d9d",
+      "previous_session": "2026-12-30"
     },
     "DRAM": {
       "exchange_code": "BTS",
@@ -183,7 +181,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 189,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "8e998e09a95c93bc771b7f26cbbcdb9460c870e17c800ea16bd1a2b82d2a5b34",
       "previous_session": "2026-12-30"
     },
@@ -194,7 +192,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 5628,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "846dbf5ea826f65850e2def8a7d48bc861a161bc78fb3a5528bfe107e8e61ca8",
       "previous_session": "2026-12-30"
     },
@@ -205,7 +203,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 6684,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "0a6822aef9b4a7ee7d9c8c96b768bc386f64962f8e1b732595e01f4f2848e4f6",
       "previous_session": "2026-12-30"
     },
@@ -216,7 +214,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 3500,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "fb5d9be7ace030048c857fe73db4ebaee14409bf784cf2087e2a3d5712896889",
       "previous_session": "2026-12-30"
     },
@@ -227,7 +225,7 @@
       "status": "OK",
       "latest_observation": "2026-12-31",
       "rows": 4947,
-      "last_verified_utc": "2027-01-01T03:28:29.786043+00:00",
+      "last_verified_utc": "2027-01-02T03:02:42.195562+00:00",
       "csv_sha256": "2c5ec741907310b89704183860c0ca840bfdffd7ac8ff7a852930b12d1da4665",
       "previous_session": "2026-12-30"
     }
